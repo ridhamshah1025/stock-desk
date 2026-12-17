@@ -18,6 +18,7 @@ from daily import db, http
 from events import ET
 from fetch import news
 from morning import review_lines
+from outcome import record, stop
 from sessions import close_at, fresh, premarket, previous_close
 from yfinance.exceptions import YFException
 
@@ -157,17 +158,19 @@ def collect(data, start, now, live=True):
 def scheduled():
     now = dt.datetime.now(ET)
     previous = previous_close(now.date())
-    if not previous or not dt.time(8, 30) <= now.time() < dt.time(9, 30):
-        print("Outside premarket refresh window")
+    if not previous:
+        record("Exchange closed. No refresh scheduled.")
         return
+    if not dt.time(8, 30) <= now.time() < dt.time(9, 30):
+        stop("Missed premarket window. No refresh saved.")
     rows = db("snapshot?select=ticker,data,updated_at")
     data = {r["ticker"]: r["data"] for r in rows}
-    spy = data["SPY"]
+    spy = data.get("SPY")
     if not fresh(spy, previous):
-        raise SystemExit("SPY close missing or stale")
+        stop("SPY close missing or stale. No refresh saved.")
     brief = spy.get("brief", {})
     if brief.get("at", "")[:10] == str(now.date()) and brief.get("mode") == "premarket":
-        print("Already refreshed")
+        record("Already refreshed today. No duplicate write.")
         return
     version = next(r["updated_at"] for r in rows if r["ticker"] == "SPY")
     events.refresh(spy, http, now)
@@ -176,7 +179,7 @@ def scheduled():
     spy["brief"]["review"] = review_lines(valid, now.date())
     end = dt.datetime.now(ET)
     if end.date() != now.date() or end.time() >= dt.time(9, 30):
-        raise SystemExit("Skipped late refresh")
+        stop("Skipped late refresh")
     saved = db(
         "snapshot?ticker=eq.SPY&updated_at=eq."
         + encode(version, safe="")
@@ -186,8 +189,14 @@ def scheduled():
         method="PATCH",
     )
     if not saved:
-        raise SystemExit("Snapshot changed during refresh")
-    print("Market context saved", len(spy["brief"]["items"]), "items")
+        stop("Snapshot changed during refresh")
+    brief = spy["brief"]
+    record(
+        f"Dashboard saved {end:%Y-%m-%d %H:%M} ET. {len(valid)}/{len(data)} charts verified for {previous}. "
+        f"{len(brief['items'])} stories, {len(brief.get('quotes', {}))} premarket prices."
+    )
+    if brief.get("issues") or spy.get("econCached"):
+        record("Partial feed coverage. Check timestamps on Today.")
 
 
 def main():

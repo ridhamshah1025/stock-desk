@@ -3,15 +3,23 @@ import unittest
 from unittest.mock import patch
 
 import morning as brief
+from sessions import xc
 
 NOW = dt.datetime(2026, 12, 17, 9, tzinfo=brief.ET)
 PREV = dt.date(2026, 12, 16)
+DAYS = (
+    xc.get_calendar("XNYS")
+    .sessions_in_range("2026-01-01", str(PREV))[-200:]
+    .strftime("%Y-%m-%d")
+    .tolist()
+)
 
 
 def stock(**kwargs):
     return dict(
         {
-            "d": [PREV.isoformat()],
+            "d": DAYS.copy(),
+            "closeWindow": {"asOf": "2026-12-16T16:00", "currency": "USD"},
             "c": [80] * 198 + [98, 102],
             "h": [90] * 198 + [100, 103],
             "status": "confirmed",
@@ -111,7 +119,10 @@ class MorningTest(unittest.TestCase):
         "morning.http",
         side_effect=[
             {"ok": True, "result": {"id": 123, "type": "private"}},
-            {"ok": True},
+            {
+                "ok": True,
+                "result": {"chat": {"id": 123, "type": "private"}, "message_id": 1},
+            },
         ],
     )
     def test_delivery_to_private_chat_mock_only(self, send, db, inputs):

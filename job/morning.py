@@ -11,6 +11,7 @@ from pathlib import Path
 from daily import db, http, trend
 from earnings import message_time
 from events import ET, FEED, selected
+from outcome import record, stop
 from sessions import fresh, premarket, previous_close
 
 BENCH = ("SPY", "QQQ")
@@ -289,7 +290,7 @@ def deliver(text, now):
         or not chat.isdecimal()
         or chat.startswith("0")
     ):
-        raise SystemExit("Configure a private Telegram bot and personal chat ID")
+        stop("Configure a private Telegram bot and personal chat ID")
     base = f"https://api.telegram.org/bot{token}/"
     try:
         check = http(base + "getChat", {"chat_id": chat})
@@ -299,12 +300,12 @@ def deliver(text, now):
             or target.get("type") != "private"
             or str(target.get("id")) != chat
         ):
-            raise SystemExit("Private Telegram destination could not be verified.")
+            stop("Private Telegram destination could not be verified.")
         current = dt.datetime.now(ET)
         if current.date() != now.date() or not dt.time(9) <= current.time() < dt.time(
             9, 30
         ):
-            raise SystemExit("Outside the pre-open delivery window")
+            stop("Outside the pre-open delivery window")
         result = http(
             base + "sendMessage",
             {
@@ -313,13 +314,23 @@ def deliver(text, now):
                 "link_preview_options": {"is_disabled": True},
             },
         )
-        if not result.get("ok"):
+        receipt = result.get("result") or {}
+        recipient = receipt.get("chat") or {}
+        if (
+            result.get("ok") is not True
+            or recipient.get("type") != "private"
+            or str(recipient.get("id")) != chat
+            or not receipt.get("message_id")
+        ):
             raise ValueError
     except (OSError, ValueError, AttributeError, HTTPException):
-        raise SystemExit(
-            "Telegram request failed. Check delivery before retrying."
-        ) from None
-    print("Morning brief sent")
+        # Avoid logging HTTP exceptions, which may contain the bot token.
+        failure = (
+            "Telegram acceptance unverified. Check the private chat before retrying."
+        )
+        record(failure)
+        raise SystemExit(failure) from None
+    record(f"Telegram accepted the private brief at {current:%Y-%m-%d %H:%M} ET.")
 
 
 def main():
@@ -338,7 +349,7 @@ def main():
         now = dt.datetime.combine(args.date, dt.time(9), ET)
     previous = previous_close(now.date())
     if previous is None:
-        print("Exchange closed")
+        record("Exchange closed. No brief scheduled.")
         return
     if args.send:
         if dt.time(8, 57) <= now.time() < dt.time(9):
@@ -346,9 +357,9 @@ def main():
             time.sleep((start - now).total_seconds())
             now = dt.datetime.now(ET)
             if now.date() != start.date():
-                raise SystemExit("Missed the trading day")
+                stop("Missed the trading day")
         if not dt.time(9) <= now.time() < dt.time(9, 30):
-            raise SystemExit("Outside the pre-open delivery window")
+            stop("Outside the pre-open delivery window")
     if args.snapshot:
         data = json.loads(args.snapshot.read_text())
     else:
@@ -366,7 +377,12 @@ def main():
     else:
         events, quotes = live_inputs(data, now)
     text = render(data, now, previous, events, quotes)
+    count = sum(fresh(s, previous) for s in data.values())
+    record(f"Verified {count}/{len(data)} charts for the {previous} close.")
+    if not all(fresh(data.get(t), previous) for t in BENCH):
+        record("Chart review paused. Check benchmark prices.")
     if not args.send:
+        record("Preview only. No Telegram message sent.")
         print(text)
         return
     deliver(text, now)

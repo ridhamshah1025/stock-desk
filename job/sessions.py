@@ -20,6 +20,17 @@ def previous_close(day):
     )
 
 
+def completed_session(now):
+    """Latest US close available at this instant, including early closes."""
+    cal = xc.get_calendar("XNYS")
+    day = cal.date_to_session(
+        now.astimezone(ET).date().isoformat(), direction="previous"
+    )
+    if now < close_at(day):
+        day = cal.previous_session(day)
+    return day.date()
+
+
 def premarket(info, now, close):
     """Reject stale or future premarket prints. Never use post-market as a fallback."""
     stamp = dt.datetime.fromtimestamp(info["preMarketTime"], ET)
@@ -39,9 +50,16 @@ def premarket(info, now, close):
 
 
 def fresh(s, day):
+    window = s.get("closeWindow") if isinstance(s, dict) else None
     return (
-        s.get("d", [])[-1:] == [day.isoformat()]
-        and len(s.get("c", [])) >= 200
+        isinstance(window, dict)
+        and window.get("asOf") == close_at(day.isoformat()).strftime("%Y-%m-%dT%H:%M")
+        and isinstance(s.get("d"), list)
+        and s["d"][-1:] == [day.isoformat()]
+        and isinstance(s.get("c"), list)
+        and len(s["c"]) >= 200
+        and len(s["d"]) == len(s["c"])
+        and s["d"][-2] == str(previous_close(day))
         and all(
             isinstance(n, (float, int)) and math.isfinite(n) and n > 0
             for n in s["c"][-200:]

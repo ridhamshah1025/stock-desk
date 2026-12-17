@@ -28,7 +28,10 @@ jobs:
           python-version: "3.12"
       - id: check
         if: github.event.schedule == '7 * * * *'
-        run: echo "todo=$(python job/daily.py --check)" >> "$GITHUB_OUTPUT"
+        run: |
+          todo=$(python job/daily.py --check)
+          echo "todo=$todo" >> "$GITHUB_OUTPUT"
+          echo "Hourly watchlist check. Pending changes $todo." >> "$GITHUB_STEP_SUMMARY"
       - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
         run: pip install -r job/requirements.txt
       - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'

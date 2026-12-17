@@ -150,7 +150,8 @@ class Scheduled(TestCase):
     def test_late_and_repeated(self, db, refresh, collect):
         with patch("market.dt.datetime", wraps=dt.datetime) as clock:
             clock.now.return_value = NOW.replace(hour=10)
-            market.scheduled()
+            with self.assertRaisesRegex(SystemExit, "Missed"):
+                market.scheduled()
             db.assert_not_called()
             db.return_value = [
                 {

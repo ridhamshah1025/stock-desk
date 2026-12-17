@@ -15,6 +15,7 @@ import sec
 import events
 import structure
 import smc
+from outcome import record, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TICKERS = open(os.path.join(HERE, 'tickers.txt')).read().split()
@@ -124,18 +125,26 @@ def main():
             return json.load(open(os.path.join(local, f'{t}.json')))
     else:
         from fetch import one as get
+        from sessions import completed_session, close_window, fresh
+        expected = completed_session(dt.datetime.now(events.ET))
         want, new, gone, old = changes()
         for t in gone:
             db(f'snapshot?ticker=eq.{t}', method='DELETE')
         todo = new if only_new else want
         if not todo:
-            print('nothing to load')
+            record('No charts to load.')
             return
     raw, failed = {}, []
     for t in dict.fromkeys(['SPY'] + todo):             # SPY first: beta and "vs SPY" need it
         try:
             raw[t] = get(t)
             assert len(raw[t]['daily']) > 520, 'needs about 2 years of daily prices'
+            if not local and not only_new:
+                # Preserve the last good snapshot if a provider returns a partial bar.
+                prices = bars(raw[t])
+                prices['closeWindow'] = close_window(prices, raw[t]['info'])
+                if not fresh(prices, expected):
+                    raise ValueError(f'Expected a verified close for {expected}')
         except Exception as e:
             failed.append(t)
             raw.pop(t, None)
@@ -143,7 +152,7 @@ def main():
         if not local:
             time.sleep(1.5)
     if 'SPY' not in raw:
-        sys.exit('No SPY data, nothing saved.')
+        stop('No verified SPY data. No prices saved.')
     spy, out = bars(raw['SPY']), {}
     for t, y in raw.items():
         if t not in todo:
@@ -215,6 +224,11 @@ def main():
            'resolution=merge-duplicates')
         db('iv_history?on_conflict=day,ticker', [{'day': d['d'][-1], 'ticker': t, 'iv30': d['opt']['iv30'], 'iv1y': d['opt']['iv1y']}
                                                 for t, d in out.items()], 'resolution=merge-duplicates')
+    if only_new:
+        record(f'Watchlist changes only. Added {len(out)} charts, removed {len(gone)}.')
+    else:
+        studies = sum(d['smc'].get('asof') == str(expected) for d in out.values())
+        record(f'Close {expected}. Saved {len(out)}/{len(todo)} charts and {studies} SMC studies.')
     broken = [t for t in failed if t in old]
     if not only_new:
         telegram(digest(out, old) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
