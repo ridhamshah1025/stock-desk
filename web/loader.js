@@ -7,6 +7,8 @@
   window.__list = [];
 
   const start = data => {
+    window.__PULSE = window.__PULSE || data._pulse || null;   // news, analyst calls, hourly prices (job/pulse.py)
+    delete data._pulse;
     window.__DATA = data;
     const s = document.createElement('script');
     s.textContent = $('app').textContent;
@@ -28,7 +30,8 @@
   const snap = await sb.from('snapshot').select('ticker,data');
   if (snap.error) return show('Could not load data: ' + snap.error.message);
   if (!snap.data.some(r => r.ticker === 'SPY')) return show('No data yet. Run the daily-data job once on GitHub.');
-  let rows = snap.data;
+  window.__PULSE = snap.data.find(r => r.ticker === '_pulse')?.data || null;
+  let rows = snap.data.filter(r => r.ticker !== '_pulse');
 
   // Never hydrate account trades into the browser's shared journal cache.
   const owner = session?.user.id;

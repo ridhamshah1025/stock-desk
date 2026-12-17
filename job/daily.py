@@ -55,7 +55,7 @@ def changes():
     """The stock list on the site vs what is saved: (list, to load, to delete, saved rows)."""
     rows = db('tickers?select=ticker,error')
     want = [r['ticker'] for r in rows] or TICKERS
-    old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data')}
+    old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data&ticker=neq._pulse')}
     failed = {r['ticker'] for r in rows if r['error']}
     return want, [t for t in want if t not in old and t not in failed], [t for t in old if t not in want], old
 

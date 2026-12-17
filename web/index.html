@@ -365,10 +365,11 @@ function tAnalysts(t){
       <h3>Last earnings: actual vs expected EPS</h3><table><tr><th>Date</th><th>Expected</th><th>Actual</th><th>Surprise</th></tr>
       ${C.surprises.map(s => `<tr><td>${s.d}</td><td>${num(s.est, 2)}</td><td>${num(s.act, 2)}</td><td class="${s.sp >= 0 ? 'good' : 'bad'}">${pct(s.sp)}</td></tr>`).join('')}</table>
       <div class="note">Next report: ${C.next || '—'}${C.nextEps ? ', EPS expected ' + C.nextEps : ''}. A stock that ran up can fall on in-line results (Leo).</div></div></div>
+  <div style="margin-top:14px">${callsCard(t)}</div>
   <div class="card" style="margin-top:14px"><h2>Rating and target changes, last 6 months</h2><table><tr><th>Date</th><th>Firm</th><th>Change</th><th>Rating</th><th>Target</th></tr>
     ${C.updown.slice(0, 25).map(u => `<tr><td>${u.date}${days(u.date, TODAY) <= 7 ? '<span class="newtag">new</span>' : ''}</td><td>${u.Firm}</td><td>${u.Action === 'up' ? '<span class="good">upgrade</span>' : u.Action === 'down' ? '<span class="bad">downgrade</span>' : u.Action === 'init' ? 'started' : 'kept'}</td>
       <td>${u.FromGrade && u.FromGrade !== u.ToGrade ? u.FromGrade + ' → ' : ''}${esc(u.ToGrade)}</td><td>${u.currentPriceTarget ? (u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + ' → ' : '') + '$' + u.currentPriceTarget.toFixed(0) : '—'}</td></tr>`).join('')}</table>
-    <div class="note">"new" = last 7 days. The daily job would send these to Telegram.</div></div>`;
+    <div class="note">"new" = last 7 days. Yahoo's table can lag by weeks; the news calls above are checked every 15 minutes.</div></div>`;
 }
 function tOptions(t){
   const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
@@ -691,6 +692,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <script src="portfolio.js"></script>
 <script src="smc.js"></script>
 <script src="desk.js"></script>
+<script src="home.js"></script>
 <script src="screens.js"></script>
 <script src="plan.js"></script>
 <script src="loader.js"></script>

@@ -85,21 +85,13 @@ function article(x, showSymbols=false){
     ${esc(x.t)} <span aria-hidden="true">↗</span></a>`;
 }
 function newsCard(t){
-  const fresh = (DATA.SPY.brief?.items || []).filter(x => x.symbols.includes(t));
+  const fresh = [...((window.__PULSE || {}).items || []), ...(DATA.SPY.brief?.items || [])].filter(x => x.symbols?.includes(t));
   const seen = new Set(fresh.map(x=>x.t));
   const n = [...fresh, ...(DATA[t].news || []).filter(x=>!seen.has(x.t))];
   return `<div class="card news"><h2>News and filings</h2>${n.map(x=>article(x)).join('') || '<div class="mute">No headlines saved.</div>'}
     <div class="note">Saved feed matches may cover other companies. Check the original source.</div></div>`;
 }
 
-function participation(){
-  const sample = TICK.filter(t=> !DATA[t].etf && barDate(t) === barDate('SPY') &&
-    DATA[t].d.at(-2) === DATA.SPY.d.at(-2) && Number.isFinite(move(t,1).p));
-  if (!sample.length) return '';
-  const up = sample.filter(t=>move(t,1).p>0).length;
-  return `<div class="breadth"><span><b>${up} of ${sample.length}</b> watchlist stocks rose at the close</span>
-     <span class="breadth-bar" aria-hidden="true">${sample.sort((a,b)=>move(b,1).p-move(a,1).p).map(t=>`<i class="${tone(move(t,1).p)}"></i>`).join('')}</span></div>`;
-}
 function recentQuotes(clock){
   const b = DATA.SPY.brief;
   if (!b || b.at.slice(0,10) !== clock.date || clock.time >= '09:30') return [];
@@ -154,59 +146,57 @@ function priceDateWarning(t){
 const upcomingEarnings = max => TICK.filter(t => DATA[t].co?.next)
   .map(t => ({t, d: DATA[t].co.next, in: days(TODAY, DATA[t].co.next)}))
   .filter(e => e.in >= 0 && e.in <= max).sort((a, b) => a.d.localeCompare(b.d));
-const econ = () => (DATA.SPY.econ || []).slice().sort((a, b) => (a.d + a.time).localeCompare(b.d + b.time));
+const econ = () => { const P = window.__PULSE || {};
+  const use = P.econ?.length && (P.econAt || '') >= (DATA.SPY.econAt || '') ? P.econ : (DATA.SPY.econ || []);
+  return use.slice().sort((a, b) => (a.d + a.time).localeCompare(b.d + b.time)); };
+const numOf = s => { const m = String(s ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : null; };
+function econLine(e){
+  const fc = numOf(e.fc), act = numOf(e.act);
+  const vs = e.act && fc != null && act != null ? (act > fc ? ' · above forecast' : act < fc ? ' · below forecast' : ' · as forecast') : '';
+  const result = e.act ? `<b>${esc(e.act)}</b>${vs}` : eventPast(e) ? '<span class="mute">not in yet</span>' : '<span class="mute">not out yet</span>';
+  return `Expected ${esc(e.fc) || '—'} · Before ${esc(e.prev) || '—'} · Actual ${result}`;
+}
 const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
 const eventPast = e => e.d < TODAY || (e.d === TODAY && e.time <= etTime);
 const relativeDay = d => d === TODAY ? 'Today' : days(TODAY,d) === 1 ? 'Tomorrow' : dayName(d);
 
-function marketTile(t){
-  const S = DATA[t];
-  if (!S) return `<div class="benchmark"><strong>${t}</strong><span class="mute">No saved price</span></div>`;
-  const change = move(t, 1).p;
-  const trend = S.market?.find(m => m.k === t)?.t;
-  const label = trend ? 'Trend ' + trend.toLowerCase() : 'Trend unavailable';
-  const c = S.c.slice(-22), lo = Math.min(...c), span = Math.max(...c) - lo || 1;
-  const pts = c.map((v,i) => `${(i * 160 / (c.length-1)).toFixed(1)},${(48 - (v-lo)/span * 44).toFixed(1)}`).join(' ');
-  const color = c.at(-1) >= c[0] ? 'var(--up)' : 'var(--dn)';
-  return `<button class="benchmark" onclick="go('${t}')">
-    <span class="bench-info"><strong>${t}</strong> <b class="${tone(change)}">${pct(change)}</b>
-    <small>$${f2(S.c.at(-1))} · ${barDate(t) !== barDate('SPY') ? esc(barDate(t)) : esc(label)}</small></span>
-    <svg class="mini" viewBox="0 0 164 54" role="img" aria-label="${t} last 22 closing prices">
-      <defs><linearGradient id="shade${t}" x2="0" y2="1"><stop stop-color="${color}" stop-opacity=".22"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
-      <polygon points="0,54 ${pts} 160,54" fill="url(#shade${t})"/>
-      <polyline points="${pts}" stroke="${color}" stroke-width="2" fill="none" stroke-linejoin="round"/>
-      <circle cx="160" cy="${48-(c.at(-1)-lo)/span*44}" r="3" fill="${color}"/>
-    </svg></button>`;
-}
-
 function eventPanel(){
-  const passed = econ().filter(e=>e.d === TODAY && eventPast(e));
+  const todays = econ().filter(e => e.d === TODAY);
   const conflicts = TICK.filter(dateConflict);
   const reports = upcomingEarnings(14).filter(e=>!dateConflict(e.t)).map(e => {
     const {session, label, call} = reportInfo(e.t);
     const time = session === 'after' ? '16:00' : session === 'during' ? '09:30' : '00:00';
-    return {...e, time, label, call, title:e.t + ' earnings'};
+    const est = DATA[e.t].earn?.next?.d === e.d ? DATA[e.t].earn.next.est : null;
+    return {...e, time, label, call: (est != null ? 'Expected EPS ' + est.toFixed(2) : '') + (call ? (est != null ? ' · ' : '') + call : ''), title:e.t + ' earnings'};
   });
-  const events = econ().filter(e => !eventPast(e)).map(e => ({d:e.d, time:e.time, label:e.time + ' ET', title:e.t}));
+  const recent = TICK.map(t => ({t, r: DATA[t].earn?.rows?.[0]}))
+    .filter(x => x.r?.d && days(x.r.d, TODAY) >= 0 && days(x.r.d, TODAY) <= 7).sort((a, b) => b.r.d.localeCompare(a.r.d));
+  const later = econ().filter(e => e.d > TODAY).map(e => ({d:e.d, time:e.time, label:e.time + ' ET', title:e.t, impact:e.impact}));
   const grouped = [];
-  for (const e of events) {
+  for (const e of later) {
     const prev = grouped.at(-1);
     if (prev && prev.d === e.d && prev.time === e.time) prev.title += ' · ' + e.title;
     else grouped.push(e);
   }
-  const list = [...reports, ...grouped].sort((a,b) => (a.d + a.time).localeCompare(b.d + b.time));
-  const rows = list.slice(0,3);
-  // Keep a nearby earnings warning visible even on a busy calendar day.
-  if (reports.length && !rows.some(r => r.t)) rows[rows.length - 1] = reports[0];
+  const next = [...reports.filter(e => e.d > TODAY || !todays.length), ...grouped].sort((a,b) => (a.d + a.time).localeCompare(b.d + b.time)).slice(0, 4);
+  const ahead = reports.filter(e => e.d > TODAY || !todays.length);
+  if (ahead.length && !next.some(r => r.t)) next[Math.max(0, next.length - 1)] = ahead[0];
+  const todayReports = reports.filter(e => e.d === TODAY && todays.length);
   return `<section class="card agenda">
     <div class="section-head"><h2>What’s coming up</h2><button class="link" onclick="go('calendar')">Calendar →</button></div>
-    ${rows.map(e => `<button class="agenda-item" onclick="go('${e.t || 'calendar'}')"><span>${relativeDay(e.d)}<small>${esc(e.label)}</small></span>
+    ${todays.length || todayReports.length ? `<h3 class="sub">Today</h3>
+      ${todayReports.map(e => `<button class="agenda-item" onclick="go('${e.t}')"><span>${esc(e.label)}</span><span><i class="event-dot"></i>${esc(e.title)}${e.call ? '<small>' + esc(e.call) + '</small>' : ''}</span></button>`).join('')}
+      ${todays.map(e => `<div class="agenda-item"><span>${esc(e.time)} ET</span><span>${e.impact === 'High' ? '<i class="event-dot hi"></i>' : ''}${esc(e.t)}<small>${econLine(e)}</small></span></div>`).join('')}` : ''}
+    ${recent.length ? `<h3 class="sub">Just reported</h3>
+      ${recent.map(({t, r}) => `<button class="agenda-item" onclick="go('${t}')"><span>${t}<small>${dayName(r.d)}</small></span>
+        <span>Expected ${num(r.est, 2)} · Got <b>${num(r.act, 2)}</b> ${r.sp == null ? '' : `<b class="${tone(r.sp)}">${r.sp >= 0 ? 'beat' : 'miss'}</b>`}
+        <small>Next open ${arrow(r.gap)} · That day ${arrow(r.day)}</small></span></button>`).join('')}` : ''}
+    <h3 class="sub">Next</h3>
+    ${next.map(e => `<button class="agenda-item" onclick="go('${e.t || 'calendar'}')"><span>${relativeDay(e.d)}<small>${esc(e.label)}</small></span>
       <span>${e.t ? '<i class="event-dot"></i>' : ''}${esc(e.title)}${e.call ? '<small>' + esc(e.call) + '</small>' : ''}</span></button>`).join('') ||
        '<p class="mute">No upcoming events in the saved calendar.</p>'}
     ${conflicts.length ? '<p class="warn">Check earnings dates · ' + conflicts.map(esc).join(', ') + '</p>' : ''}
-    ${passed.length ? `<details id="past-events"><summary>${passed.length} earlier today · Results unverified</summary>
-      ${passed.map(e=>`<small>${esc(e.time)} ET · ${esc(e.t)}</small>`).join('')}</details>` : ''}
-    <small>${DATA.SPY.econCached ? 'Refresh failed · Saved calendar' : 'Partial calendar'} · Earnings within 14 days</small>
+    <small>Economy: Forex Factory forecasts, actual results from FRED (St. Louis Fed) once published. Earnings within 14 days.</small>
   </section>`;
 }
 
@@ -228,6 +218,24 @@ function setupRow(t, D){
     ${warnBadge(t)}</button>`;
 }
 
+function setupPanel(D, shortlist, aligned, old){
+  const near = aligned.filter(t => !shortlist.includes(t) && DATA[t].dist != null && ['setting_up','below'].includes(DATA[t].status))
+    .sort((a, b) => Math.abs(DATA[a].dist) - Math.abs(DATA[b].dist)).slice(0, 3);
+  const done = aligned.filter(t => DATA[t].bo && DATA[t].c[DATA[t].bo.i] != null)
+    .map(t => ({t, i: DATA[t].bo.i, d: DATA[t].d[DATA[t].bo.i], ch: (DATA[t].c.at(-1) / DATA[t].c[DATA[t].bo.i] - 1) * 100}))
+    .filter(x => days(x.d, TODAY) <= 90).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 4);
+  return `<section class="card focus">
+    <div class="section-head"><h2>Setups to review</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
+    <p class="rule">A setup is a stock that has fallen for a while (a falling trendline across its highs) and is now near or above that line.
+      <b>Setting up</b> = within 3% under it · <b>Breakout</b> = closed above it · <b>Confirmed</b> = next closed above the breakout day's high.</p>
+    ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? shortlist.slice(0,3).map(t => setupRow(t,D[t])).join('') :
+      `<p class="mute">None today: no stock is within 3% of, or above, its falling line.</p>
+       ${near.length ? '<h3 class="sub">Closest</h3>' + near.map(t => `<button class="setup-link" onclick="go('${t}')"><span class="section-head"><strong>${t}</strong><span class="mute">${D[t].word} →</span></span><span>${esc(sentence(t))}</span></button>`).join('') : ''}`}
+    ${done.length ? `<h3 class="sub">Recent breakouts · what happened</h3>${done.map(x => `<button class="q" onclick="go('${x.t}')"><span><b>${x.t}</b> · broke out ${dayName(x.d)}<small>${STATUS[DATA[x.t].status] || ''}</small></span><span class="v ${tone(x.ch)}">${pct(x.ch)} since</span></button>`).join('')}` : ''}
+    <small>Based on daily closes. A map, not a signal: our test found no edge in the trendline breakout alone.</small>
+  </section>`;
+}
+
 function watchlist(D){
   return `<details class="card fold" id="all-stocks"><summary>All stocks <small>${TICK.length} symbols</small></summary>
     ${TICK.map(t => {
@@ -243,7 +251,7 @@ function analystPanel(){
   const changes = TICK.flatMap(t => (DATA[t].co?.updown || []).filter(u => days(u.date,TODAY) >= 0 &&
     days(u.date,TODAY) <= 45 && (u.Action !== 'main' || u.priceTargetAction)).map(u => ({...u,t})));
   changes.sort((a,b) => b.date.localeCompare(a.date));
-  return `<details class="card fold" id="analyst-changes"><summary>Analyst changes <small>Last 45 days</small></summary>
+  return `<details class="card fold" id="analyst-changes"><summary>Rating changes table <small>Yahoo · last 45 days · can lag weeks</small></summary>
     ${changes.slice(0,8).map(u => `<button class="q" onclick="go('${u.t}')"><span><b>${u.t}</b> · ${esc(u.Firm)}<small>${dayName(u.date)}</small></span>
       <span class="v">${udTxt(u)}</span></button>`).join('') || '<p class="mute">No recent updates saved.</p>'}</details>`;
 }
@@ -279,23 +287,15 @@ function today(){
     <div class="date-line">${dayName(TODAY)} · Eastern time</div>
     <h1>${title}</h1>
     <p class="lead">${old ? 'Setup review paused until prices refresh.' : context}</p>
-    <section class="card market">
-      <div class="section-head"><h2>Market overview</h2><small>Prices · ${dayName(saved)}</small></div>
-      <div class="benchmarks">${marketTile('SPY')}${marketTile('QQQ')}</div>
-      <small>1-day change · 1-month charts</small>
-      ${participation()}
-    </section>
+    ${marketCard()}
     ${aligned.length !== TICK.length ? '<p class="bad">Some prices have different dates. See All stocks for details.</p>' : ''}
     ${journalPanel()}
     ${morningReview()}
     <div class="dashboard-grid">${eventPanel()}
-      <section class="card focus">
-        <div class="section-head"><h2>Setups to review</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
-        ${!old && shortlist.length ? shortlist.slice(0,3).map(t => setupRow(t,D[t])).join('') :
-           `<p class="mute">${old ? 'Waiting for updated prices.' : 'No qualifying setups near a breakout.'}</p>`}
-        <small>Based on daily closes. Check the chart and your risk limits.</small>
-      </section>
+      ${setupPanel(D, shortlist, aligned, old)}
     </div>
+    ${newsPulse()}
+    ${callsCard()}
     ${marketBrief()}
     ${watchlist(D)}${analystPanel()}
   </div>`;
@@ -332,13 +332,13 @@ function calendarPage(){
     <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
       ${past.map(r => `<tr onclick="go('${r.t}')" style="cursor:pointer"><td><b>${r.t}</b></td><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
     <div class="card scroll" style="margin-top:14px"><h2>US economic events</h2>
-      <div class="note">Forex Factory · ${DATA.SPY.econCached ? 'Refresh failed · ' : ''}${DATA.SPY.econAt ? 'Saved ' + esc(newsTime(DATA.SPY.econAt)) : 'Update time unknown'} · Forecasts only</div>
+      <div class="note">Forex Factory · ${DATA.SPY.econCached ? 'Refresh failed · ' : ''}${DATA.SPY.econAt ? 'Saved ' + esc(newsTime(DATA.SPY.econAt)) : 'Update time unknown'} · Actual results from FRED once published</div>
       <div class="sources">Verify releases
         <a href="https://www.bls.gov/schedule/" target="_blank" rel="noopener noreferrer">Jobs &amp; inflation</a>
         <a href="https://www.bea.gov/news/schedule" target="_blank" rel="noopener noreferrer">GDP &amp; PCE</a>
         <a href="https://www.dol.gov/newsroom/economicdata/eta" target="_blank" rel="noopener noreferrer">Claims</a>
         <a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noopener noreferrer">Fed</a>
-      </div><table><tr><th>Day</th><th style="text-align:left">Time (NY)</th><th style="text-align:left">Event</th><th>Importance</th><th>Expected</th><th>Before</th></tr>
-      ${ev.map(e => `<tr><td>${dayName(e.d)}</td><td style="text-align:left">${esc(e.time)}${eventPast(e) ? '<div class="mute">Time passed</div>' : ''}</td><td style="text-align:left">${esc(e.t)}</td><td class="${e.impact === 'High' ? 'bad' : 'mid'}">${esc(e.impact)}</td><td>${esc(e.fc) || '—'}</td><td>${esc(e.prev) || '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="mute">Loads with the next nightly update.</td></tr>'}</table>
-      <div class="note">Selected US releases only. A passed time does not confirm a release. Results are unverified.</div></div>`;
+      </div><table><tr><th>Day</th><th style="text-align:left">Time (NY)</th><th style="text-align:left">Event</th><th>Importance</th><th>Expected</th><th>Before</th><th>Actual</th></tr>
+      ${ev.map(e => `<tr><td>${dayName(e.d)}</td><td style="text-align:left">${esc(e.time)}${eventPast(e) ? '<div class="mute">Time passed</div>' : ''}</td><td style="text-align:left">${esc(e.t)}</td><td class="${e.impact === 'High' ? 'bad' : 'mid'}">${esc(e.impact)}</td><td>${esc(e.fc) || '—'}</td><td>${esc(e.prev) || '—'}</td><td>${e.act ? '<b>' + esc(e.act) + '</b>' : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="mute">Loads with the next nightly update.</td></tr>'}</table>
+      <div class="note">Selected US releases only. Actual = the official number on FRED (St. Louis Fed); some releases (ISM, Pending Home Sales, sentiment) have no free source and stay blank.</div></div>`;
 }

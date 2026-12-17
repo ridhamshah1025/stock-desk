@@ -1,0 +1,329 @@
+"""Every 15 minutes: market news, analyst calls, SPY / QQQ hourly prices and economy results.
+
+Saved as one extra row ('_pulse') in the snapshot table, so the nightly job and its
+stock rows are never touched. Every source is free: CNBC and MarketWatch RSS, Yahoo
+(per-stock headlines, hourly prices), Google News RSS
+(analyst calls), Forex Factory (this week's calendar) and FRED (actual results; needs
+the free FRED_API_KEY secret, otherwise actuals are left empty).
+"""
+
+import datetime as dt
+import email.utils
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET_XML
+
+import events
+from events import ET
+
+ROW = '_pulse'
+KEEP_HOURS = 48
+MAX_ITEMS = 80
+MAX_CALLS = 40
+# Google News also lists reposts on small sites; keep known finance publishers only.
+TRUSTED = re.compile(r'yahoo|reuters|bloomberg|cnbc|marketwatch|barron|wall street journal|wsj|investopedia|seeking alpha|'
+                     r'benzinga|thestreet|investor.s business daily|barchart|motley fool|fool\.com|business insider|forbes|'
+                     r'financial times|globe and mail|insider monkey|marketbeat|tipranks|gurufocus|zacks|nasdaq|investing\.com|'
+                     r'fox business|axios|the information|streetinsider|24/7 wall|kiplinger|morningstar|cnn|associated press|'
+                     r'ap news|fortune|the motley|quiver|stocktwits|fxstreet|cnbctv18|economic times|livemint|scmp', re.I)
+FIRMS = ('Goldman OR "Morgan Stanley" OR JPMorgan OR "Bank of America" OR Citi OR UBS OR Barclays OR '
+         'Wedbush OR Bernstein OR Jefferies OR "Wells Fargo" OR Evercore OR Mizuho')
+UA = {'User-Agent': 'Mozilla/5.0 (StockDesk news reader)'}
+
+CNBC = 'https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id='
+FEEDS = [
+    ('CNBC', CNBC + '100003114'),       # top news
+    ('CNBC', CNBC + '15839069'),        # investing / markets
+    ('CNBC', CNBC + '19854910'),        # technology
+    ('CNBC', CNBC + '20910258'),        # economy
+    ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'),
+    ('MarketWatch', 'https://feeds.content.dowjones.io/public/rss/mw_marketpulse'),
+]
+
+# First match wins. Titles only; a story can still be about something else.
+TOPICS = [
+    ('Analyst', r'\bupgrade[sd]?\b|\bdowngrade[sd]?\b|price target|initiates?|initiated|reiterat|overweight|underweight|'
+                r'outperform|underperform|buy rating|sell rating|(raises|cuts|lifts|lowers|boosts|trims) (its |the )?(price )?target|'
+                r'year-end target|strategist'),
+    ('Fed & economy', r'\bfed\b|fomc|powell|rate cuts?|rate hikes?|interest rates?|inflation|\bcpi\b|\bppi\b|\bpce\b|'
+                      r'jobs report|payrolls?|unemployment|jobless|\bgdp\b|treasur|yields?|recession|economy|economic|'
+                      r'tariffs?|trade (war|deal)|\becb\b|bank of japan|central bank'),
+    ('Earnings', r'earnings|quarterly results|\bresults\b|guidance|outlook|revenue|\beps\b|beats? estimates|misses estimates'),
+    ('Tech & AI', r'\bai\b|artificial intelligence|chips?|semiconductor|data cent(er|re)|cloud|software|openai|'
+                  r'nvidia|apple|microsoft|alphabet|google|meta|amazon|tesla|\bamd\b|micron|intel|broadcom|oracle'),
+    ('Retail & consumer', r'retail|consumer|shoppers?|spending|walmart|costco|target corp|holiday sales|e-commerce'),
+    ('Energy', r'\boil\b|crude|opec|natural gas|energy'),
+    ('Markets', r'stocks?|s&p|nasdaq|\bdow\b|wall street|market|futures|rally|sell-?off|bitcoin'),
+]
+TOPIC_RE = [(name, re.compile(rx, re.I)) for name, rx in TOPICS]
+
+NAMES = {
+    'AAPL': 'apple', 'MSFT': 'microsoft', 'NVDA': 'nvidia', 'AMZN': 'amazon', 'GOOGL': 'alphabet|google',
+    'GOOG': 'alphabet|google', 'META': 'meta platforms|meta|facebook', 'TSLA': 'tesla', 'AMD': r'\bamd\b|advanced micro',
+    'MU': 'micron', 'INTC': 'intel', 'ORCL': 'oracle', 'AVGO': 'broadcom', 'NFLX': 'netflix', 'CRM': 'salesforce',
+    'SPY': r's&p 500|s&p500', 'QQQ': 'nasdaq',
+}
+
+# Forex Factory title -> (FRED series, how to read it, how to show it)
+FRED = {
+    'Unemployment Claims': ('ICSA', 'level', 'K'),
+    'CPI m/m': ('CPIAUCSL', 'mom', 'pct'),
+    'Core CPI m/m': ('CPILFESL', 'mom', 'pct'),
+    'CPI y/y': ('CPIAUCNS', 'yoy', 'pct'),
+    'PPI m/m': ('PPIFIS', 'mom', 'pct'),
+    'Core PPI m/m': ('PPIFES', 'mom', 'pct'),
+    'Retail Sales m/m': ('RSAFS', 'mom', 'pct'),
+    'Core Retail Sales m/m': ('RSFSXMV', 'mom', 'pct'),
+    'Import Prices m/m': ('IR', 'mom', 'pct'),
+    'Non-Farm Employment Change': ('PAYEMS', 'diff', 'Kth'),
+    'Unemployment Rate': ('UNRATE', 'level', 'pct'),
+    'Average Hourly Earnings m/m': ('CES0500000003', 'mom', 'pct'),
+    'Philly Fed Manufacturing Index': ('GACDFSA066MSFRBPHI', 'level', 'num'),
+    'Empire State Manufacturing Index': ('GACDINA066MSFRBNY', 'level', 'num'),
+    'Building Permits': ('PERMIT', 'level', 'Mth'),
+    'Housing Starts': ('HOUST', 'level', 'Mth'),
+    'New Home Sales': ('HSN1F', 'level', 'Kth'),
+    'Existing Home Sales': ('EXHOSLUSM495S', 'level', 'M'),
+    'Durable Goods Orders m/m': ('DGORDER', 'mom', 'pct'),
+    'Core Durable Goods Orders m/m': ('ADXTNO', 'mom', 'pct'),
+    'Industrial Production m/m': ('INDPRO', 'mom', 'pct'),
+    'Core PCE Price Index m/m': ('PCEPILFE', 'mom', 'pct'),
+    'Advance GDP q/q': ('A191RL1Q225SBEA', 'level', 'pct'),
+    'Prelim GDP q/q': ('A191RL1Q225SBEA', 'level', 'pct'),
+    'Final GDP q/q': ('A191RL1Q225SBEA', 'level', 'pct'),
+    'JOLTS Job Openings': ('JTSJOL', 'level', 'Mth'),
+    'Federal Funds Rate': ('DFEDTARU', 'level', 'pct2'),
+}
+
+
+def get(url, timeout=20):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+CALL_CONTEXT = re.compile(r'stock|shares|rating|analyst|target|s&p|nasdaq|\$\d', re.I)
+
+
+def topic(title, syms=()):
+    for name, rx in TOPIC_RE:
+        if rx.search(title):
+            if name == 'Analyst' and not (syms or CALL_CONTEXT.search(title)):
+                continue                                   # "urges upgrade to Node 26" is not an analyst call
+            return name
+    return None
+
+
+def symbols(title, watch):
+    found = []
+    for t in watch:
+        name = NAMES.get(t)
+        if re.search(rf'(?<![A-Za-z]){re.escape(t)}(?![A-Za-z])', title) or (name and re.search(name, title, re.I)):
+            found.append(t)
+    return found
+
+
+def parse_rss(xml, src, watch, hint=()):
+    """RSS 2.0 items -> our story dicts. Bad items are skipped, not fatal."""
+    out = []
+    root = ET_XML.fromstring(xml)
+    for it in root.iter('item'):
+        try:
+            title = ' '.join((it.findtext('title') or '').split())
+            url = (it.findtext('link') or '').strip()
+            when = email.utils.parsedate_to_datetime(it.findtext('pubDate'))
+            if not title or not url.startswith('https://') or when.tzinfo is None:
+                continue
+            publisher = it.findtext('source') or src
+            if src == 'Google News' and title.endswith(' - ' + publisher):
+                title = title[: -len(' - ' + publisher)]
+            syms = list(dict.fromkeys(list(hint) + symbols(title, watch)))
+            kind = topic(title, syms)
+            if not kind and not syms:
+                continue
+            out.append({'t': title[:240], 'url': url, 'at': when.astimezone(ET).isoformat(timespec='seconds'),
+                        'src': publisher.strip()[:60], 'topic': kind or 'Markets', 'symbols': syms})
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def merge(old, new, now, hours=KEEP_HOURS, cap=MAX_ITEMS):
+    """Newest first, one copy per headline, recent ones only."""
+    cut = now - dt.timedelta(hours=hours)
+    seen, out = set(), []
+    for x in sorted(new + old, key=lambda r: r['at'], reverse=True):
+        key = re.sub(r'\W', '', x['t'].casefold())[:90]
+        try:
+            fresh = cut < dt.datetime.fromisoformat(x['at']) <= now + dt.timedelta(minutes=5)
+        except (ValueError, TypeError):
+            fresh = False
+        if key in seen or not fresh:
+            continue
+        seen.add(key)
+        out.append(x)
+    return out[:cap]
+
+
+def news(watch, issues):
+    items = []
+    for src, url in FEEDS:
+        try:
+            items += parse_rss(get(url), src, watch)
+        except Exception as e:
+            issues.append(f'{src} feed unavailable')
+            print(src, url, type(e).__name__, e, file=sys.stderr)
+    stocks = [t for t in watch if t not in ('SPY', 'QQQ')]
+    for t in stocks:                                       # one Yahoo feed per stock keeps the link to the symbol
+        try:
+            items += parse_rss(get(f'https://feeds.finance.yahoo.com/rss/2.0/headline?s={t}&region=US&lang=en-US'),
+                               'Yahoo Finance', watch, hint=[t])
+        except Exception as e:
+            issues.append(f'{t} Yahoo feed unavailable')
+            print(t, type(e).__name__, e, file=sys.stderr)
+        time.sleep(0.3)
+    words = '(upgrade OR downgrade OR upgrades OR downgrades OR "price target" OR initiates)'
+    queries = []
+    for i in range(0, len(stocks), 4):                     # short queries return more matches per stock
+        names = ' OR '.join(f'"{NAMES[t].split("|")[0]}"' if t in NAMES and '\\' not in NAMES[t] else t
+                            for t in stocks[i:i + 4])
+        queries.append(f'{words} ({names}) when:2d')
+    queries += [f'{words} ({FIRMS}) when:1d',               # big-firm calls on any stock
+                '("S&P 500" OR Nasdaq) ("price target" OR "year-end target" OR strategist) when:3d']
+    for q in queries:
+        try:
+            url = 'https://news.google.com/rss/search?' + urllib.parse.urlencode(
+                {'q': q, 'hl': 'en-US', 'gl': 'US', 'ceid': 'US:en'})
+            found = parse_rss(get(url), 'Google News', watch)
+            items += [x for x in found if x['topic'] == 'Analyst' and TRUSTED.search(x['src'])]
+        except Exception as e:
+            issues.append('Google News unavailable')
+            print('google', type(e).__name__, e, file=sys.stderr)
+        time.sleep(0.5)
+    return items
+
+
+def hourly(issues):
+    """Last 5 sessions of regular-hours hourly closes for the 1W chart."""
+    import yfinance as yf
+    out = {}
+    for t in ('SPY', 'QQQ'):
+        try:
+            h = yf.Ticker(t).history(period='5d', interval='60m', auto_adjust=False)['Close'].dropna()
+            out[t] = [[i.tz_convert(ET).isoformat(timespec='minutes'), round(float(v), 2)] for i, v in h.items()]
+        except Exception as e:
+            issues.append(f'{t} hourly prices unavailable')
+            print(t, 'hourly', type(e).__name__, e, file=sys.stderr)
+    return out
+
+
+def fmt(v, how):
+    if how == 'K':
+        return f'{round(v / 1000)}K'
+    if how == 'Kth':
+        return f'{round(v)}K'
+    if how == 'Mth':
+        return f'{v / 1000:.2f}M'
+    if how == 'M':
+        return f'{v / 1e6:.2f}M'
+    if how == 'pct2':
+        return f'{v:.2f}%'
+    if how == 'pct':
+        return f'{v:.1f}%'
+    return f'{v:.1f}'
+
+
+def reading(obs, kind):
+    """obs: newest first [(date, value)]. Returns (period, value) or None."""
+    if not obs:
+        return None
+    d0, v0 = obs[0]
+    if kind == 'level':
+        return d0, v0
+    if kind in ('mom', 'diff') and len(obs) > 1:
+        v1 = obs[1][1]
+        return d0, (v0 - v1) if kind == 'diff' else (v0 / v1 - 1) * 100
+    if kind == 'yoy' and len(obs) > 12:
+        return d0, (v0 / obs[12][1] - 1) * 100
+    return None
+
+
+def fred_series(sid, key):
+    base = 'https://api.stlouisfed.org/fred/'
+    q = {'series_id': sid, 'api_key': key, 'file_type': 'json'}
+    info = json.loads(get(base + 'series?' + urllib.parse.urlencode(q)))['seriess'][0]
+    rows = json.loads(get(base + 'series/observations?' + urllib.parse.urlencode(
+        {**q, 'sort_order': 'desc', 'limit': 14})))['observations']
+    obs = [(r['date'], float(r['value'])) for r in rows if r['value'] not in ('.', '')]
+    return info['last_updated'][:10], obs
+
+
+def actuals(econ, now, key, issues, fetch=fred_series):
+    """Fill 'act' on passed events that FRED has updated since the release day."""
+    if not key:
+        issues.append('Economy results need the FRED key')
+        return
+    cache = {}
+    for e in econ:
+        spec = FRED.get(e['t'])
+        if not spec or f"{e['d']} {e['time']}" > now.strftime('%Y-%m-%d %H:%M'):
+            continue
+        sid, kind, how = spec
+        try:
+            if sid not in cache:
+                cache[sid] = fetch(sid, key)
+            updated, obs = cache[sid]
+            got = reading(obs, kind)
+            if got and updated >= e['d']:
+                e['act'], e['actFor'] = fmt(got[1], how), got[0]
+        except Exception as ex:
+            issues.append(f"{e['t']} result unavailable")
+            print(sid, type(ex).__name__, ex, file=sys.stderr)
+
+
+def calendar(now, key, issues, cached=()):
+    box = {'econ': list(cached)}
+    try:
+        events.refresh(box, lambda url, headers=None: json.loads(get(url)), now, next_week=True)
+    except Exception as e:
+        print('calendar', type(e).__name__, e, file=sys.stderr)
+    econ = box.get('econ') or []
+    if box.get('econCached') or not econ:
+        issues.append('Calendar refresh failed')
+    actuals(econ, now, key, issues)
+    return econ
+
+
+def main():
+    from daily import db
+    now = dt.datetime.now(ET)
+    watch = [r['ticker'] for r in db('tickers?select=ticker&order=created_at')] or open(
+        os.path.join(os.path.dirname(__file__), 'tickers.txt')).read().split()
+    prev = db(f'snapshot?ticker=eq.{ROW}&select=data')
+    prev = prev[0]['data'] if prev else {}
+    issues = []
+    econ = calendar(now, os.environ.get('FRED_API_KEY'), issues, prev.get('econ', []))
+    fresh = news(watch, issues)
+    pulse = {
+        'at': now.isoformat(timespec='minutes'),
+        'items': merge(prev.get('items', []), [x for x in fresh if x['topic'] != 'Analyst'], now),
+        'calls': merge(prev.get('calls', []), [x for x in fresh if x['topic'] == 'Analyst'], now, 24 * 7, MAX_CALLS),
+        'hourly': hourly(issues) or prev.get('hourly', {}),
+        'econ': econ or prev.get('econ', []),
+        'econAt': now.isoformat(timespec='minutes') if econ else prev.get('econAt'),
+        'issues': sorted(set(issues)),
+    }
+    db('snapshot?on_conflict=ticker', [{'ticker': ROW, 'data': pulse, 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}],
+       'resolution=merge-duplicates')
+    acts = sum(1 for e in pulse['econ'] if e.get('act'))
+    print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
+          f"{len(pulse['calls'])} analyst calls, {acts} economy results. Issues: {pulse['issues'] or 'none'}")
+
+
+if __name__ == '__main__':
+    main()

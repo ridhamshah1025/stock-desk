@@ -415,3 +415,24 @@ body:has(#login:not([hidden])){overflow:hidden}
 .put-row{display:grid;grid-template-columns:5em 1fr;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .put-row .link{text-align:left;font-size:14px}
 @media(max-width:480px){.put-row{grid-template-columns:4em 1fr}.put-grid{grid-template-columns:1fr}.put-finder .tools{display:grid;grid-template-columns:repeat(6,1fr)}.put-finder .tools button{grid-column:span 2}.put-finder .tools button:nth-child(n+4){grid-column:span 3}}
+/* Home: market chart, ranges, news topics */
+.seg{display:inline-flex;gap:4px;flex-wrap:wrap}
+.dashboard .seg button:not(.link),.seg button{min-height:30px;padding:4px 12px;font-size:12.5px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--mute);text-align:center}
+.dashboard .seg button.on,.seg button.on{background:var(--blue);border-color:var(--blue);color:var(--onfill);font-weight:600}
+.seg.topics{margin:4px 0 6px}
+.mcharts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;margin:10px 0 6px}
+.mchart{min-width:0}
+.mhead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.mhead strong{font-size:20px;letter-spacing:-.4px;margin-right:4px}
+.mwrap{position:relative;touch-action:pan-y}
+.mwrap svg{display:block;width:100%;height:auto;overflow:visible}
+.mwrap .axis{font-size:11px;fill:var(--mute)}
+.mtip{position:absolute;top:-4px;z-index:2;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:12px;pointer-events:none;white-space:nowrap}
+.mtrend{margin:6px 0 0;font-size:13px}
+.mlegend .sw{display:inline-block;width:16px;border-top:2px dashed;vertical-align:middle;margin:0 4px 0 6px}
+.agenda h3.sub,.focus h3.sub{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--mute);margin:14px 0 2px}
+div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
+.agenda-item small{display:block;color:var(--mute)}
+.event-dot.hi{background:var(--dn)}
+.focus .rule{font-size:13px;color:var(--mute);margin:6px 0 8px}
+@media (max-width:720px){.mcharts{grid-template-columns:minmax(0,1fr);gap:18px}}

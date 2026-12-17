@@ -1,0 +1,30 @@
+name: News pulse
+on:
+  schedule:
+    - cron: "*/15 11-23 * * 1-5"   # every 15 min, about 6 AM - 7 PM New York (UTC times)
+    - cron: "*/15 0 * * 2-6"       # 7 - 8 PM New York
+    - cron: "0 */3 * * 0,6"        # weekends: every 3 hours
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: news-pulse
+  cancel-in-progress: true
+jobs:
+  pulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: job/requirements.txt
+      - run: python -m pip install -q -r job/requirements.txt
+      - name: Save news, analyst calls, hourly prices and economy results
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python job/pulse.py

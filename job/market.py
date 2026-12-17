@@ -163,7 +163,7 @@ def scheduled():
         return
     if not dt.time(8, 30) <= now.time() < dt.time(9, 30):
         stop("Missed premarket window. No refresh saved.")
-    rows = db("snapshot?select=ticker,data,updated_at")
+    rows = db("snapshot?select=ticker,data,updated_at&ticker=neq._pulse")
     data = {r["ticker"]: r["data"] for r in rows}
     spy = data.get("SPY")
     if not fresh(spy, previous):

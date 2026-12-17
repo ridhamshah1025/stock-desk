@@ -363,7 +363,7 @@ def main():
     if args.snapshot:
         data = json.loads(args.snapshot.read_text())
     else:
-        data = {r["ticker"]: r["data"] for r in db("snapshot?select=ticker,data")}
+        data = {r["ticker"]: r["data"] for r in db("snapshot?select=ticker,data&ticker=neq._pulse")}
         requested = {r["ticker"] for r in db("tickers?select=ticker")}
         if requested:
             data = {t: data.get(t, {}) for t in requested}
