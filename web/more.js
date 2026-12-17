@@ -37,6 +37,53 @@ function evidenceCard(S){
       <div class="note"><a onclick="go('guide');setTimeout(()=>learnGo('p'),60)" style="cursor:pointer;text-decoration:underline">What each pattern looks like</a></div></div></div>`;
 }
 
+// Daily closes from the break's confirmation window through the snapshot date.
+function breakPlot(S, event){
+  const first = S.d.indexOf(event.known), hit = S.d.indexOf(event.day);
+  if (first < 0 || hit <= first) return '';
+  const prices = S.c.slice(first), low = Math.min(event.price, ...prices), high = Math.max(event.price, ...prices);
+  if (!(high > low)) return '';
+  const x = i => 8 + i * 304 / (prices.length - 1);
+  const y = p => 10 + 78 * (high - p) / (high - low);
+  const points = prices.map((p,i) => x(i)+','+y(p)).join(' ');
+  const at = hit-first;
+  return `<svg viewBox="0 0 320 98" aria-hidden="true">
+    <path d="M8 ${y(event.price)} H312" stroke="var(--mute)" stroke-width="1.4" stroke-dasharray="5 4"/>
+    <polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="2.2" stroke-linejoin="round"/>
+    <circle cx="${x(at)}" cy="${y(event.close)}" r="5" stroke="var(--bg)" stroke-width="2" fill="var(--ink)"/>
+    </svg>`;
+}
+function structureCard(t){
+  const S = DATA[t], a = S.structure;
+  const card = (label, body) => `<details class="card fold" id="structure"><summary>Daily structure <small>${label}</small></summary>${body}</details>`;
+  if (priceDateWarning(t)) return card('Check date','The saved chart is old or out of sync with SPY.');
+  if (!a || a.asof !== barDate(t)) return card('Unavailable','Waiting for a complete chart with a matching closing quote.');
+  const date = d => new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:d.slice(0,4)===a.asof.slice(0,4)?undefined:'numeric',timeZone:'UTC'});
+  const money = p => '$'+p.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:4});
+  const e = a.last, now = S.c.at(-1);
+  const level = (title, l) => `<div class="swing-row"><span>${title}</span><strong>${l ? money(l.price) : 'Pending'}</strong>
+    ${l ? `<span class="mute">From ${date(l.pivot)} · confirmed ${date(l.known)}</span>` : ''}</div>`;
+  const wicks = a.wicks.map(w => `<p>Price moved ${w.side==='up'?'above':'below'} ${money(w.price)} on ${date(a.asof)} but didn’t close beyond it.</p>`).join('');
+  let label = 'No break yet', recap = 'No daily close has crossed a confirmed swing level in this history.';
+  if (e) {
+    const up = e.side === 'up', direction = up ? 'Up' : 'Down';
+    const same = up ? now > e.price : now < e.price;
+    const kind = e.kind === 'first' ? 'First break' : e.kind === 'BOS' ? 'It broke in the same direction again (BOS)' : 'The break changed direction (CHoCH)';
+    label = `Last break · ${date(e.day)}`;
+    recap = `<strong>${direction}ward break · ${date(e.day)}</strong>
+      <p>The close of ${money(e.close)} was ${up?'above the swing high':'below the swing low'} of ${money(e.price)}. ${kind}.</p>
+      ${breakPlot(S,e)}
+      <div class="swing-legend"><span>Daily closes</span><span>Swing level</span><span>Break</span></div>
+      <div class="mute">${date(e.known)} – ${date(a.asof)}</div>
+      ${e.day !== a.asof ? `<p>The latest close is ${same?'':'back '}${now===e.price?'at':now>e.price?'above':'below'} ${money(e.price)}.</p>` : ''}`;
+  }
+  return card(label, `<div class="swing-grid"><div>${recap}</div><div>
+    <strong>${date(a.asof)} close · ${money(now)}</strong>${wicks}
+    ${level('Swing high',a.high)}${level('Swing low',a.low)}
+    <p class="mute">A swing takes five sessions on each side to confirm. Only a daily close beyond the level counts. Pending means there’s no confirmed, unbroken level yet.</p>
+    </div></div><div class="note">Simplified daily rule · Uses five-session pivots without an inducement check. Labels can differ from All 44 and LuxAlgo. This view doesn’t affect checks or alerts.</div>`);
+}
+
 // ---------- chart layers ----------
 function weeklyView(S){
   const W = [];
@@ -100,8 +147,8 @@ function putCard(t){
 
 // ---------- stock finder ----------
 const FILTERS = [
-  ['strong', 'Strong company', t => !DATA[t].etf && verdicts(t).co[0] === 'Strong'],
-  ['price', 'Not dear', t => !DATA[t].etf && verdicts(t).price[1] !== 'bad'],
+  ['strong', 'Strong company', t => verdicts(t).co?.[0] === 'Strong'],
+  ['price', 'Not dear', t => !!verdicts(t).price && verdicts(t).price[1] !== 'bad'],
   ['iv', 'Options IV under 50', t => DATA[t].opt.iv1y != null && DATA[t].opt.iv1y < 50],
   ['sup', 'Near support', t => (DATA[t].clues || [])[0]?.ok],
   ['clue', '3 or more clues', t => clueCount(DATA[t]) >= 3],
@@ -112,44 +159,139 @@ function pickFilter(k, v){ picked[k] = v; render(); }
 function findPage(){
   const rows = TICK.filter(t => FILTERS.every(([k, , f]) => !picked[k] || f(t)));
   return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Tick what you want. It searches your stock list only.</div>
-    <div class="card">${FILTERS.map(([k, n]) => `<label style="display:inline-flex;gap:6px;margin:4px 16px 4px 0;cursor:pointer"><input type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
+    <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
     <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>IV 1 year</th></tr>
     ${rows.map(t => { const S = DATA[t], V = verdicts(t); return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b></td><td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(S.opt.iv1y)}</td></tr>`; }).join('')}</table></div>`;
 }
 
 // ---------- trade journal ----------
-const trades = () => store.get('journal', []);
-const KIND = {shares:'Shares', call:'Call option', put:'Sold put'};
-function pnl(x){
-  if (x.exit === '' || x.exit == null) return null;
-  return (x.kind === 'put' ? x.entry - x.exit : x.exit - x.entry) * x.qty * (x.kind === 'shares' ? 1 : 100);
+const KIND = {shares:'Shares', call:'Long call', put:'Sold put'};
+const journalKey = () => window.CFG?.url ? 'guest-journal' : 'sd4:journal';
+function readJournal(){
+  try {
+    const rows = window.__journal !== undefined ? window.__journal :
+      JSON.parse(localStorage.getItem(journalKey()) ?? '[]');
+    if (Array.isArray(rows) && rows.every(x=>x && typeof x === 'object' && !Array.isArray(x))) return rows;
+  } catch { /* Keep unreadable entries intact. */ }
+  return null;
+}
+const trades = () => readJournal() ?? [];
+async function saveTrades(all){
+  if (window.__journalBusy) return;
+  if (readJournal() === null) return alert('Journal unavailable. No changes saved.');
+  window.__journalBusy = true;
+  try {
+    if (window.__journal !== undefined){
+      if (window.__writeJournal) await window.__writeJournal(all);
+      window.__journal = all;
+    } else localStorage.setItem(journalKey(),JSON.stringify(all));
+    if (cur === 'journal') { render(); window.scrollTo(0,0); }
+    else if (cur === 'home') render();
+  } catch {
+    alert('Trade not saved. Check the connection or browser storage and try again.');
+  } finally { window.__journalBusy = false; }
 }
 function journalPage(){
-  const all = trades(), done = all.filter(x => pnl(x) != null), total = done.reduce((a, x) => a + pnl(x), 0), wins = done.filter(x => pnl(x) > 0).length;
-  const inp = (id, ph, type = 'number', extra = '') => `<input class="field" id="${id}" type="${type}" placeholder="${ph}" step="any" ${extra}>`;
-  return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${window.__user ? 'Saved to your account.' : 'Not signed in: saved in this browser only.'} For options, enter the premium per share.</div>
-    <form class="card" onsubmit="addTrade(event)" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
-      ${inp('j_t', 'Stock', 'text', 'required maxlength="10"')}<select class="field" id="j_k">${Object.entries(KIND).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
-      ${inp('j_d', '', 'date', `required value="${new Date().toLocaleDateString('en-CA')}"`)}${inp('j_q', 'Shares / contracts', 'number', 'required min="0"')}${inp('j_e', 'Entry price', 'number', 'required')}${inp('j_s', 'Stop')}${inp('j_g', 'Target')}${inp('j_n', 'Why this trade?', 'text')}
-      <button class="primary">Add trade</button></form>
+  if (readJournal() === null) return '<h1>Trade journal</h1><p class="bad">Journal unavailable. Your entries have been left unchanged. Check browser storage or reload.</p>';
+  const all = trades(), done = all.filter(x=>!openTrade(x) && pnl(x) != null);
+  const total = done.reduce((a,x)=>a+pnl(x),0), wins = done.filter(x=>pnl(x)>0).length;
+  const inp = (id, label, type = 'number', extra = '') => `<label><span>${label}</span>
+    <input class="field" id="j_${id}" type="${type}" ${type === 'number' ? 'step="any" inputmode="decimal" min="0"' : ''} ${extra}></label>`;
+  const status = window.__demo ? 'Fictional positions · Changes reset on reload.' : window.__user ?
+    'Private to your account.' : 'Guest journal · Anyone using this browser can see these entries. Sign in for a separate private journal.';
+  const legacy = !window.__user && window.CFG?.url && localStorage.getItem('sd4:journal') != null ?
+    ' A previous journal is still stored on this browser. It is hidden because the original account is unknown.' : '';
+  return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
+    ${portfolioPanel()}
+    <form class="card journal-form" onsubmit="addTrade(event)">
+      ${inp('t','Stock','text','required maxlength="10" autocapitalize="characters"')}
+      <label>Trade type<select class="field" id="j_k" onchange="tradeFields()">
+        ${Object.entries(KIND).map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
+      ${inp('d','Trade date','date',`required max="${TODAY}" value="${TODAY}"`)}
+      ${inp('q','Shares','number','required')}${inp('e','Entry price','number','required')}
+      ${inp('s','Stop')}${inp('g','Target')}
+      <div class="option-fields" hidden>
+        <small>Standard contracts only · Enter all premiums per share. The latest premium and its date go together.</small>
+        ${inp('strike','Strike')}${inp('expiry','Expiration','date')}
+        ${inp('mark','Latest premium')}${inp('markDay','Premium date','date',`max="${TODAY}"`)}
+      </div>
+      ${inp('n','Why this trade?', 'text')}
+      <button class="primary">Add trade</button>
+      <button type="button" onclick="newTrade()" hidden>Cancel edit</button>
+    </form>
     <div class="grid3" style="margin-top:14px"><div class="card"><h2>Closed trades</h2><div class="big">${done.length}</div></div><div class="card"><h2>Winners</h2><div class="big">${done.length ? Math.round(wins / done.length * 100) + '%' : '—'}</div></div>
-      <div class="card"><h2>Total result</h2><div class="big ${total >= 0 ? 'good' : 'bad'}">${total >= 0 ? '+' : '−'}$${Math.abs(total).toFixed(0)}</div></div></div>
-    <div class="card" style="margin-top:14px;overflow-x:auto"><table><tr><th>Date</th><th>Stock</th><th>Type</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th></th></tr>
-    ${all.map((x, i) => { const p = pnl(x); return `<tr><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${KIND[x.kind] || ''}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' ? '—' : +x.stop}</td><td>${x.target === '' ? '—' : +x.target}</td>
-      <td>${p == null ? `<button onclick="closeTrade(${i})">Close</button>` : +x.exit}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? 'open' : (p >= 0 ? '+' : '−') + '$' + Math.abs(p).toFixed(0)}</td><td><button onclick="delTrade(${i})" title="Delete">×</button></td></tr>${x.note ? `<tr><td></td><td colspan="9" style="text-align:left" class="mute">${esc(x.note)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
+      <div class="card"><h2>Closed P/L</h2><div class="big ${total >= 0 ? 'good' : 'bad'}">${total >= 0 ? '+' : '−'}$${f2(Math.abs(total))}</div></div></div>
+    <div class="card journal-log" style="margin-top:14px"><table><tr><th>Date</th><th>Stock</th><th>Type</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th></th></tr>
+    ${all.map((x, i) => { const p = pnl(x); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(KIND[x.kind] || '')}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' ? '—' : +x.stop}</td><td>${x.target === '' ? '—' : +x.target}</td>
+      <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : +x.exit}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${x.note ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(x.note)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
+}
+function tradeFields(){
+  const option = $('#j_k').value !== 'shares';
+  $('.option-fields').hidden = !option;
+  for (const el of document.querySelectorAll('.option-fields input')) el.disabled = !option;
+  for (const [key,title] of Object.entries(option ?
+    {q:'Contracts',e:'Entry premium',s:'Stop premium',g:'Target premium'} :
+    {q:'Shares',e:'Entry price',s:'Stop',g:'Target'})){
+    $('#j_'+key).previousElementSibling.textContent = title;
+  }
+  $('#j_q').step = option ? '1' : 'any';
+}
+function focusTrade(){
+  const form = $('.journal-form');
+  form.scrollIntoView({block:'start'});
+  $('#j_t').focus({preventScroll:true});
+}
+function newTrade(){
+  const form = $('.journal-form');
+  form.reset();
+  delete form.dataset.edit;
+  form.querySelector('.primary').textContent = 'Add trade';
+  form.querySelector('[type=button]').hidden = true;
+  tradeFields();
+  focusTrade();
+}
+function editTrade(i){
+  const x = trades()[i], form = $('.journal-form');
+  if (!x || !openTrade(x)) return;
+  form.dataset.edit = i;
+  for (const [k,v] of Object.entries({t:x.t,k:x.kind,d:x.d,q:x.qty,e:x.entry,s:x.stop,g:x.target,
+    n:x.note,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay})) $('#j_'+k).value = v ?? '';
+  form.querySelector('.primary').textContent = 'Save changes';
+  form.querySelector('[type=button]').hidden = false;
+  tradeFields();
+  focusTrade();
 }
 function addTrade(e){
   e.preventDefault();
-  const v = id => $('#' + id).value.trim();
-  store.set('journal', [{t: v('j_t').toUpperCase(), kind: v('j_k'), d: v('j_d'), qty: +v('j_q'), entry: +v('j_e'), stop: v('j_s'), target: v('j_g'), note: v('j_n'), exit: ''}, ...trades()]);
-  render();
+  const form = e.currentTarget, v = id => $('#j_'+id).value.trim();
+  const x = {t:v('t').toUpperCase(),kind:v('k'),d:v('d'),qty:+v('q'),entry:+v('e'),
+    stop:v('s'),target:v('g'),note:v('n'),exit:''};
+  if (!x.t || !units(x) || !(x.entry > 0)) return alert('Enter a symbol, positive quantity and positive entry price.');
+  if (x.kind !== 'shares'){
+    Object.assign(x,{strike:v('strike'),expiry:v('expiry'),mark:v('mark'),markDay:v('markDay')});
+    if (x.strike && !(+x.strike > 0)) return alert('Use a positive strike or leave it blank.');
+    if (x.expiry && x.expiry < x.d) return alert('Expiration cannot precede the trade.');
+    if (!!x.mark !== !!x.markDay || (x.markDay && x.markDay < x.d))
+      return alert('Enter both the premium and its date on or after the trade, or leave both blank.');
+  }
+  const all = [...trades()];
+  if (form.dataset.edit === undefined) all.unshift(x);
+  else all[+form.dataset.edit] = x;
+  saveTrades(all);
 }
 function closeTrade(i){
   const x = prompt('Exit price per share (0 if it expired worthless):');
-  if (x === null || x.trim() === '' || !(+x >= 0)) return;
-  const all = trades(); all[i].exit = +x; store.set('journal', all); render();
+  if (tradeNumber(x) == null || +x < 0) return;
+  const all = [...trades()];
+  all[i] = {...all[i],exit:+x};
+  saveTrades(all);
 }
-function delTrade(i){ if (!confirm('Delete this trade?')) return; const all = trades(); all.splice(i, 1); store.set('journal', all); render(); }
+function delTrade(i){
+  if (!confirm('Delete this trade?')) return;
+  const all = [...trades()];
+  all.splice(i,1);
+  saveTrades(all);
+}
 
 // ---------- learn: candles and patterns ----------
 function learnMore(){

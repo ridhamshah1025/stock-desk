@@ -123,7 +123,7 @@ def options(t, spot):
     return res
 
 
-def news(t):
+def news(t, *, strict=False):
     """Latest Yahoo headlines. Text comes from outside: the page escapes it."""
     out = []
     try:
@@ -132,8 +132,10 @@ def news(t):
             url = ((c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url") or "")
             if c.get("title") and url.startswith("https://"):
                 out.append({"t": c["title"], "src": (c.get("provider") or {}).get("displayName"),
-                            "at": str(c.get("pubDate") or "")[:10], "url": url})
+                            "at": str(c.get("pubDate") or ""), "url": url})
     except Exception as e:
+        if strict:
+            raise
         print("news failed:", e, file=sys.stderr)
     return sorted(out, key=lambda n: n["at"], reverse=True)[:8]
 
@@ -192,7 +194,11 @@ def one(sym):
         d["updown"] = {"error": str(e)}
     try:
         ed = t.get_earnings_dates(limit=12)
-        d["earn_dates"] = [{"date": str(i)[:16], **{c: clean(v) for c, v in r.items()}} for i, r in ed.iterrows()]
+        d["earn_dates"] = [
+            {"date": i.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M") if i.tzinfo else str(i)[:10],
+             **{c: clean(v) for c, v in r.items()}}
+            for i, r in ed.iterrows() if pd.notna(i)
+        ]
     except Exception as e:
         d["earn_dates"] = {"error": str(e)}
     d["news"] = news(t)

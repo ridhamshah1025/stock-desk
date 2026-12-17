@@ -43,15 +43,19 @@ def annual(facts, tags):
     return out
 
 
+def company_id(ticker):
+    if not _cik:
+        for x in get('https://www.sec.gov/files/company_tickers.json').values():
+            _cik[x['ticker']] = x['cik_str']
+    return _cik.get(ticker.replace('.', '-'))
+
+
 def company(ticker):
     """Up to 10 fiscal years, oldest first, or None (no email set, not a US filer, or an error)."""
     if not os.environ.get('SEC_USER_AGENT'):
         return None
     try:
-        if not _cik:
-            for x in get('https://www.sec.gov/files/company_tickers.json').values():
-                _cik[x['ticker']] = x['cik_str']
-        cik = _cik.get(ticker.replace('.', '-'))
+        cik = company_id(ticker)
         if not cik:
             return None
         facts = get(f'https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json')['facts'].get('us-gaap', {})

@@ -30,6 +30,17 @@
   if (!snap.data.some(r => r.ticker === 'SPY')) return show('No data yet. Run the daily-data job once on GitHub.');
   let rows = snap.data;
 
+  // Never hydrate account trades into the browser's shared journal cache.
+  const owner = session?.user.id;
+  sb.auth.onAuthStateChange((event, current) => {
+    if (owner && current?.user.id !== owner) {
+      window.__journal = [];
+      Object.keys(localStorage).filter(k => k.startsWith('sd4:') && k !== 'sd4:journal')
+        .forEach(k => localStorage.removeItem(k));
+      show('Account changed. Reloading…');
+      location.reload();
+    }
+  });
   if (session) {
     window.__user = true;
     const list = await sb.from('tickers').select('ticker,error').order('created_at');
@@ -37,9 +48,19 @@
       window.__list = list.data;
       rows = rows.filter(r => list.data.some(t => t.ticker === r.ticker));
     }
-    const mine = await sb.from('user_state').select('key,value');
+    const mine = await sb.from('user_state').select('key,value').eq('user_id',owner);
     if (mine.error) return show('Could not load your notes: ' + mine.error.message);
-    for (const r of mine.data) localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
+    window.__journal = [];
+    for (const r of mine.data) {
+      if (r.key === 'journal') window.__journal = r.value;
+      else localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
+    }
+    window.__writeJournal = async value => {
+      const { error } = await sb.from('user_state').upsert({
+        user_id: owner, key: 'journal', value, updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id,key' });
+      if (error) throw error;
+    };
     const timers = {};
     window.__save = (key, value) => {
       clearTimeout(timers[key]);
@@ -60,9 +81,9 @@
     };
     $('out').hidden = false;
     $('out').onclick = async () => {
-      await sb.auth.signOut();
-      Object.keys(localStorage).filter(k => k.startsWith('sd4:')).forEach(k => localStorage.removeItem(k));
-      location.reload();
+      if (window.__journalBusy) return alert('Wait for your journal to finish saving.');
+      const { error } = await sb.auth.signOut();
+      if (error) alert('Could not sign out. Please try again.');
     };
   } else {
     $('in').hidden = false;

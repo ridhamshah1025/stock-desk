@@ -2,6 +2,7 @@
 import datetime as dt
 from zoneinfo import ZoneInfo
 import extra
+import earnings
 from rules import ema, sma, atr14, pivots, trend_line, status, zones, beta
 
 ETF = {'SPY', 'QQQ'}
@@ -162,8 +163,9 @@ def company(y, px):
     rec = (y.get('rec_summary') or {}).get('0', {}) if isinstance(y.get('rec_summary'), dict) else {}
     ud = y.get('updown') if isinstance(y.get('updown'), list) else []
     ed = y.get('earn_dates') if isinstance(y.get('earn_dates'), list) else []
-    today = str(dt.date.today())
-    nxt = [e for e in ed if e['date'][:10] >= today]
+    today = str(dt.datetime.now(ZoneInfo('America/New_York')).date())
+    nxt = sorted((e for e in ed if e['date'][:10] >= today and e.get('Reported EPS') is None),
+                 key=lambda e: e['date'], reverse=True)
     past = [e for e in ed if e['date'][:10] < today and e.get('Reported EPS') is not None][:4]
     # P/E at each fiscal year end (price that day / net income per share) -> own range
     return {
@@ -197,15 +199,17 @@ def reactions(y, x):
     move = lambda i, base: round((c[i] / base - 1) * 100, 1) if i < len(c) else None
     rows, nxt = [], None
     for e in sorted(ed, key=lambda e: e['date'], reverse=True):
-        day, after = e['date'][:10], int(e['date'][11:13] or 16) >= 12
+        day = e['date'][:10]
         if e.get('Reported EPS') is None:
             if day >= d[-1]:
-                nxt = {'d': day, 'after': after, 'est': e.get('EPS Estimate')}
+                nxt = earnings.schedule(e, y.get('info') or {})
             continue
+        window = earnings.release_window(e['date'])
+        after = window == 'after' if window in ('before', 'after') else None
         r = next((i for i, day_ in enumerate(d) if (day_ > day if after else day_ >= day)), None)
         row = {'d': day, 'after': after, 'est': e.get('EPS Estimate'), 'act': e.get('Reported EPS'), 'sp': e.get('Surprise(%)'),
                'gap': None, 'day': None, 'w': None, 'm': None}
-        if r:
+        if r and after is not None:
             base = c[r - 1]
             row |= {'gap': round((o[r] / base - 1) * 100, 1), 'day': move(r, base), 'w': move(r + 4, base), 'm': move(r + 20, base)}
         if r is not None or day >= d[-1]:

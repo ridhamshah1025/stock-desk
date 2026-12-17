@@ -23,10 +23,6 @@ main{flex:1;padding:18px 22px;max-width:1200px}
 h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.mute{color:var(--mute)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.gcol h2{display:flex;align-items:center;gap:8px}.gcol .n{color:var(--mute);font-weight:400}
-.tcard{display:block;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;background:var(--card)}
-.tcard:hover{border-color:var(--mute)}.tcard .top{display:flex;justify-content:space-between;font-weight:600}
-.tcard .s{font-size:12px;color:var(--mute);margin-top:4px}
 .hero{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.big{font-size:26px;font-weight:600}
 .say{font-size:15px;margin:6px 0 14px}
 .dec{display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center;margin-bottom:14px}
@@ -66,7 +62,6 @@ header .main{border:0;background:none;color:var(--mute);font-weight:600;border-b
 .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:6px}.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.tile b{display:block;font-size:20px}.tile .s{font-size:12px;color:var(--mute)}
 .warn{font-size:11px;font-weight:700;border:1px solid var(--gold);color:var(--gold);border-radius:8px;padding:1px 6px;white-space:nowrap}
 .scroll{overflow-x:auto}.news a{color:inherit;text-decoration:none;display:block;padding:7px 0;border-bottom:1px solid var(--line)}.news a:hover{color:var(--blue)}.news a:last-child{border:0}
-.key{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin:0 0 14px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
 .overlay{position:fixed;inset:0;background:rgba(10,14,20,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 .login{position:relative;width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .login h2{font-size:20px;margin:10px 0 2px}.login label{display:block;font-size:12px;color:var(--mute);margin:14px 0 4px}
@@ -84,9 +79,16 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
 .navsep{height:1px;background:var(--line);margin:8px 4px}
 @media (max-width:900px){header{flex-wrap:wrap}header .badge,header #asof{display:none}main{min-width:0;padding:14px 12px}.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}header .main{padding:4px 6px}}
 </style>
+<link rel="stylesheet" href="layout.css">
 </head>
 <body>
-<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><button class="main" data-t="home" onclick="go('home')">Today</button><button class="main" data-t="stocks" onclick="go('stocks')">Stocks</button><button class="main" data-t="calendar" onclick="go('calendar')">Calendar</button><button class="main" data-t="guide" onclick="go('guide')">Learn</button><span class="sp"></span>
+<header>
+<button class="brand" onclick="go('home')" aria-label="Stock Desk home">
+  <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <path d="M5 11v12M13 4v16M21 2v11"/><path d="M5 15v4M13 8v8M21 5v4" stroke-width="5"/>
+  </svg>Stock Desk
+</button>
+<div class="primary-nav" role="navigation" aria-label="Main"><button class="main" data-t="home" onclick="go('home')">Today</button><button class="main" data-t="stocks" onclick="go('stocks')">Stocks</button><button class="main" data-t="calendar" onclick="go('calendar')">Calendar</button><button class="main" data-t="guide" onclick="go('guide')">Learn</button></div><span class="sp"></span>
 <span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
 <div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
 <div class="tip" id="tip"></div>
@@ -101,10 +103,10 @@ const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling lin
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
-let cur = location.hash.slice(1) || 'home', tab = 'company', range = 250,
-  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:true, vol:true, rsi:true, patterns:true, candles:true, gaps:false, fib:false};
+let cur = location.hash.slice(1) || 'home', tab = 'company', range = innerWidth < 721 ? 63 : 250,
+  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:innerWidth > 720, vol:true, rsi:true, patterns:innerWidth > 720, candles:innerWidth > 720, gaps:false, fib:false};
 if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','journal'].includes(cur)) cur = 'home';
-const TODAY = DATA.SPY.d[DATA.SPY.d.length - 1];
+let TODAY, etTime;
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
 const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
@@ -150,21 +152,24 @@ function decision(t){
   else ch = ['mid', 'Nothing happening'];
   rows.push(['Chart now?', ch[0], ch[1]]);
   // 4 options
-  rows.push(['Options?', V.opt[1], V.opt[0] + (S.opt.iv1y != null ? ' (IV ' + num(S.opt.iv1y) + ')' : '')]);
+  const {options, done, n} = checklist(t);
+  if (options) rows.push(['Options?', V.opt[1], V.opt[0] + (S.opt.iv1y != null ? ' (IV ' + num(S.opt.iv1y) + ')' : '')]);
   // 5 earnings soon
   const dE = C && C.next ? days(TODAY, C.next) : null;
-  if (dE != null && dE >= 0 && dE <= 14) rows.push(['Earnings', 'bad', 'in ' + dE + ' day' + (dE === 1 ? '' : 's') + ': price can jump either way']);
+  if (dateConflict(t)) rows.push(['Earnings', 'mid', 'Verify earnings date']);
+  else if (dE != null && dE >= 0 && dE <= 14) rows.push(['Earnings', 'bad', relativeDay(C.next) + ' · ' + reportText(t)]);
   rows.push(...extraRows(S));
   // 6 checklist
-  const saved = store.get('before:' + t, {}), n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = BEFORE.reduce((a, g) => a + g[1].filter(([k]) => saved[k]).length, 0);
-  rows.push(['Your checklist', done === n ? 'good' : 'mid', done + ' of ' + n + ' ticked']);
+  rows.push([options ? 'Options checklist' : 'Shares checklist', done === n ? 'good' : 'mid', done + ' of ' + n + ' ticked']);
   // final word
   let word, why;
-  const soon = dE != null && dE >= 0 && dE <= 14, few = S.clues && clueCount(S) < 3, thin = S.bo && !S.bo.volOk;
-  if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
+  const soon = dE != null && dE >= 0 && dE <= 14, few = clueCount(S) < 3, thin = !S.bo?.volOk;
+  if (priceDateWarning(t)) { word = 'Watch'; why = 'check the price date'; }
+  else if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
   else if (C && V.price[3]) { word = 'Skip'; why = 'price is dear for its profits'; }
+  else if (!S.etf && (dE == null || dE < 0 || dateConflict(t))) { word = 'Watch'; why = 'verify the next earnings date'; }
   else if (ch[0] === 'good' && !thin && !few && !marketDown(S) && !soon && done === n) { word = 'Ready'; why = 'ready for your own final look'; }
-  else { word = 'Watch'; why = ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : soon ? 'earnings first' : 'finish your checklist'; }
+  else { word = 'Watch'; why = soon ? 'earnings first' : ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : 'finish your checklist'; }
   return {word, why, rows, mk};
 }
 function decisionBox(t){
@@ -196,17 +201,10 @@ function navHtml(){
   }).join('');
 }
 
-function spark(S){
-  const c = S.c.slice(-60), lo = Math.min(...c), hi = Math.max(...c), w = 200, h = 34;
-  const pts = c.map((x, i) => (i / (c.length - 1) * w).toFixed(1) + ',' + (h - (x - lo) / (hi - lo || 1) * h).toFixed(1)).join(' ');
-  const col = c[c.length-1] >= c[0] ? 'var(--up)' : 'var(--dn)';
-  return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`;
-}
-
 function udTxt(u){
   const a = u.Action === 'up' ? '<span class="good">▲ upgrade</span>' : u.Action === 'down' ? '<span class="bad">▼ downgrade</span>' : u.Action === 'init' ? 'new' : '';
   const tg = u.currentPriceTarget ? ` target ${u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + '→' : ''}$${u.currentPriceTarget.toFixed(0)}` : '';
-  return `${a} ${u.ToGrade || ''}${tg}`;
+  return `${a} ${esc(u.ToGrade)}${tg}`;
 }
 
 function ladder(S){
@@ -218,8 +216,8 @@ function ladder(S){
   if (S.w200[N]) rows.push({p:S.w200[N], k:'200 wk EMA', col:'var(--gold)', txt:f2(S.w200[N])});
   rows.push({p:px, now:true});
   rows.sort((a, b) => b.p - a.p);
-  return rows.map(r => r.now ? `<div class="row now"><span>● now</span><span>${f2(px)}</span></div>` :
-    `<div class="row"><span class="k"><span class="dot" style="background:${r.col}"></span>${r.k}</span><span title="${r.txt}">${pct((r.p/px-1)*100)}</span></div>`).join('');
+  return rows.map(r => r.now ? `<div class="row now"><span>Last price</span><span>${f2(px)}</span></div>` :
+    `<div class="row"><span class="k"><span class="dot" style="background:${r.col}"></span>${r.k}</span><span>${pct((r.p/px-1)*100)}<small>${r.txt}</small></span></div>`).join('');
 }
 
 function qcard(title, v, rows, foot){
@@ -250,28 +248,37 @@ function ticker(t){
   const S = DATA[t], N = lastIdx(S), px = S.c[N], ch = px / S.c[N-1] - 1, C = S.co;
   const sup = S.zones.filter(z => z.kind === 'S')[0], res = S.zones.filter(z => z.kind === 'R')[0];
   const st = STATUS[S.status], d = S.dist;
-  const title = `${t} · ${tf === 'W' ? 'Weekly' : 'Daily'} · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% under the line' : pct(d)+' vs the line'}` : '');
+  const title = tf === 'W' ? `${t} · Weekly price history` : `${t} · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% to trendline' : pct(d)+' vs the line'}` : '');
   const beta = S.beta >= 1.3 ? `${S.beta} (moves more than the market)` : S.beta <= 0.8 ? `${S.beta} (calmer than the market)` : `${S.beta} (about like the market)`;
-  const breakLvl = S.fall && !S.fall.stale && S.fall.brk == null ? f2(lineAt(S.fall, N)) + ' (falling line today)' : res ? f2(res.hi) + ' (top of resistance)' : '—';
+  const breakLvl = S.fall && !S.fall.stale && S.fall.brk == null ? f2(lineAt(S.fall, N)) + ' (at last close)' : res ? f2(res.hi) + ' (top of resistance)' : '—';
   const inval = sup ? f2(sup.lo) + ' (daily close under support)' : '—';
   const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
-  const earn = C && C.next ? `${C.next} (${days(TODAY, C.next)} days)` + (C.nextEps ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
+  const earn = dateConflict(t) ? 'Verify earnings date' : C && C.next && C.next >= TODAY ? `${C.next} (${days(TODAY, C.next) === 0 ? 'today' : days(TODAY, C.next) === 1 ? 'tomorrow' : days(TODAY, C.next) + ' days'}) · ${reportText(t)}` + (C.nextEps != null ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
   const divTxt = S.divs.length ? S.divs.map(q => `<span class="${q.kind==='Bull'?'good':'bad'}">${q.kind} divergence</span> (${S.d[q.b]})`).join(', ') : 'none in the last 90 days';
   const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
     .filter(x => !(S.etf && ['company','analysts','leo'].includes(x[0])));
   if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
-  return `<div class="hero"><h1>${t}</h1><span class="mute">${S.name}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span><span class="pill" style="background:${GCOL[S.group]}">${GROUPS.find(g=>g[0]===S.group)[1]}</span>${warnBadge(t)}</div>
+  const D = decision(t);
+  return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${warnBadge(t,true)}</div>
   <div class="say">${sentence(t)}.</div>
-  ${moveTiles(t)}
-  ${decisionBox(t)}
-  ${planCard(t)}
-  ${evidenceCard(S)}
-  <div class="chartrow"><div class="card"><div class="ctitle">${title}</div><div id="chart"></div>
-    <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}
-      <span style="flex:1"></span>${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}<span style="width:8px"></span>${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div></div>
-    <div class="card ladder"><h2>Price ladder</h2>${ladder(S)}<div class="note">% from the last price. Hover a row for the price.</div></div></div>
-  <div class="card" style="margin-top:14px"><h2>Setup card</h2><div class="setup">
-    <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute">(live at fetch time)</span></div>
+  <div class="decision-line"><strong class="status-${D.word}">${D.word}</strong><span>${D.why}</span>
+    <button class="link" onclick="document.getElementById('review').open=true; document.getElementById('review').scrollIntoView()">Review checks ↓</button>
+  </div>
+  <div class="chartrow"><div class="card">
+    <div class="tools chart-time">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div>
+    <div class="ctitle">${title}</div><div id="chart"></div>
+    <details id="layers"><summary>Chart layers</summary>
+      <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
+    </details></div>
+    <div class="card ladder"><h2>Price levels</h2>${ladder(S)}</div></div>
+  ${structureCard(t)}
+  ${smcCard(t)}
+  <details id="review" class="card fold"><summary>Review checks <small>${D.word}</small></summary>${decisionBox(t)}
+    <button class="link" onclick="setTab('before'); document.querySelector('.tabs').scrollIntoView()">Open my checklist →</button></details>
+  <details id="performance" class="card fold"><summary>Price moves and chart clues</summary>${moveTiles(t)}${evidenceCard(S)}</details>
+  <details id="trade-options" class="card fold"><summary>Options trade plan</summary>${planCard(t)}</details>
+  <details id="setup" class="card fold"><summary>Setup details</summary><div class="setup">
+    <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute"> (saved price)</span></div>
     <div>52-week range</div><div>${f2(S.lo52)} – ${f2(S.hi52)} · ${S.pos52 < .33 ? 'near the low' : S.pos52 > .67 ? 'near the high' : 'mid-range'} (${Math.round(S.pos52*100)}%)</div>
     <div>Daily range (ATR 14)</div><div>${f2(S.atr)} = ${(S.atr/px*100).toFixed(1)}% of price</div>
     <div>Stretch from 21 EMA</div><div>${pct(sx.now)} · <b class="${sx.pctile>=90?'bad':''}">${stTxt}</b> <span class="mute">(bigger than ${sx.pctile}% of the last 2 years; stretched from ±${sx.p90}%)</span></div>
@@ -283,10 +290,10 @@ function ticker(t){
     <div>Resistance</div><div>${res ? f2(res.lo)+'–'+f2(res.hi)+' ('+res.n+' touches)' : '—'}</div>
     <div>Breakout level</div><div>${breakLvl}</div>
     <div>Invalidation</div><div>${inval}</div>
-    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></div>
-  <div class="grid2" style="margin-top:14px">${earnCard(t)}${newsCard(t)}</div>
-  <div style="margin-top:14px">${cards(t)}</div>
-  <div class="tabs">${tabs.map(([k, n]) => `<a class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</a>`).join('')}</div>
+    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></details>
+  <details class="card fold" id="headlines"><summary>Earnings and news</summary><div class="grid2">${earnCard(t)}${newsCard(t)}</div></details>
+  <details class="card fold" id="fundamentals"><summary>Fundamentals and valuation</summary>${cards(t)}</details>
+  <div class="tabs">${tabs.map(([k, n]) => `<button class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</button>`).join('')}</div>
   <div id="tab">${({company:tCompany, analysts:tAnalysts, options:tOptions, leo:tLeo, before:tBefore, notes:tNotes})[tab](t)}</div>
   <div class="note">Lines and zones are drawn by our own rule from swing points (5 candles each side) on daily wicks. They are a map, not a signal: the 2-year test of this breakout rule found no edge. Company numbers: Yahoo, latest quarter ${C ? C.lastQ + (days(C.lastQ, TODAY) > 130 ? ' <b class="bad">(Yahoo is missing the newest quarter)</b>' : '') : '—'}; check against the 10-Q / 10-K before you rely on them.</div>`;
 }
@@ -360,7 +367,7 @@ function tAnalysts(t){
       <div class="note">Next report: ${C.next || '—'}${C.nextEps ? ', EPS expected ' + C.nextEps : ''}. A stock that ran up can fall on in-line results (Leo).</div></div></div>
   <div class="card" style="margin-top:14px"><h2>Rating and target changes, last 6 months</h2><table><tr><th>Date</th><th>Firm</th><th>Change</th><th>Rating</th><th>Target</th></tr>
     ${C.updown.slice(0, 25).map(u => `<tr><td>${u.date}${days(u.date, TODAY) <= 7 ? '<span class="newtag">new</span>' : ''}</td><td>${u.Firm}</td><td>${u.Action === 'up' ? '<span class="good">upgrade</span>' : u.Action === 'down' ? '<span class="bad">downgrade</span>' : u.Action === 'init' ? 'started' : 'kept'}</td>
-      <td>${u.FromGrade && u.FromGrade !== u.ToGrade ? u.FromGrade + ' → ' : ''}${u.ToGrade || ''}</td><td>${u.currentPriceTarget ? (u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + ' → ' : '') + '$' + u.currentPriceTarget.toFixed(0) : '—'}</td></tr>`).join('')}</table>
+      <td>${u.FromGrade && u.FromGrade !== u.ToGrade ? u.FromGrade + ' → ' : ''}${esc(u.ToGrade)}</td><td>${u.currentPriceTarget ? (u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + ' → ' : '') + '$' + u.currentPriceTarget.toFixed(0) : '—'}</td></tr>`).join('')}</table>
     <div class="note">"new" = last 7 days. The daily job would send these to Telegram.</div></div>`;
 }
 function tOptions(t){
@@ -402,11 +409,26 @@ const BEFORE = [
   ['Chart', [['confirm','Confirmed: a close past the level, then a close past the breakout candle\'s high'],['knife','Not a falling knife (no higher low yet = wait)'],['stretch','Not stretched far above the 21 EMA'],['levels','I know my support (stop) and resistance (target) before I buy']]],
   ['Options (LEAPS)', [['hold','I would own this stock as shares'],['ivok','IV under 50, or I accept paying more'],['earn','I know the next earnings date (IV drops after it)'],['be','I know the break-even and how much the stock must rise'],['spread','Bid–ask spread under about 5%']]],
   ['Money', [['risk','Loss if wrong is 0.5–1% of my account'],['job','This money is not needed within a year'],['r2','Target is at least 2× the risk']]]];
+function checklist(t){
+  const saved = store.get('before:' + t, {});
+  const optionGroup = BEFORE.find(([name]) => name === 'Options (LEAPS)');
+  const options = store.get('options-mode:' + t, Boolean(store.get('view:' + t, null) ||
+    optionGroup[1].some(([k]) => saved[k])));
+  const groups = BEFORE.filter(group => options || group !== optionGroup);
+  const items = groups.flatMap(([,items]) => items);
+  return {groups, options, done:items.filter(([k]) => saved[k]).length, n:items.length};
+}
+function setMode(t, options){
+  store.set('options-mode:' + t, options);
+  render();
+}
 function tBefore(t){
   const key = 'before:' + t, saved = store.get(key, {}), S = DATA[t], px = S.c[lastIdx(S)], sup = S.zones.filter(z => z.kind === 'S')[0];
-  const n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = Object.values(saved).filter(Boolean).length;
+  const {groups, options, done, n} = checklist(t);
   return `<div class="grid2"><div class="card"><h2>Checklist for ${t} <span class="mute" style="font-weight:400">${done} of ${n} ticked</span></h2>
-      ${BEFORE.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
+      <div class="check-mode"><button class="${!options?'on':''}" aria-pressed="${!options}" onclick="setMode('${t}',false)">Shares</button>
+      <button class="${options?'on':''}" aria-pressed="${options}" onclick="setMode('${t}',true)">Options (LEAPS)</button></div>
+      ${groups.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
       <div class="note">Read why each one matters on the "Before you invest" page. Sign in to keep your ticks on every device.</div></div>
     <div class="card"><h2>Position size</h2>
       <div class="q"><span class="mute">Account $</span><input type="number" id="ps_acc" value="${store.get('acc', 10000)}" oninput="psize()"></div>
@@ -424,8 +446,8 @@ function psize(){
 }
 function tNotes(t){
   const key = 'notes:' + t;
-  return `<div class="card"><h2>My notes on ${t}</h2><textarea id="nt" placeholder="• Why I like it&#10;• What would make me sell&#10;• Levels I watch">${(store.get(key, '') || '').replace(/</g, '&lt;')}</textarea>
-    <div style="display:flex;gap:8px;margin-top:8px"><button onclick="saveNote('${t}')">Save</button><button onclick="stampNote()">+ today's date</button><span class="mute" id="ntok" style="align-self:center"></span></div>
+  return `<div class="card"><h2>My notes on ${t}</h2><textarea id="nt" aria-label="Stock notes" placeholder="• Why I like it&#10;• What would make me sell&#10;• Levels I watch">${(store.get(key, '') || '').replace(/</g, '&lt;')}</textarea>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"><button onclick="saveNote('${t}')">Save</button><button onclick="stampNote()">+ today's date</button><span class="mute" id="ntok" style="align-self:center"></span></div>
     <div class="note">${window.__user ? 'Saved to your account.' : 'Not signed in: saved in this browser only.'}</div></div>`;
 }
 function saveNote(t){ store.set('notes:' + t, $('#nt').value); $('#ntok').textContent = 'saved'; }
@@ -435,10 +457,10 @@ function tick(key, k, v){ const s = store.get(key, {}); s[k] = v; store.set(key,
 // ---------- add stock ----------
 function addPage(){
   if (!window.__user) return `<h1>Add a stock</h1><div class="card" style="max-width:520px;margin-top:14px"><p>Sign in first, so only you can change the list.</p><button class="primary" onclick="window.__signin && window.__signin()">Sign in</button></div>`;
-  const rows = window.__list.map(({ticker: t, error}) => `<div class="q"><span><b>${t}</b></span><span>${DATA[t] ? `<a onclick="go('${t}')" style="cursor:pointer" class="good">Ready · open</a>` : error ? `<span class="bad">${error}</span>` : '<span class="mute">Waiting for data (about 1 hour)</span>'}
+  const rows = window.__list.map(({ticker: t, error}) => `<div class="q manage-stock"><span><b>${t}</b></span><span>${DATA[t] ? `<button onclick="go('${t}')" class="link">Open chart</button>` : error ? `<span class="bad">${esc(error)}</span>` : '<span class="mute">Waiting for data (about 1 hour)</span>'}
     ${t === 'SPY' ? '' : `<button style="margin-left:10px" onclick="removeTicker('${t}')">Remove</button>`}</span></div>`).join('');
   return `<h1>Add a stock</h1><div class="mute" style="margin:4px 0 16px">Type the US ticker symbol, for example PLTR.</div>
-    <div class="card" style="max-width:620px"><form onsubmit="addTicker(event)" style="display:flex;gap:8px"><input class="field" id="tk" maxlength="10" placeholder="Symbol" autocapitalize="characters" required><button class="primary">Add</button></form>
+    <div class="card" style="max-width:620px"><form onsubmit="addTicker(event)" style="display:flex;gap:8px"><input class="field" id="tk" aria-label="Ticker symbol" maxlength="10" placeholder="Symbol" autocapitalize="characters" required><button class="primary">Add</button></form>
       <div id="tkmsg" style="margin-top:8px;font-size:13px"></div></div>
     <div class="card" style="max-width:620px;margin-top:14px"><h2>Your stocks <span class="mute" style="font-weight:400">${window.__list.length}</span></h2>${rows}</div>`;
 }
@@ -495,7 +517,7 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
     spread:'A wide bid–ask spread is a cost you pay twice: in and out.', risk:'Risk 0.5–1% of the account a trade, so 10 losses in a row still leave you in the game (DDI).',
     job:'Money you need within a year should not be in stocks (Leo).', r2:'A 2× target means you can be wrong more than half the time and still be fine (DDI).'};
   return `<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
-    <div class="steps">${BEFORE.map(([g], i) => `<div class="card step" onclick="learnGo(${i})"><span class="num">${i + 1}</span><b>${LEARN[g][0]}</b><span class="mute">${g}</span></div>`).join('')}</div>
+    <div class="steps">${BEFORE.map(([g], i) => `<button class="card step" onclick="learnGo(${i})"><span class="num">${i + 1}</span><b>${LEARN[g][0]}</b><span class="mute">${g}</span></button>`).join('')}</div>
     ${BEFORE.map(([g, items], i) => `<h2 class="sec" id="learn${i}"><span class="num" style="margin:0">${i + 1}</span>${LEARN[g][0]}</h2>
       <div class="pics">${LEARN[g][1].map(([h, p, svg]) => `<div class="card">${svg}<h2>${h}</h2><div class="mute">${p}</div></div>`).join('')}</div>
       <details class="card"><summary>Checklist: ${items.length} things to tick</summary>${items.map(([k, txt]) => `<div class="flag"><span class="mute">☐</span><span>${txt}</span><span class="w">${why[k] || ''}</span></div>`).join('')}</details>`).join('')}
@@ -506,7 +528,7 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
 
 // ---------- chart ----------
 function chart(t){
-  const S = tf === 'W' ? weeklyView(DATA[t]) : DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = 380, VH = layers.vol ? 70 : 0, RH = layers.rsi ? 80 : 0, padR = 58, padT = 8;
+  const S = tf === 'W' ? weeklyView(DATA[t]) : DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = W < 500 ? 265 : 380, VH = layers.vol ? (W < 500 ? 45 : 70) : 0, RH = layers.rsi ? (W < 500 ? 58 : 80) : 0, padR = 58, padT = 8;
   const i0 = Math.max(0, N - (tf === 'W' ? Math.ceil(range / 5) : range)), ext = tf === 'W' ? 4 : 15, n = N - i0 + ext;
   const xw = (W - padR) / n, X = i => (i - i0 + .5) * xw;
   let lo = Infinity, hi = -Infinity;
@@ -516,8 +538,8 @@ function chart(t){
   let g = '';
   const step = niceStep((hi - lo) / 6);
   for (let p = Math.ceil(lo / step) * step; p < hi; p += step) g += `<line x1="0" x2="${W-padR}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--grid)"/><text x="${W-padR+6}" y="${Y(p)+4}">${p.toFixed(step<1?2:0)}</text>`;
-  let lastM = '';
-  for (let i = i0; i < N; i++) { const mo = S.d[i].slice(0, 7); if (mo !== lastM && S.d[i].slice(8) <= '07' && (range < 400 || ['01','04','07','10'].includes(mo.slice(5)))) { lastM = mo; g += `<text x="${X(i)}" y="${H-4}">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mo.slice(5)-1]}${mo.slice(5)==='01'?' '+mo.slice(0,4):''}</text>`; } }
+  let lastM = '', labelEnd = -1;
+  for (let i = i0; i < N; i++) { const mo = S.d[i].slice(0, 7); if (mo !== lastM && S.d[i].slice(8) <= '07' && (range < 400 || ['01','04','07','10'].includes(mo.slice(5)))) { lastM = mo; if (X(i) < labelEnd || X(i) > W-padR-22) continue; labelEnd = X(i) + (mo.slice(5) === '01' ? 58 : 32); g += `<text x="${X(i)}" y="${H-4}">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mo.slice(5)-1]}${mo.slice(5)==='01'?' '+mo.slice(0,4):''}</text>`; } }
   if (layers.zones) S.zones.forEach(z => { const x1 = Math.max(X(z.first), 0), col = z.kind === 'S' ? 'var(--up)' : 'var(--dn)';
     g += `<rect x="${x1}" y="${Y(z.hi)}" width="${W-padR-x1}" height="${Math.max(2, Y(z.lo)-Y(z.hi))}" fill="var(--zone${z.kind})"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.hi)}" y2="${Y(z.hi)}" stroke="${col}" stroke-width="1"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.lo)}" y2="${Y(z.lo)}" stroke="${col}" stroke-width="1"/>`; });
   const poly = (arr, col, wdt, dash = '') => { let d = ''; for (let i = i0; i < N; i++) if (arr[i] != null && arr[i] > lo && arr[i] < hi) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(arr[i]).toFixed(1); else if (d && !d.endsWith(' ')) d += ' '; d = d.replace(/ (?=\d)/g, ' M'); return `<path d="${d.trim()}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-dasharray="${dash}"/>`; };
@@ -559,40 +581,110 @@ function chart(t){
     const extra = [layers.e200 && S.e200[i] ? '200 EMA ' + f2(S.e200[i]) : '', layers.w200 && S.w200[i] ? '200 wk EMA ' + f2(S.w200[i]) : '', S.rsi[i] != null ? 'RSI ' + S.rsi[i] : '',
       layers.line && S.fall && i >= S.fall.A ? 'falling line ' + f2(lineAt(S.fall, i)) : '', tl ? (tl.k === 'BT' ? 'BT = bottoming tail: long lower wick, close near the high, big volume' : 'TT = topping tail: long upper wick, close near the low, big volume') : ''].filter(Boolean).join('<br>');
     tip.innerHTML = `<b>${S.d[i]}</b><br>O ${f2(S.o[i])} H ${f2(S.h[i])}<br>L ${f2(S.l[i])} C ${f2(S.c[i])}<br>Vol ${(S.v[i]/1e6).toFixed(1)}M${extra ? '<br>' + extra : ''}`;
-    tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; };
+    tip.style.display = 'block'; tip.style.left = Math.max(5, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6)) + 'px'; tip.style.top = Math.max(4, Math.min(e.clientY > tip.offsetHeight + 30 ? e.clientY - tip.offsetHeight - 20 : e.clientY + 12, innerHeight - tip.offsetHeight - 8)) + 'px'; };
   svg.onmouseleave = () => { tip.style.display = 'none'; xh.style.display = 'none'; };
+  svg.onpointerdown = e => { if (e.pointerType === 'touch') svg.onmousemove(e); };
+  svg.onpointermove = e => { if (e.pointerType === 'touch' && e.buttons) svg.onmousemove(e); };
+  svg.onpointercancel = svg.onmouseleave;
 }
 function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function tog(k){ layers[k] = !layers[k]; render(); }
 function setRange(n){ range = n; render(); }
 function setTab(k){ tab = k; render(); }
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
+function prepareControls(main){
+  // Keep headings and explanations stationary when swiping across wide tables.
+  for (const table of main.querySelectorAll('table')){
+    const frame = document.createElement('div');
+    frame.className = 'table-view';
+    frame.tabIndex = 0;
+    frame.setAttribute('role','region');
+    frame.setAttribute('aria-label', table.closest('.card')?.querySelector('h2')?.textContent || 'Data table');
+    table.before(frame);
+    frame.append(table);
+    if (table.closest('.journal-log')){
+      const labels = [...table.rows[0].cells].map(cell=>cell.textContent);
+      for (const row of table.querySelectorAll('.trade-record'))
+        [...row.cells].forEach((cell,i)=>cell.dataset.label = labels[i]);
+    }
+  }
+  for (const input of main.querySelectorAll('input[type=number],select.field,input.field')){
+    if (input.type === 'number') input.inputMode = 'decimal';
+    const caption = input.closest('.q')?.querySelector('.mute')?.textContent || input.placeholder;
+    if (caption && !input.labels?.length) input.setAttribute('aria-label',caption);
+  }
+}
 function render(){
-  const y = scrollY;
+  ({date:TODAY, time:etTime} = marketClock());
+  const y = scrollY, main = $('#main');
+  const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"]')].map(el=>[el.id,el.value]) : [];
+  const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
+  main.dataset.page = cur;
+  $('#tip').style.display = 'none';
   const top = ['home','calendar','guide'].includes(cur) ? cur : 'stocks';
-  document.querySelectorAll('header .main').forEach(b => b.classList.toggle('on', b.dataset.t === top));
+  document.querySelectorAll('header .main').forEach(b => {
+    b.classList.toggle('on', b.dataset.t === top);
+    if (b.dataset.t === top) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   $('#nav').hidden = top !== 'stocks';
   $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
+  prepareControls(main);
+  for (const [id,value] of draft) {
+    const el = document.getElementById(id);
+    if (el) el.value = value;
+  }
+  for (const id of open) {
+    const panel = document.getElementById(id);
+    if (panel) panel.open = true;
+  }
   if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
   scrollTo(0, y);
 }
-$('#asof').textContent = 'fetched ' + DATA.SPY.fetched;
-$('#theme').onclick = () => { document.body.classList.toggle('light'); try { localStorage.setItem('sd4theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (e) {} render(); };
+$('#asof').textContent = 'Saved prices · ' + barDate('SPY');
+// Recheck the calendar of an open tab without fetching data or disturbing form input.
+function refreshClock(){
+  if (document.hidden || !['home','calendar','journal'].includes(cur)) return;
+  const clock = marketClock();
+  const deadline = DATA.SPY?.closeWindow?.until;
+  const closeExpired = TODAY+'T'+etTime < deadline && clock.date+'T'+clock.time >= deadline;
+  if (cur === 'journal'){
+    if (closeExpired || clock.date !== TODAY){
+      ({date:TODAY, time:etTime} = clock);
+      // Replace just the totals and positions so an in-progress edit survives.
+      const panel = $('.portfolio');
+      if (panel) panel.outerHTML = portfolioPanel();
+      if ($('#j_d')) $('#j_d').max = $('#j_markDay').max = TODAY;
+    }
+    return;
+  }
+  const expired = recentQuotes(clock).length !== recentQuotes({date:TODAY,time:etTime}).length;
+  const sessionChange = ['09:30','16:00'].some(time=>etTime < time && clock.time >= time);
+  if (closeExpired || expired || sessionChange || clock.date !== TODAY || econ().some(e => e.d === TODAY && e.time > etTime && e.time <= clock.time)) render();
+}
+document.addEventListener('visibilitychange',refreshClock);
+setInterval(refreshClock, 60000);
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#pc') && $('#pc')) $('#pc').onmouseleave();
+});
+window.addEventListener('scroll', () => { if ($('#pc')) $('#pc').onmouseleave(); }, {passive:true});
+$('#theme').onclick = () => { document.body.classList.toggle('light'); try { localStorage.setItem('sd4theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (e) {} if (DATA[cur]) chart(cur); };
 const qs = new URLSearchParams(location.search);
 if ((qs.get('theme') || localStorage.getItem('sd4theme')) === 'light') document.body.classList.add('light');
 if (qs.get('tab')) tab = qs.get('tab');
 window.onresize = () => { if (DATA[cur]) chart(cur); };
 try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
 </script>
-<div id="login" class="overlay" hidden><div class="login">
+<div id="login" role="dialog" aria-modal="true" aria-labelledby="welcome" class="overlay" hidden><div class="login">
 <button type="button" class="x" id="lx" aria-label="Close">×</button>
 <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg></div>
-<h2>Welcome back</h2><div class="mute">Sign in to save notes and add stocks. Looking around needs no sign-in.</div>
+<h2 id="welcome">Welcome back</h2><div class="mute">Sign in to save notes and add stocks. Looking around needs no sign-in.</div>
 <form id="lf"><label for="em">Email</label><input class="field" id="em" type="email" autocomplete="username" required>
 <label for="pw">Password</label><div style="display:flex;gap:6px"><input class="field" id="pw" type="password" autocomplete="current-password" required><button type="button" id="peek">Show</button></div>
 <button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
 <script src="config.js"></script>
 <script src="more.js"></script>
+<script src="portfolio.js"></script>
+<script src="smc.js"></script>
 <script src="desk.js"></script>
 <script src="plan.js"></script>
 <script src="loader.js"></script>

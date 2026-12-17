@@ -12,6 +12,9 @@ import urllib.request
 
 from analyze import build
 import sec
+import events
+import structure
+import smc
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TICKERS = open(os.path.join(HERE, 'tickers.txt')).read().split()
@@ -102,22 +105,6 @@ def digest(new, old):
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
 
-def economy():
-    """This week's US events from the Forex Factory calendar feed (no actual results in the free feed)."""
-    out = []
-    for week in ('thisweek', 'nextweek'):
-        try:
-            rows = http(f'https://nfs.faireconomy.media/ff_calendar_{week}.json', headers={'User-Agent': 'stock-desk'})
-        except Exception as e:
-            if week == 'thisweek':
-                print('economy calendar failed:', e, file=sys.stderr)
-            continue
-        out += [{'d': r['date'][:10], 'time': r['date'][11:16], 't': r['title'], 'impact': r['impact'],
-                 'fc': r.get('forecast'), 'prev': r.get('previous')}
-                for r in rows if r.get('country') == 'USD' and r.get('impact') in ('High', 'Medium')]
-    return out
-
-
 def telegram(text):
     token, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('TELEGRAM_CHAT_ID')
     if token and chat:
@@ -186,13 +173,31 @@ def main():
     from_sector = {}
     if not local:
         from fetch import SECTOR as from_sector
+    from sessions import close_window
     for t, d in out.items():
+        d["closeWindow"] = close_window(d, raw[t]["info"])
+        d['structure'] = structure.snapshot(d, raw[t]['info'])
+        d['smc'] = smc.snapshot(
+            bars(raw[t]), d['structure'], old.get(t, {}).get('smc'),
+            None if local else dt.datetime.now(events.ET))
         etf = from_sector.get(d['sector'])
         d['market'] = [{'k': k, 't': market(k)} for k in ['SPY', 'QQQ'] + ([etf] if etf else [])]
         if not local:
             d['ivRank'] = iv_rank(t, d['opt']['iv1y'])
     if 'SPY' in out:                                    # the week's economy events travel with SPY
-        out['SPY']['econ'] = economy() or old.get('SPY', {}).get('econ') or []
+        for key in ('econ', 'econAt'):
+            if key in old.get('SPY', {}):
+                out['SPY'][key] = old['SPY'][key]
+        now = dt.datetime.now(events.ET)
+        events.refresh(out['SPY'], http, now, next_week=True)
+        if not local:
+            try:
+                from market import close_at, collect
+                start = close_at(out['SPY']['d'][-1])
+                if start <= now:
+                    out['SPY']['brief'] = collect(out, start, now, live=False)
+            except Exception as exc:
+                print('Evening news unavailable', type(exc).__name__, file=sys.stderr)
     print('built', len(out), 'tickers; failed', failed or 'none')
 
     if local:

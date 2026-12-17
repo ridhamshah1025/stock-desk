@@ -106,13 +106,18 @@ function planCard(t){
   const exits = `<div class="mute" style="margin:8px 0 4px">5. When to get out (decide now)</div>${exitRules(I.kind, K).map(([a, b]) => `<div class="q"><span class="mute">${a}</span><span>${b}</span></div>`).join('')}`;
 
   // checklist
-  const dE = S.co && S.co.next ? days(TODAY, S.co.next) : null, held = dE != null && dE >= 0 && dE <= K.days;
+  const dE = S.co?.next ? days(TODAY, S.co.next) : null;
+  const held = dE != null && dE >= 0 && S.co.next <= K.exp;
+  const unknownReport = !S.etf && (dE == null || dE < 0);
   const mkt = S.market || [], dn = mkt.filter(m => m.t === 'Down').length, up = mkt.filter(m => m.t === 'Up').length;
   const against = view === 'down' ? up * 2 > mkt.length : view !== 'long' && dn * 2 > mkt.length;
   const checks = [
     [!!why.trim(), 'You wrote your reason', 'write your reason'],
     [!!wrong.trim(), 'You wrote what proves you wrong', 'write what proves you wrong'],
-    [!(dE != null && dE >= 0 && dE <= 14), held ? `Earnings in ${dE} days, before expiry: price can jump` : 'No earnings in the next 14 days', 'earnings within 14 days'],
+    [!unknownReport && soon(t) == null, unknownReport ? 'Check the next earnings date' :
+      held ? `Earnings ${dE === 0 ? 'today' : 'in ' + dE + (dE === 1 ? ' day' : ' days')} before or at expiry` :
+      soon(t) != null ? 'Earnings within 14 days' : 'No earnings in the next 14 days',
+      unknownReport ? 'earnings date unknown' : 'earnings within 14 days'],
     [!against, against ? 'The market is going the other way' : 'The market is not fighting your idea', 'market is against it'],
     ...(view === 'down' || view === 'flat' ? [] : [[S.group !== 'knife', S.group === 'knife' ? 'The stock is falling hard right now' : 'The stock is not in a hard fall', 'stock is falling hard']]),
     [liquid, liquid ? 'Enough people trade this contract' : 'Hard to trade: wide gap between buy and sell price, or few open contracts', 'contract is hard to trade'],

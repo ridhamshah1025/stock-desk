@@ -1,0 +1,30 @@
+name: Add verified December 16 studies
+on:
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: "Reviewed public market fields, bound to the deployment checksum"
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: daily-data
+jobs:
+  enrich:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r job/requirements.txt
+      - run: python -m unittest discover -s job
+      - run: python job/rollout.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          PATCH: ${{ inputs.patch }}

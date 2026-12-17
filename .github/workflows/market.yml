@@ -1,0 +1,27 @@
+name: Premarket dashboard
+on:
+  schedule:
+    - cron: '50 8 * * 1-5'
+      timezone: America/Toronto
+permissions:
+  contents: read
+concurrency:
+  group: premarket-dashboard
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: vars.MARKET_REFRESH_ENABLED == 'true' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r job/requirements.txt
+      - name: Refresh public market context
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: python job/market.py --scheduled
