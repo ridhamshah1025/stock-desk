@@ -1,4 +1,4 @@
-"""Interactive setup for Stock Desk. Run locally from Terminal. Sends no alerts."""
+"""Link a private Telegram chat locally. TEST requires receipt before scheduling."""
 
 import getpass
 import json
@@ -67,6 +67,48 @@ def github(*args, value=None):
     return result.stdout
 
 
+def connect(token, chat):
+    mode = input(
+        "Type TEST for one private code and guided activation, SAVE to save only, or Return to cancel. "
+    ).strip()
+    if mode not in ("TEST", "SAVE"):
+        return
+    if mode == "TEST":
+        pin = f"{secrets.randbelow(1000000):06d}"
+        sent = api(
+            token,
+            "sendMessage",
+            {
+                "chat_id": chat,
+                "text": f"Stock Desk setup code: {pin}. Enter only in Connect Telegram on your Mac.",
+            },
+        )
+        target = sent.get("chat") or {}
+        if target.get("type") != "private" or str(target.get("id")) != chat:
+            raise SystemExit("Test destination mismatch. Scheduling remains off.")
+        print(
+            "Entering the code saves the connection and enables one 9 AM Toronto brief on US trading days."
+        )
+        if (
+            getpass.getpass(
+                "Enter the six digits from Telegram here, or Return to cancel. "
+            ).strip()
+            != pin
+        ):
+            raise SystemExit("No match. Nothing saved or scheduled.")
+    github("secret", "set", "MORNING_CHAT_ID", value=chat)
+    github("secret", "set", "MORNING_BOT_TOKEN", value=token)
+    if mode == "SAVE":
+        print("Connected. No delivery scheduled.")
+        return
+    github("variable", "set", "MORNING_ENABLED", "--body", "true")
+    if github("variable", "get", "MORNING_ENABLED").strip() != "true":
+        raise SystemExit(
+            "Check the morning schedule in GitHub. Activation could not be confirmed."
+        )
+    print("Connected. Morning brief enabled. GitHub may delay or skip a run.")
+
+
 def main():
     if not sys.stdin.isatty():
         raise SystemExit("Run interactively in Terminal.")
@@ -96,11 +138,7 @@ def main():
     print(
         f"Verified private chat for @{bot}. Setup saves two encrypted Actions secrets for {REPO}."
     )
-    if input("Type SAVE to connect the bot and leave delivery disabled. ") != "SAVE":
-        return
-    github("secret", "set", "MORNING_CHAT_ID", value=chat)
-    github("secret", "set", "MORNING_BOT_TOKEN", value=token)
-    print("Connected. No delivery scheduled.")
+    connect(token, chat)
 
 
 if __name__ == "__main__":

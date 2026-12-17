@@ -4,6 +4,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import time
 from http.client import HTTPException
 from pathlib import Path
 
@@ -339,8 +340,15 @@ def main():
     if previous is None:
         print("Exchange closed")
         return
-    if args.send and not (dt.time(9) <= now.time() < dt.time(9, 30)):
-        raise SystemExit("Outside the pre-open delivery window")
+    if args.send:
+        if dt.time(8, 57) <= now.time() < dt.time(9):
+            start = now.replace(hour=9, minute=0, second=0, microsecond=0)
+            time.sleep((start - now).total_seconds())
+            now = dt.datetime.now(ET)
+            if now.date() != start.date():
+                raise SystemExit("Missed the trading day")
+        if not dt.time(9) <= now.time() < dt.time(9, 30):
+            raise SystemExit("Outside the pre-open delivery window")
     if args.snapshot:
         data = json.loads(args.snapshot.read_text())
     else:

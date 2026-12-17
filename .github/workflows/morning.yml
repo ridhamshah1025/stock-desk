@@ -1,7 +1,7 @@
 name: Morning brief
 on:
   schedule:
-    - cron: '0 9 * * 1-5'
+    - cron: '57 8 * * 1-5'  # Prepare dependencies before 9. The sender waits until 9 ET.
       timezone: America/Toronto
   workflow_dispatch: {}  # Always preview on a manual run
 permissions:
@@ -24,6 +24,6 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          MORNING_BOT_TOKEN: ${{ secrets.MORNING_BOT_TOKEN }}
-          MORNING_CHAT_ID: ${{ secrets.MORNING_CHAT_ID }}
+          MORNING_BOT_TOKEN: ${{ github.event_name == 'schedule' && secrets.MORNING_BOT_TOKEN || '' }}
+          MORNING_CHAT_ID: ${{ github.event_name == 'schedule' && secrets.MORNING_CHAT_ID || '' }}
         run: python job/morning.py ${{ github.event_name == 'schedule' && '--send' || '' }}

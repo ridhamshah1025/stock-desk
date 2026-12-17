@@ -113,3 +113,51 @@ class Telegram(unittest.TestCase):
             ],
         )
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz", str(out.mock_calls))
+
+    @patch("sys.stdout")
+    @patch("connect_telegram.secrets.randbelow", return_value=123)
+    @patch("builtins.input", return_value="TEST")
+    @patch(
+        "connect_telegram.api", return_value={"chat": {"type": "private", "id": 123}}
+    )
+    @patch("connect_telegram.github", return_value="true\n")
+    def test_activation_requires_receipt(self, gh, api, *_):
+        with (
+            patch("connect_telegram.getpass.getpass", return_value="123456"),
+            self.assertRaises(SystemExit),
+        ):
+            setup.connect("fake", "123")
+        gh.assert_not_called()
+        with patch("connect_telegram.getpass.getpass", return_value="000123"):
+            setup.connect("fake", "123")
+        self.assertEqual(api.call_args.args[1], "sendMessage")
+        self.assertIn("000123", api.call_args.args[2]["text"])
+        self.assertEqual(
+            [c.args[:2] for c in gh.call_args_list],
+            [
+                ("secret", "set"),
+                ("secret", "set"),
+                ("variable", "set"),
+                ("variable", "get"),
+            ],
+        )
+        self.assertEqual(
+            gh.call_args_list[2].args[2:], ("MORNING_ENABLED", "--body", "true")
+        )
+
+    @patch("sys.argv", ["morning", "--send"])
+    @patch("morning.time.sleep")
+    @patch("morning.db", return_value=[])
+    @patch("morning.live_inputs", return_value=(None, {}))
+    @patch("morning.deliver")
+    def test_early_start_waits_for_nine(self, deliver, inputs, db, sleep):
+        early = NOW.replace(hour=8, minute=57, second=20)
+        with patch("morning.dt.datetime", wraps=dt.datetime) as clock:
+            clock.now.side_effect = [early, NOW]
+            morning.main()
+            sleep.assert_called_once_with(160)
+            self.assertEqual(deliver.call_args.args[1], NOW)
+            clock.now.side_effect = [early, NOW.replace(minute=30)]
+            with self.assertRaises(SystemExit):
+                morning.main()
+            deliver.assert_called_once()
