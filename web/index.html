@@ -264,6 +264,7 @@ function ticker(t){
   <div class="say">${sentence(t)}.</div>
   ${moveTiles(t)}
   ${decisionBox(t)}
+  ${planCard(t)}
   ${evidenceCard(S)}
   <div class="chartrow"><div class="card"><div class="ctitle">${title}</div><div id="chart"></div>
     <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}
@@ -381,7 +382,7 @@ function tOptions(t){
     ${O.leaps.length ? `<table><tr><th>Expiry</th><th>Strike</th><th>Delta</th><th>Mid</th><th>Cost / contract</th><th>Break-even</th><th>Stock must rise</th><th>IV</th><th>Bid–ask spread</th><th>Open interest</th><th>Shares per $1k</th></tr>
       ${O.leaps.map(x => `<tr><td>${x.exp}</td><td>${x.strike}</td><td>${x.delta}</td><td>$${x.mid.toFixed(2)}</td><td>$${x.cost.toLocaleString()}</td><td>$${f2(x.be)}</td><td>${pct(x.be_pct)}</td><td>${num(x.iv)}</td><td class="${x.spread_pct > 5 ? 'bad' : ''}">${num(x.spread_pct)}%</td><td>${x.oi ?? '—'}</td><td>${x.sh_per_1k}</td></tr>`).join('')}</table>`
     : '<div class="mute">No LEAPS in that delta range.</div>'}
-    <div class="note">One row per expiry, the strike closest to delta 0.75. Delta is our estimate from Yahoo's IV. Spread over 5% (red) = costly to get in and out. Quotes taken during market hours, ${S.fetched}.</div></div>${putCard(t)}`;
+    <div class="note">One row per expiry, the strike closest to delta 0.75. Delta is our estimate from Yahoo's IV. Spread over 5% (red) = costly to get in and out. Quotes are from the last data run, ${S.fetched}.</div></div>${putCard(t)}`;
 }
 const MANUAL = [['backlog','Backlog / orders: is the signed backlog growing? (signed, not delivered = not revenue)'],
   ['cust','Biggest customer share of revenue: over 10% = flag'],
@@ -593,6 +594,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <script src="config.js"></script>
 <script src="more.js"></script>
 <script src="desk.js"></script>
+<script src="plan.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

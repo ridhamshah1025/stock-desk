@@ -273,6 +273,14 @@ def puts(o, px):
     return sorted(best.values(), key=lambda x: x['days'])[:5]
 
 
+def swing(o):
+    """The 60-105 day call and put with delta closest to 0.60."""
+    s = o.get('swing')
+    if not s: return None
+    near = lambda rows: min(rows, key=lambda x: abs(abs(x['delta']) - .6), default=None)
+    return {'exp': s['exp'], 'days': s['days'], 'call': near(s['calls']), 'put': near(s['puts'])}
+
+
 def options(y, px):
     o = y.get('options', {})
     atm = o.get('atm', [])
@@ -289,7 +297,7 @@ def options(y, px):
         x['cost'] = round(x['mid'] * 100)
         x['sh_per_1k'] = round(x['delta'] * 100 / x['cost'] * 1000, 1) if x['cost'] else None
     return {'atm': atm, 'iv30': near['iv'] if near else None, 'iv1y': year['iv'] if year else None,
-            'iv1yExp': year['exp'] if year else None, 'leaps': rows[:6], 'puts': puts(o, px)}
+            'iv1yExp': year['exp'] if year else None, 'leaps': rows[:6], 'puts': puts(o, px), 'swing': swing(o)}
 
 
 def build(t, y, x, spy, sec=None):

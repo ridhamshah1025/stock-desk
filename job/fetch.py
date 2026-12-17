@@ -58,6 +58,10 @@ def options(t, spot):
     leaps = [e for e, d in days if d >= 300]
     pick.update(leaps)
     pick.update([e for e, d in days if 20 <= d <= 60])
+    # one expiry of 60-105 days for the trade plan card
+    swing = min([x for x in days if 60 <= x[1] <= 105], key=lambda x: abs(x[1] - 75), default=None)
+    if swing:
+        pick.add(swing[0])
     for e, d in days:
         if e not in pick:
             continue
@@ -76,6 +80,20 @@ def options(t, spot):
                                "iv": round(sum(ivs) / len(ivs) * 100, 1) if ivs else None})
         except Exception:
             pass
+        if swing and e == swing[0]:
+            s = {"exp": e, "days": d, "calls": [], "puts": []}
+            for key, rows, is_call in (("calls", calls, True), ("puts", puts, False)):
+                for _, r in rows.iterrows():
+                    bid, ask, iv = clean(r.bid), clean(r.ask), clean(r.impliedVolatility)
+                    if not bid or not ask:
+                        continue
+                    de = bs_delta(spot, r.strike, T, iv, call=is_call)
+                    if de is None or not (0.45 <= abs(de) <= 0.75):
+                        continue
+                    mid = (bid + ask) / 2
+                    s[key].append({"strike": float(r.strike), "mid": round(mid, 2), "delta": round(de, 2),
+                                   "oi": clean(r.openInterest), "spread_pct": round((ask - bid) / mid * 100, 1)})
+            res["swing"] = s
         if 20 <= d <= 60:
             for _, r in puts.iterrows():
                 bid, ask, iv = clean(r.bid), clean(r.ask), clean(r.impliedVolatility)
