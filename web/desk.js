@@ -80,7 +80,7 @@ function today(){
   return `<h1>Today</h1><div class="mute" style="margin:4px 0 12px">Prices from ${TODAY}. A map, not a buy signal.</div>${keyHtml()}
     <div class="grid2" style="margin-bottom:16px">
       <div class="card"><h2>Big economy events ahead</h2>${ev.map(e => `<div class="q"><span>${dayName(e.d)} <span class="mute">${e.time} NY</span></span><span class="v">${esc(e.t)}</span></div>`).join('') || '<div class="mute">No more big US events in the loaded week.</div>'}</div>
-      <div class="card"><h2>Your stocks reporting in 14 days</h2>${earn.map(e => `<div class="q" onclick="go('${e.t}')" style="cursor:pointer"><span><b>${e.t}</b></span><span class="v">${dayName(e.d)} <span class="mute">(${e.in} days)</span></span></div>`).join('') || '<div class="mute">None.</div>'}</div></div>
+      <div class="card"><h2>Your stocks reporting in 14 days</h2>${earn.map(e => `<div class="q" onclick="go('${e.t}')" style="cursor:pointer"><span><b>${e.t}</b></span><span class="v">${dayName(e.d)} <span class="mute">(${e.in} day${e.in === 1 ? '' : 's'})</span></span></div>`).join('') || '<div class="mute">None.</div>'}</div></div>
     <div class="grid3">${groups}</div>
     <div class="card" style="margin-top:16px"><h2>Analyst changes, last 45 days</h2>${ch.slice(0, 8).map(u => `<div class="q" onclick="go('${u.t}')" style="cursor:pointer"><span><b>${u.t}</b> <span class="mute">${u.date.slice(5)} ${esc(u.Firm)}</span></span><span class="v">${udTxt(u)}</span></div>`).join('') || '<div class="mute">none</div>'}</div>`;
 }
@@ -100,7 +100,7 @@ function calendarPage(){
   const ev = econ();
   return `<h1>Calendar</h1><div class="mute" style="margin:4px 0 16px">Know these dates before you buy an option.</div>
     <div class="card"><h2>Next earnings</h2><table><tr><th>Stock</th><th>Date</th><th>In</th><th>When</th><th>Expected profit per share</th></tr>
-      ${up.map(e => { const n = DATA[e.t].earn && DATA[e.t].earn.next; return `<tr onclick="go('${e.t}')" style="cursor:pointer"><td><b>${e.t}</b> ${warnBadge(e.t)}</td><td>${dayName(e.d)}</td><td>${e.in} days</td><td>${n ? when(n.after) : '—'}</td><td>${n && n.est != null ? n.est.toFixed(2) : '—'}</td></tr>`; }).join('')}</table></div>
+      ${up.map(e => { const n = DATA[e.t].earn && DATA[e.t].earn.next; return `<tr onclick="go('${e.t}')" style="cursor:pointer"><td><b>${e.t}</b> ${warnBadge(e.t)}</td><td>${dayName(e.d)}</td><td>${e.in} day${e.in === 1 ? '' : 's'}</td><td>${n ? when(n.after) : '—'}</td><td>${n && n.est != null ? n.est.toFixed(2) : '—'}</td></tr>`; }).join('')}</table></div>
     <div class="card scroll" style="margin-top:14px"><h2>Last results: expected vs came</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
       ${past.map(r => `<tr onclick="go('${r.t}')" style="cursor:pointer"><td><b>${r.t}</b></td><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
     <div class="card scroll" style="margin-top:14px"><h2>US economy events (Forex Factory)</h2><table><tr><th>Day</th><th style="text-align:left">Time (NY)</th><th style="text-align:left">Event</th><th>Importance</th><th>Expected</th><th>Before</th></tr>
