@@ -26,8 +26,15 @@ def bars(y):
     return dict(zip('dohlcv', map(list, zip(*y['daily']))))
 
 
+def plain(o):
+    """pandas hands back numpy numbers (int64, float64, bool_); save them as ordinary ones."""
+    if hasattr(o, 'item'):
+        return o.item()
+    raise TypeError(f'Cannot save {type(o).__name__}')
+
+
 def http(url, body=None, headers=None, method=None):
-    req = urllib.request.Request(url, data=None if body is None else json.dumps(body).encode(),
+    req = urllib.request.Request(url, data=None if body is None else json.dumps(body, default=plain).encode(),
                                  headers={'Content-Type': 'application/json', **(headers or {})}, method=method)
     with urllib.request.urlopen(req, timeout=60) as r:
         out = r.read()
