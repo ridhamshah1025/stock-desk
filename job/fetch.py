@@ -41,7 +41,7 @@ def bs_delta(S, K, T, iv, call=True, r=0.04):
 
 
 def options(t, spot):
-    res = {"expiries": [], "atm": [], "leaps": []}
+    res = {"expiries": [], "atm": [], "leaps": [], "puts": []}
     try:
         exps = list(t.options)
     except Exception as e:
@@ -56,6 +56,7 @@ def options(t, spot):
             pick.add(min(days, key=lambda x: abs(x[1] - target))[0])
     leaps = [e for e, d in days if d >= 300]
     pick.update(leaps)
+    pick.update([e for e, d in days if 20 <= d <= 60])
     for e, d in days:
         if e not in pick:
             continue
@@ -74,6 +75,18 @@ def options(t, spot):
                                "iv": round(sum(ivs) / len(ivs) * 100, 1) if ivs else None})
         except Exception:
             pass
+        if 20 <= d <= 60:
+            for _, r in puts.iterrows():
+                bid, ask, iv = clean(r.bid), clean(r.ask), clean(r.impliedVolatility)
+                if not bid or not ask:
+                    continue
+                de = bs_delta(spot, r.strike, T, iv, call=False)
+                if de is None or not (-0.4 <= de <= -0.1):
+                    continue
+                mid = (bid + ask) / 2
+                res["puts"].append({"exp": e, "days": d, "strike": float(r.strike), "mid": round(mid, 2),
+                                    "delta": round(de, 2), "iv": round(iv * 100, 1),
+                                    "spread_pct": round((ask - bid) / mid * 100, 1)})
         if e in leaps:
             for _, r in calls.iterrows():
                 bid, ask, iv = clean(r.bid), clean(r.ask), clean(r.impliedVolatility)
@@ -95,6 +108,8 @@ def one(sym):
     t = yf.Ticker(sym)
     d = {"ticker": sym, "fetched": str(dt.datetime.now())[:16]}
     h = t.history(period="5y", interval="1d", auto_adjust=False)
+    h = h.dropna(subset=["Open", "High", "Low", "Close"])   # Yahoo sometimes sends a blank row for today
+    h["Volume"] = h["Volume"].fillna(0)
     d["daily"] = [[str(i)[:10], round(r.Open, 4), round(r.High, 4), round(r.Low, 4), round(r.Close, 4), int(r.Volume)]
                   for i, r in h.iterrows()]
     spot = d["daily"][-1][4]
@@ -134,3 +149,12 @@ def one(sym):
         d["earn_dates"] = {"error": str(e)}
     d["options"] = options(t, spot)
     return d
+
+
+SECTOR = {'Technology': 'XLK', 'Communication Services': 'XLC', 'Consumer Cyclical': 'XLY', 'Consumer Defensive': 'XLP',
+          'Healthcare': 'XLV', 'Financial Services': 'XLF', 'Industrials': 'XLI', 'Energy': 'XLE', 'Utilities': 'XLU',
+          'Real Estate': 'XLRE', 'Basic Materials': 'XLB'}
+
+
+def closes(sym):
+    return [round(x, 4) for x in yf.Ticker(sym).history(period="2y", interval="1d", auto_adjust=False)["Close"].dropna()]

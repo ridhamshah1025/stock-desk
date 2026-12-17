@@ -11,6 +11,7 @@ import time
 import urllib.request
 
 from analyze import build
+import sec
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TICKERS = open(os.path.join(HERE, 'tickers.txt')).read().split()
@@ -51,6 +52,25 @@ def mark(ticker, error):
     db(f'tickers?ticker=eq.{ticker}', {'error': error}, method='PATCH')
 
 
+def trend(c):
+    """Up: above the 50 and 200 day averages. Down: under both."""
+    if len(c) < 200:
+        return None
+    a50, a200 = sum(c[-50:]) / 50, sum(c[-200:]) / 200
+    return 'Up' if c[-1] > a50 and c[-1] > a200 else 'Down' if c[-1] < a50 and c[-1] < a200 else 'Mixed'
+
+
+def iv_rank(t, now):
+    """Where today's 1-year IV sits between the low and high we have saved (needs 40 days)."""
+    hist = [r['iv1y'] for r in db(f'iv_history?ticker=eq.{t}&select=iv1y&order=day.desc&limit=252') if r['iv1y']]
+    if now is None:
+        return None
+    if len(hist) < 40:
+        return {'rank': None, 'days': len(hist)}
+    lo, hi = min(hist + [now]), max(hist + [now])
+    return {'rank': round((now - lo) / (hi - lo) * 100) if hi > lo else 50, 'days': len(hist)}
+
+
 def digest(new, old):
     """Plain-text list of what changed. Map, not a signal."""
     lines, today = [], dt.date.today()
@@ -69,6 +89,12 @@ def digest(new, old):
             soon.append(f'{t} {nxt}')
     if soon:
         lines.append('Earnings in 7 days: ' + ', '.join(soon))
+    clue = [f"{t} {sum(c['ok'] for c in d['clues'])}/5" for t, d in new.items() if sum(c['ok'] for c in d['clues']) >= 3]
+    if clue:
+        lines.append('3 or more clues: ' + ', '.join(clue))
+    pats = [f"{t} {p['name']}" for t, d in new.items() for p in d['patterns'] if p['status'] == 'broke out']
+    if pats:
+        lines.append('Patterns that broke out: ' + ', '.join(pats))
     for t, d in new.items():
         a, b = old.get(t, {}).get('opt', {}).get('iv1y'), d['opt']['iv1y']
         if a and b and (a < 50) != (b < 50):
@@ -120,10 +146,35 @@ def main():
         if t not in todo:
             continue
         try:
-            out[t] = build(t, y, bars(y), spy)
+            out[t] = build(t, y, bars(y), spy, None if local or y['info'].get('quoteType') == 'ETF' else sec.company(t))
         except Exception as e:
             failed.append(t)
             print(t, 'FAIL', type(e).__name__, e, file=sys.stderr)
+    cache = {}
+
+    def market(sym):
+        if sym not in cache:
+            try:
+                if sym in raw:
+                    cache[sym] = trend(bars(raw[sym])['c'])
+                elif local:
+                    cache[sym] = trend(bars(json.load(open(os.path.join(local, f'{sym}.json'))))['c'])
+                else:
+                    from fetch import closes
+                    cache[sym] = trend(closes(sym))
+            except Exception as e:
+                print(sym, 'trend failed:', e, file=sys.stderr)
+                cache[sym] = None
+        return cache[sym]
+
+    from_sector = {}
+    if not local:
+        from fetch import SECTOR as from_sector
+    for t, d in out.items():
+        etf = from_sector.get(d['sector'])
+        d['market'] = [{'k': k, 't': market(k)} for k in ['SPY', 'QQQ'] + ([etf] if etf else [])]
+        if not local:
+            d['ivRank'] = iv_rank(t, d['opt']['iv1y'])
     print('built', len(out), 'tickers; failed', failed or 'none')
 
     if local:

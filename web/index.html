@@ -77,11 +77,11 @@ input[type=number]{width:110px;font:inherit;color:inherit;background:var(--bg);b
 .sec{display:flex;align-items:center;gap:10px;font-size:18px;margin:26px 0 12px}
 details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
 .navsep{height:1px;background:var(--line);margin:8px 4px}
-@media (max-width:900px){.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
+@media (max-width:900px){header{flex-wrap:wrap}header .badge,header #asof{display:none}main{min-width:0;padding:14px 12px}.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span><button onclick="go('guide')">Learn</button><button onclick="go('add')">+ Add stock</button>
+<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span><button onclick="go('guide')">Learn</button><button onclick="go('find')">Find</button><button onclick="go('journal')">Journal</button><button onclick="go('add')">+ Add stock</button>
 <span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
 <div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
 <div class="tip" id="tip"></div>
@@ -97,8 +97,8 @@ const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
 let cur = location.hash.slice(1) || 'home', tab = 'company', range = 250,
-  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:true, vol:true, rsi:true};
-if (!DATA[cur] && !['home','guide'].includes(cur)) cur = 'home';
+  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:true, vol:true, rsi:true, patterns:true, candles:true, gaps:false, fib:false};
+if (!DATA[cur] && !['home','guide','add','find','journal'].includes(cur)) cur = 'home';
 const TODAY = DATA.SPY.d[DATA.SPY.d.length - 1];
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
@@ -119,8 +119,7 @@ function verdicts(t){
     const n = pts.filter(Boolean).length;
     out.co = n >= 4 ? ['Strong', 'good'] : n >= 2 ? ['Mixed', 'mid'] : ['Weak', 'bad'];
     out.growth = g;
-    const pe = C.fpe || C.pe;
-    out.price = pe == null || pe <= 0 ? ['No P/E', 'mid'] : pe < 18 ? ['Cheap-ish', 'good'] : pe <= 30 ? ['Fair', 'mid'] : ['Rich', 'bad'];
+    out.price = priceVerdict(C, S);
   }
   const iv = O.iv1y;
   out.opt = iv == null ? ['No data', 'mid'] : iv < 35 ? ['Calm', 'good'] : iv < 50 ? ['Normal', 'mid'] : ['High, over 50', 'bad'];
@@ -134,7 +133,7 @@ function decision(t){
   // 1 company
   if (C) rows.push(['Good company?', V.co[1], V.co[0]]); else rows.push(['Good company?', 'mid', 'ETF, no single company']);
   // 2 price
-  if (C) rows.push(['Fair price?', V.price[1], V.price[0] + ((C.fpe || C.pe) ? ' (P/E ' + num(C.fpe || C.pe) + ')' : '')]); else rows.push(['Fair price?', 'mid', 'not checked for ETFs']);
+  if (C) rows.push(['Fair price?', V.price[1], V.price[0] + V.price[2]]); else rows.push(['Fair price?', 'mid', 'not checked for ETFs']);
   // 3 chart
   let ch;
   if (S.group === 'knife') ch = ['bad', 'Falling knife, wait'];
@@ -150,22 +149,24 @@ function decision(t){
   // 5 earnings soon
   const dE = C && C.next ? days(TODAY, C.next) : null;
   if (dE != null && dE >= 0 && dE <= 14) rows.push(['Earnings', 'bad', 'in ' + dE + ' day' + (dE === 1 ? '' : 's') + ': price can jump either way']);
+  rows.push(...extraRows(S));
   // 6 checklist
   const saved = store.get('before:' + t, {}), n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = BEFORE.reduce((a, g) => a + g[1].filter(([k]) => saved[k]).length, 0);
   rows.push(['Your checklist', done === n ? 'good' : 'mid', done + ' of ' + n + ' ticked']);
   // final word
   let word, why;
+  const soon = dE != null && dE >= 0 && dE <= 14, few = S.clues && clueCount(S) < 3, thin = S.bo && !S.bo.volOk;
   if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
-  else if (C && V.price[0] === 'Rich') { word = 'Skip'; why = 'price is rich for its profits'; }
-  else if (ch[0] === 'good' && done === n && !(dE != null && dE >= 0 && dE <= 14)) { word = 'Ready'; why = 'ready for your own final look'; }
-  else { word = 'Watch'; why = ch[0] !== 'good' ? 'chart says wait' : (dE != null && dE >= 0 && dE <= 14) ? 'earnings first' : 'finish your checklist'; }
+  else if (C && V.price[3]) { word = 'Skip'; why = 'price is dear for its profits'; }
+  else if (ch[0] === 'good' && !thin && !few && !marketDown(S) && !soon && done === n) { word = 'Ready'; why = 'ready for your own final look'; }
+  else { word = 'Watch'; why = ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : soon ? 'earnings first' : 'finish your checklist'; }
   return {word, why, rows, mk};
 }
 function decisionBox(t){
   const D = decision(t), col = {Ready:'var(--up)', Watch:'var(--blue)', Skip:'var(--grey)'}[D.word];
   return `<div class="card dec"><div><div class="word" style="background:${col}">${D.word}</div><div class="why mute">${D.why}</div></div>
     <div>${D.rows.map(([q, c, txt]) => `<div class="q"><span><span class="mk ${c}">${D.mk(c)}</span>${q}</span><span class="v ${c}">${txt}</span></div>`).join('')}
-    <div class="note" style="margin-top:6px">Ready = everything is ✓ and your checklist is done. It is not a buy signal: our tests found the chart lines alone have no edge.</div></div></div>`;
+    <div class="note" style="margin-top:6px">Ready = breakout confirmed on good volume, 3+ clues, market not falling, no earnings in 14 days, checklist done. It is not a buy signal: our tests found the chart lines alone have no edge.</div></div></div>`;
 }
 
 function sentence(t){
@@ -184,7 +185,7 @@ function sentence(t){
 }
 
 function navHtml(){
-  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><div style="height:8px"></div>` + TICK.map(t => {
+  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div style="height:8px"></div>` + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
     return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}<span class="px ${ch>=0?'good':'bad'}">${pct(ch*100)}</span></a>`;
   }).join('');
@@ -269,7 +270,7 @@ function ticker(t){
   const S = DATA[t], N = lastIdx(S), px = S.c[N], ch = px / S.c[N-1] - 1, C = S.co;
   const sup = S.zones.filter(z => z.kind === 'S')[0], res = S.zones.filter(z => z.kind === 'R')[0];
   const st = STATUS[S.status], d = S.dist;
-  const title = `${t} · Daily · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% under the line' : pct(d)+' vs the line'}` : '');
+  const title = `${t} · ${tf === 'W' ? 'Weekly' : 'Daily'} · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% under the line' : pct(d)+' vs the line'}` : '');
   const beta = S.beta >= 1.3 ? `${S.beta} (moves more than the market)` : S.beta <= 0.8 ? `${S.beta} (calmer than the market)` : `${S.beta} (about like the market)`;
   const breakLvl = S.fall && !S.fall.stale && S.fall.brk == null ? f2(lineAt(S.fall, N)) + ' (falling line today)' : res ? f2(res.hi) + ' (top of resistance)' : '—';
   const inval = sup ? f2(sup.lo) + ' (daily close under support)' : '—';
@@ -282,9 +283,10 @@ function ticker(t){
   return `<div class="hero"><h1>${t}</h1><span class="mute">${S.name}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span><span class="pill" style="background:${GCOL[S.group]}">${GROUPS.find(g=>g[0]===S.group)[1]}</span></div>
   <div class="say">${sentence(t)}.</div>
   ${decisionBox(t)}
+  ${evidenceCard(S)}
   <div class="chartrow"><div class="card"><div class="ctitle">${title}</div><div id="chart"></div>
-    <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}
-      <span style="flex:1"></span>${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div></div>
+    <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}
+      <span style="flex:1"></span>${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}<span style="width:8px"></span>${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div></div>
     <div class="card ladder"><h2>Price ladder</h2>${ladder(S)}<div class="note">% from the last price. Hover a row for the price.</div></div></div>
   <div class="card" style="margin-top:14px"><h2>Setup card</h2><div class="setup">
     <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute">(live at fetch time)</span></div>
@@ -351,7 +353,7 @@ function tCompany(t){
     <tr><td>Net profit</td>${Y.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
     <tr><td>Operating cash</td>${Y.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
     <tr><td>Capex</td>${Y.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
-    <tr><td>Shares</td>${Y.map(x => `<td>${x.sh ? (x.sh/1e9).toFixed(2) + 'B' : '—'}</td>`).join('')}</tr></table></div>`;
+    <tr><td>Shares</td>${Y.map(x => `<td>${x.sh ? (x.sh/1e9).toFixed(2) + 'B' : '—'}</td>`).join('')}</tr></table></div>${secCard(DATA[t])}`;
 }
 function tAnalysts(t){
   const S = DATA[t], C = S.co, R = C.rec, tot = Object.values(R).reduce((a, b) => a + b, 0) || 1, px = S.c[lastIdx(S)], T = C.target;
@@ -385,7 +387,7 @@ function tOptions(t){
       <div class="q"><span class="mute">30 days</span><span class="v">${num(O.iv30)}</span></div>${g(O.iv30)}
       <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
       <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
-      <div class="note">IV rank (today vs the last year) needs a year of saved IV: the daily job starts saving it in step 6.</div></div>
+      <div class="note">${ivRankLine(S)}</div></div>
     <div class="card"><h2>How to read a LEAPS call</h2>
       <div class="q"><span class="mute">Delta 0.75</span><span>moves about $0.75 for each $1 the stock moves</span></div>
       <div class="q"><span class="mute">Break-even</span><span>strike + premium, at expiry</span></div>
@@ -397,7 +399,7 @@ function tOptions(t){
     ${O.leaps.length ? `<table><tr><th>Expiry</th><th>Strike</th><th>Delta</th><th>Mid</th><th>Cost / contract</th><th>Break-even</th><th>Stock must rise</th><th>IV</th><th>Bid–ask spread</th><th>Open interest</th><th>Shares per $1k</th></tr>
       ${O.leaps.map(x => `<tr><td>${x.exp}</td><td>${x.strike}</td><td>${x.delta}</td><td>$${x.mid.toFixed(2)}</td><td>$${x.cost.toLocaleString()}</td><td>$${f2(x.be)}</td><td>${pct(x.be_pct)}</td><td>${num(x.iv)}</td><td class="${x.spread_pct > 5 ? 'bad' : ''}">${num(x.spread_pct)}%</td><td>${x.oi ?? '—'}</td><td>${x.sh_per_1k}</td></tr>`).join('')}</table>`
     : '<div class="mute">No LEAPS in that delta range.</div>'}
-    <div class="note">One row per expiry, the strike closest to delta 0.75. Delta is our estimate from Yahoo's IV. Spread over 5% (red) = costly to get in and out. Quotes taken during market hours, ${S.fetched}.</div></div>`;
+    <div class="note">One row per expiry, the strike closest to delta 0.75. Delta is our estimate from Yahoo's IV. Spread over 5% (red) = costly to get in and out. Quotes taken during market hours, ${S.fetched}.</div></div>${putCard(t)}`;
 }
 const MANUAL = [['backlog','Backlog / orders: is the signed backlog growing? (signed, not delivered = not revenue)'],
   ['cust','Biggest customer share of revenue: over 10% = flag'],
@@ -514,14 +516,15 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
     ${BEFORE.map(([g, items], i) => `<h2 class="sec" id="learn${i}"><span class="num" style="margin:0">${i + 1}</span>${LEARN[g][0]}</h2>
       <div class="pics">${LEARN[g][1].map(([h, p, svg]) => `<div class="card">${svg}<h2>${h}</h2><div class="mute">${p}</div></div>`).join('')}</div>
       <details class="card"><summary>Checklist: ${items.length} things to tick</summary>${items.map(([k, txt]) => `<div class="flag"><span class="mute">☐</span><span>${txt}</span><span class="w">${why[k] || ''}</span></div>`).join('')}</details>`).join('')}
+    ${learnMore()}
     <details class="card" style="margin-top:26px"><summary>Company red flags</summary>${['Cash from operations keeps lagging profit','Capex bigger than operating cash','Receivables or inventory growing much faster than sales','Share count growing (dilution, stock pay)','Interest eating 30%+ of operating profit','Debt bigger than 3 years of free cash','Gross margin falling 2 years in a row','Low P/E on record margins (peak earnings)'].map(x => `<div class="flag"><span class="bad">!</span><span>${x}</span></div>`).join('')}</details>
     <div class="note">A map, not a signal. Tick the checklist on each stock's page.</div>`;
 }
 
 // ---------- chart ----------
 function chart(t){
-  const S = DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = 380, VH = layers.vol ? 70 : 0, RH = layers.rsi ? 80 : 0, padR = 58, padT = 8;
-  const i0 = Math.max(0, N - range), ext = 15, n = N - i0 + ext;
+  const S = tf === 'W' ? weeklyView(DATA[t]) : DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = 380, VH = layers.vol ? 70 : 0, RH = layers.rsi ? 80 : 0, padR = 58, padT = 8;
+  const i0 = Math.max(0, N - (tf === 'W' ? Math.ceil(range / 5) : range)), ext = tf === 'W' ? 4 : 15, n = N - i0 + ext;
   const xw = (W - padR) / n, X = i => (i - i0 + .5) * xw;
   let lo = Infinity, hi = -Infinity;
   for (let i = i0; i < N; i++) { lo = Math.min(lo, S.l[i]); hi = Math.max(hi, S.h[i]); }
@@ -540,6 +543,7 @@ function chart(t){
   if (layers.w200 && S.w200[N-1]) { g += poly(S.w200, 'var(--gold)', 2, '6 4'); if (S.w200[N-1] > lo && S.w200[N-1] < hi) g += `<text x="${X(N-1)+6}" y="${Y(S.w200[N-1])+12}" style="fill:var(--gold)">200 wk</text>`; else g += `<text x="6" y="${S.w200[N-1] < lo ? H - 22 : 18}" style="fill:var(--gold)">200 wk EMA ${f2(S.w200[N-1])} (off chart)</text>`; }
   for (let i = i0; i < N; i++) { const up = S.c[i] >= S.o[i], col = up ? 'var(--up)' : 'var(--dn)', bw = Math.max(1, xw * .62);
     g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(S.h[i])}" y2="${Y(S.l[i])}" stroke="${col}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(S.o[i],S.c[i]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(S.o[i])-Y(S.c[i])))}" fill="${col}"/>`; }
+  g += overlays(S, X, Y, i0, N, W, padR, lo, hi);
   if (layers.tails) S.tails.forEach(q => { if (q.i < i0) return; const bt = q.k === 'BT', y = bt ? Y(S.l[q.i]) + 12 : Y(S.h[q.i]) - 12;
     g += `<circle cx="${X(q.i)}" cy="${y}" r="8" fill="none" stroke="${bt ? 'var(--up)' : 'var(--dn)'}" stroke-width="1.5"/><text x="${X(q.i)}" y="${y + 3.5}" text-anchor="middle" style="font-size:8px;font-weight:700;fill:${bt ? 'var(--up)' : 'var(--dn)'}">${q.k}</text>`; });
   if (layers.line) [[S.fall, 'var(--dn)'], [S.rise, 'var(--up)']].forEach(([L, col]) => { if (!L || L.stale) return;
@@ -582,7 +586,7 @@ function setTab(k){ tab = k; render(); }
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function render(){
   const y = scrollY;
-  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : DATA[cur] ? ticker(cur) : home();
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : home();
   if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
   scrollTo(0, y);
 }
@@ -602,6 +606,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <label for="pw">Password</label><div style="display:flex;gap:6px"><input class="field" id="pw" type="password" autocomplete="current-password" required><button type="button" id="peek">Show</button></div>
 <button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
 <script src="config.js"></script>
+<script src="more.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

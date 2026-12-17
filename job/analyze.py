@@ -1,5 +1,6 @@
 """Turn one ticker's Yahoo data into what the page shows (from mock/build_mock_v5.py)."""
 import datetime as dt
+import extra
 from rules import ema, sma, atr14, pivots, trend_line, status, zones, beta
 
 ETF = {'SPY', 'QQQ'}
@@ -230,6 +231,15 @@ def leo_flags(C):
     return F
 
 
+def puts(o, px):
+    """One put per expiry (20-60 days), delta closest to 0.25."""
+    best = {}
+    for x in o.get('puts', []):
+        b = best.get(x['exp'])
+        if b is None or abs(x['delta'] + .25) < abs(b['delta'] + .25): best[x['exp']] = x
+    return sorted(best.values(), key=lambda x: x['days'])[:5]
+
+
 def options(y, px):
     o = y.get('options', {})
     atm = o.get('atm', [])
@@ -246,10 +256,10 @@ def options(y, px):
         x['cost'] = round(x['mid'] * 100)
         x['sh_per_1k'] = round(x['delta'] * 100 / x['cost'] * 1000, 1) if x['cost'] else None
     return {'atm': atm, 'iv30': near['iv'] if near else None, 'iv1y': year['iv'] if year else None,
-            'iv1yExp': year['exp'] if year else None, 'leaps': rows[:6]}
+            'iv1yExp': year['exp'] if year else None, 'leaps': rows[:6], 'puts': puts(o, px)}
 
 
-def build(t, y, x, spy):
+def build(t, y, x, spy, sec=None):
     o, h, l, c, v = x['o'], x['h'], x['l'], x['c'], x['v']
     N = len(c)
     atr = atr14(h, l, c)
@@ -281,6 +291,20 @@ def build(t, y, x, spy):
     for z in zs: z['first'] -= cut
     etf = t in ETF or y['info'].get('quoteType') == 'ETF'
     C = None if etf else company(y, c[-1])
+    pats = extra.candles(o, h, l, c, atr)
+    bo = extra.breakout(fall, o, h, l, c, v, vavg, atr)
+    ck = extra.clues(h, l, c, v, o, vavg, e8, e21, zs, divs, tl, pats, atr)
+    ch = extra.patterns(h, l, c, atr)
+    gp = extra.gaps(h, l, c, atr)
+    fb = extra.fib(h, l, c)
+    wk = extra.weekly(x['d'], o, h, l, c)
+    pe = None if etf else extra.pe_history(x['d'], c, y['info'], C['years'], sec)
+    if bo:
+        bo = bo | {'i': bo['i'] - cut, 'retest': None if bo['retest'] is None else bo['retest'] - cut}
+    for p in ch:
+        p['pts'] = [[i - cut, round(v_, 2)] for i, v_ in p['pts']]
+    if fb:
+        fb = fb | {'a': fb['a'] - cut, 'b': fb['b'] - cut}
     return {**out_x, 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
             'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'nweeks': nweeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
             'atr': round(atr[-1], 2), 'fall': sh(fall), 'rise': sh(rise), 'status': st, 'dist': None if dist is None else round(dist, 2),
@@ -289,4 +313,6 @@ def build(t, y, x, spy):
             'tails': [{'i': q['i'] - cut, 'k': q['k']} for q in tl if q['i'] - cut >= 0],
             'lo52': lo52, 'hi52': hi52, 'pos52': round((c[-1] - lo52) / (hi52 - lo52), 2), 'beta': round(b, 2),
             'perf3': round((c[-1] / c[-64] - 1) * 100, 1), 'spy3': round((spy['c'][-1] / spy['c'][-64] - 1) * 100, 1),
-            'co': C, 'flags': leo_flags(C) if C else [], 'opt': options(y, c[-1]), 'fetched': y['fetched']}
+            'candles': [p | {'i': p['i'] - cut} for p in pats if p['i'] >= cut], 'bo': bo, 'clues': ck, 'patterns': ch,
+            'gaps': [g | {'i': g['i'] - cut} for g in gp], 'fib': fb, 'weekly': wk, 'peHist': pe, 'sec': sec,
+            'sector': y['info'].get('sector'), 'co': C, 'flags': leo_flags(C) if C else [], 'opt': options(y, c[-1]), 'fetched': y['fetched']}

@@ -3,7 +3,12 @@ on:
   schedule:
     - cron: "30 21 * * 1-5"   # all stocks, after the US close, Monday to Friday
     - cron: "7 * * * *"       # every hour: only stocks just added or removed on the site
-  workflow_dispatch: {}        # "Run workflow" button = all stocks
+  workflow_dispatch:           # "Run workflow" button = all stocks
+    inputs:
+      new_only:
+        description: "Only stocks just added or removed"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -11,6 +16,7 @@ concurrency:
 env:
   SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
   SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+  SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -26,7 +32,7 @@ jobs:
       - if: steps.check.outputs.todo != '0'
         run: pip install -r job/requirements.txt
       - if: steps.check.outputs.todo != '0'
-        run: python job/daily.py ${{ github.event.schedule == '7 * * * *' && '--new' || '' }}
+        run: python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
