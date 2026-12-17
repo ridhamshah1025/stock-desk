@@ -14,6 +14,7 @@ from analyze import build
 import sec
 import events
 import structure
+import put_finder
 import smc
 from outcome import record, stop
 
@@ -189,6 +190,8 @@ def main():
         d['smc'] = smc.snapshot(
             bars(raw[t]), d['structure'], old.get(t, {}).get('smc'),
             None if local else dt.datetime.now(events.ET))
+        d['putFinder'] = put_finder.snapshot(
+            t, d, raw[t], old.get(t, {}).get('putFinder'), dt.datetime.now(events.ET))
         etf = from_sector.get(d['sector'])
         d['market'] = [{'k': k, 't': market(k)} for k in ['SPY', 'QQQ'] + ([etf] if etf else [])]
         if not local:

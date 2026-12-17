@@ -1,6 +1,8 @@
 """Free Yahoo data for one ticker (from tools/fetch_yahoo_v1.py)."""
 import json, math, os, sys, time, datetime as dt
 from zoneinfo import ZoneInfo
+from put_finder import capture
+from events import ET
 import yfinance as yf
 import pandas as pd
 
@@ -42,14 +44,14 @@ def bs_delta(S, K, T, iv, call=True, r=0.04):
 
 
 def options(t, spot):
-    res = {"expiries": [], "atm": [], "leaps": [], "puts": []}
+    res = {"expiries": [], "atm": [], "leaps": [], "puts": [], "finder": []}
     try:
         exps = list(t.options)
     except Exception as e:
         res["error"] = str(e)
         return res
     res["expiries"] = exps
-    today = dt.date.today()
+    today = dt.datetime.now(ET).date()
     days = [(e, (dt.date.fromisoformat(e) - today).days) for e in exps]
     pick = set()
     for target in (30, 90, 180, 365):
@@ -69,6 +71,7 @@ def options(t, spot):
             ch = t.option_chain(e)
         except Exception:
             continue
+        collected = dt.datetime.now(ET)
         T = d / 365
         calls, puts = ch.calls, ch.puts
         # ATM IV: average of call and put IV at the strike nearest spot
@@ -100,6 +103,10 @@ def options(t, spot):
                 if not bid or not ask:
                     continue
                 de = bs_delta(spot, r.strike, T, iv, call=False)
+                if de is not None and 30 <= d <= 45 and -0.15 <= de <= -0.07:
+                    quote = capture(r, e, de, getattr(ch, "underlying", None) or {}, collected)
+                    if quote:
+                        res["finder"].append(quote)
                 if de is None or not (-0.4 <= de <= -0.1):
                     continue
                 mid = (bid + ask) / 2

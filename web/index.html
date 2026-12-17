@@ -105,7 +105,7 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
   old_break:'Old line, broken', none:'No falling line'};
 let cur = location.hash.slice(1) || 'home', tab = 'company', range = innerWidth < 721 ? 63 : 250,
   layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:innerWidth > 720, vol:true, rsi:true, patterns:innerWidth > 720, candles:innerWidth > 720, gaps:false, fib:false};
-if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','journal'].includes(cur)) cur = 'home';
+if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','puts','journal'].includes(cur)) cur = 'home';
 let TODAY, etTime;
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
@@ -195,7 +195,7 @@ function sentence(t){
 }
 
 function navHtml(){
-  return `<a class="${cur==='stocks'?'on':''}" onclick="go('stocks')">☰ All stocks</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div class="navsep"></div>` + TICK.map(t => {
+  return `<a class="${cur==='stocks'?'on':''}" onclick="go('stocks')">☰ All stocks</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='puts'?'on':''}" onclick="go('puts')">Put finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div class="navsep"></div>` + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
     return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}${soon(t) == null ? '' : '<span class="warn" title="earnings soon">E</span>'}<span class="px ${ch>=0?'good':'bad'}">${arrow(ch*100)}</span></a>`;
   }).join('');
@@ -254,7 +254,6 @@ function ticker(t){
   const inval = sup ? f2(sup.lo) + ' (daily close under support)' : '—';
   const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
   const earn = dateConflict(t) ? 'Verify earnings date' : C && C.next && C.next >= TODAY ? `${C.next} (${days(TODAY, C.next) === 0 ? 'today' : days(TODAY, C.next) === 1 ? 'tomorrow' : days(TODAY, C.next) + ' days'}) · ${reportText(t)}` + (C.nextEps != null ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
-  const divTxt = S.divs.length ? S.divs.map(q => `<span class="${q.kind==='Bull'?'good':'bad'}">${q.kind} divergence</span> (${S.d[q.b]})`).join(', ') : 'none in the last 90 days';
   const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
     .filter(x => !(S.etf && ['company','analysts','leo'].includes(x[0])));
   if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
@@ -271,6 +270,7 @@ function ticker(t){
       <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
     </details></div>
     <div class="card ladder"><h2>Price levels</h2>${ladder(S)}</div></div>
+  ${rsiPanel(t)}
   ${structureCard(t)}
   ${smcCard(t)}
   <details id="review" class="card fold"><summary>Review checks <small>${D.word}</small></summary>${decisionBox(t)}
@@ -282,7 +282,7 @@ function ticker(t){
     <div>52-week range</div><div>${f2(S.lo52)} – ${f2(S.hi52)} · ${S.pos52 < .33 ? 'near the low' : S.pos52 > .67 ? 'near the high' : 'mid-range'} (${Math.round(S.pos52*100)}%)</div>
     <div>Daily range (ATR 14)</div><div>${f2(S.atr)} = ${(S.atr/px*100).toFixed(1)}% of price</div>
     <div>Stretch from 21 EMA</div><div>${pct(sx.now)} · <b class="${sx.pctile>=90?'bad':''}">${stTxt}</b> <span class="mute">(bigger than ${sx.pctile}% of the last 2 years; stretched from ±${sx.p90}%)</span></div>
-    <div>RSI 14</div><div>${num(S.rsi[N])} · ${divTxt}</div>
+    <div>RSI 14</div><div>${num(S.rsi[N])} · Daily</div>
     <div>Beta, 1 year</div><div>${beta}</div>
     <div>Last 3 months</div><div>${pct(S.perf3)} vs SPY ${pct(S.spy3)}</div>
     <div>Next earnings</div><div>${earn}</div>
@@ -373,7 +373,8 @@ function tAnalysts(t){
 function tOptions(t){
   const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
   const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
-  return `<div class="grid2"><div class="card"><h2>IV now</h2>
+  return `<button class="put-link" onclick="go('puts')">Cash-secured put finder <span>Watchlist →</span></button>
+    <div class="grid2"><div class="card"><h2>IV now</h2>
       <div class="q"><span class="mute">30 days</span><span class="v">${num(O.iv30)}</span></div>${g(O.iv30)}
       <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
       <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
@@ -496,7 +497,7 @@ const LEARN = {
     ['Falling knife: wait', 'Lower lows = still falling. A higher low is the first sign it stopped.', pic(`${ln('10,15 35,50 52,35 80,75 97,60 122,96', 'var(--dn)')}${ln('122,96 146,62 170,80 205,45', 'var(--up)')}${tx(122, 108, 'low')}${tx(170, 96, 'higher low')}`)],
     ['Don\'t chase a stretched price', 'Far above the 21 EMA often pulls back before going on.', pic(`${ln('10,95 60,84 110,74 160,64 230,52', 'var(--gold)')}${ln('10,100 50,75 75,86 110,64 135,72 170,45 195,14')}${ln('195,18 195,56', 'var(--dn)', 'stroke-dasharray="3 3"')}${tx(176, 16, 'too far', 'end')}${tx(232, 66, '21 EMA', 'end')}`)],
     ['Know stop and target first', 'Buy near support. Stop under it. Target at resistance.', pic(`${lv(18, 'var(--up)', 'target')}${lv(72, 'var(--blue)', 'buy')}${lv(94, 'var(--dn)', 'stop')}${ln('10,40 40,70 70,48 100,72 130,58 160,68 195,30 215,20')}`)],
-    ['RSI divergence (extra clue)', 'Price makes a higher high, RSI makes a lower high: the push is weakening.', pic(`${ln('10,45 50,22 80,40 130,10 165,30')}${ln('50,22 130,10', 'var(--dn)', 'stroke-dasharray="4 3"')}<line x1="0" y1="55" x2="240" y2="55" stroke="var(--line)"/>${ln('10,90 50,66 80,88 130,80 165,95', 'var(--blue)')}${ln('50,66 130,80', 'var(--dn)', 'stroke-dasharray="4 3"')}${tx(232, 46, 'price', 'end')}${tx(232, 106, 'RSI', 'end')}`)],
+    ['RSI divergence (extra clue)', 'A lower price low with a higher RSI low is bullish divergence. A higher price high with a lower RSI high is bearish. Either can fail.', pic(`${ln('10,45 50,22 80,40 130,10 165,30')}${ln('50,22 130,10', 'var(--dn)', 'stroke-dasharray="4 3"')}<line x1="0" y1="55" x2="240" y2="55" stroke="var(--line)"/>${ln('10,90 50,66 80,88 130,80 165,95', 'var(--blue)')}${ln('50,66 130,80', 'var(--dn)', 'stroke-dasharray="4 3"')}${tx(232, 46, 'price', 'end')}${tx(232, 106, 'RSI', 'end')}`)],
     ['Bottoming tail (extra clue)', 'A long lower wick at support with big volume: buyers stepped in.', pic(`${lv(80, 'var(--up)', 'support')}${cd(40, 30, 45, 24, 52)}${cd(75, 45, 62, 40, 68)}${cd(110, 62, 55, 50, 97)}${cd(145, 55, 42, 36, 60)}${cd(180, 42, 28, 24, 46)}<rect x="104" y="103" width="12" height="7" fill="var(--blue)"/>${tx(122, 108, 'big volume', 'start')}`)]]],
   'Options (LEAPS)': ['Option fair?', [
     ['Break-even', 'Strike + premium. The stock must pass it for you to profit at expiry.', pic(`<line x1="8" y1="65" x2="232" y2="65" stroke="var(--line)"/>${ln('10,88 100,88', 'var(--dn)')}${ln('100,88 145,65', 'var(--dn)')}${ln('145,65 215,28', 'var(--up)')}${tx(100, 103, 'strike 100')}${tx(150, 55, 'break-even 120', 'end')}${tx(10, 76, 'loss = premium 20', 'start')}`)],
@@ -627,7 +628,7 @@ function render(){
     if (b.dataset.t === top) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   $('#nav').hidden = top !== 'stocks';
-  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
   prepareControls(main);
   for (const [id,value] of draft) {
     const el = document.getElementById(id);
@@ -643,10 +644,14 @@ function render(){
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');
 // Recheck the calendar of an open tab without fetching data or disturbing form input.
 function refreshClock(){
-  if (document.hidden || !['home','calendar','journal'].includes(cur)) return;
+  if (document.hidden || !['home','calendar','journal','puts'].includes(cur)) return;
   const clock = marketClock();
   const deadline = DATA.SPY?.closeWindow?.until;
   const closeExpired = TODAY+'T'+etTime < deadline && clock.date+'T'+clock.time >= deadline;
+  if (cur === 'puts'){
+    if (closeExpired || clock.date !== TODAY) render();
+    return;
+  }
   if (cur === 'journal'){
     if (closeExpired || clock.date !== TODAY){
       ({date:TODAY, time:etTime} = clock);
@@ -686,6 +691,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <script src="portfolio.js"></script>
 <script src="smc.js"></script>
 <script src="desk.js"></script>
+<script src="screens.js"></script>
 <script src="plan.js"></script>
 <script src="loader.js"></script>
 </body>

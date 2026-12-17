@@ -140,9 +140,9 @@ function ivRankLine(S){
 function putCard(t){
   const S = DATA[t], P = S.opt.puts || [], px = S.c[lastIdx(S)];
   return `<div class="card" style="margin-top:14px;overflow-x:auto"><h2>Put-selling helper (cash-secured)</h2>
-    <div class="mute" style="margin-bottom:8px">You are paid now. If the stock ends under the strike, you must buy 100 shares at the strike.</div>
-    ${P.length ? `<table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>You get</th><th>Cash to keep aside</th><th>Return</th><th>Your real buy price</th><th>vs today</th><th>Chance to be assigned*</th></tr>${P.map(x => `<tr><td>${x.exp}</td><td>${x.days}</td><td>${x.strike}</td><td>$${(x.mid*100).toFixed(0)}</td><td>$${(x.strike*100).toLocaleString()}</td><td>${(x.mid/x.strike*100).toFixed(1)}%</td><td><b>${f2(x.strike - x.mid)}</b></td><td>${pct(((x.strike - x.mid)/px - 1)*100)}</td><td>about ${Math.round(-x.delta*100)}%</td></tr>`).join('')}</table>` : '<div class="mute">No puts loaded yet.</div>'}
-    <div class="note">Only sell a put on a stock you want to own at that price. The stock can fall far below it. *Delta, a rough guide. Prices are from the last data run; check your broker.</div></div>`;
+    <div class="mute" style="margin-bottom:8px">Separate 20–60 day comparison near −0.25 delta. Assignment can require buying 100 shares at the strike, even before expiry.</div>
+    ${P.length ? `<table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>Est. credit</th><th>Cash to keep aside</th><th>Credit / cash</th><th>Break-even</th><th>vs today</th><th>Est. delta</th></tr>${P.map(x => `<tr><td>${x.exp}</td><td>${x.days}</td><td>${x.strike}</td><td>$${(x.mid*100).toFixed(0)}</td><td>$${(x.strike*100).toLocaleString()}</td><td>${(x.mid/x.strike*100).toFixed(1)}%</td><td><b>${f2(x.strike - x.mid)}</b></td><td>${pct(((x.strike - x.mid)/px - 1)*100)}</td><td>${num(x.delta,2)}</td></tr>`).join('')}</table>` : '<div class="mute">No puts loaded yet.</div>'}
+    <div class="note">Only sell a put on a stock you want to own at that price. The stock can fall far below it. Delta measures price sensitivity. Check current quotes with your broker.</div></div>`;
 }
 
 // ---------- stock finder ----------
