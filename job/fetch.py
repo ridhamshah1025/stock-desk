@@ -1,5 +1,6 @@
 """Free Yahoo data for one ticker (from tools/fetch_yahoo_v1.py)."""
 import json, math, os, sys, time, datetime as dt
+from zoneinfo import ZoneInfo
 import yfinance as yf
 import pandas as pd
 
@@ -104,19 +105,48 @@ def options(t, spot):
     return res
 
 
+def news(t):
+    """Latest Yahoo headlines. Text comes from outside: the page escapes it."""
+    out = []
+    try:
+        for x in t.news or []:
+            c = x.get("content") or x
+            url = ((c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url") or "")
+            if c.get("title") and url.startswith("https://"):
+                out.append({"t": c["title"], "src": (c.get("provider") or {}).get("displayName"),
+                            "at": str(c.get("pubDate") or "")[:10], "url": url})
+    except Exception as e:
+        print("news failed:", e, file=sys.stderr)
+    return sorted(out, key=lambda n: n["at"], reverse=True)[:8]
+
+
+def fill_last(h, info):
+    """In the evening Yahoo can leave today's daily row blank: take it from the quote of the same day."""
+    at = info.get("regularMarketTime")
+    if len(h) == 0 or not at or not pd.isna(h["Close"].iloc[-1]):
+        return
+    if str(dt.datetime.fromtimestamp(at, ZoneInfo("America/New_York")).date()) != str(h.index[-1])[:10]:
+        return
+    for col, key in (("Open", "regularMarketOpen"), ("High", "regularMarketDayHigh"), ("Low", "regularMarketDayLow"),
+                     ("Close", "regularMarketPrice"), ("Volume", "regularMarketVolume")):
+        if info.get(key):
+            h.loc[h.index[-1], col] = info[key]
+
+
 def one(sym):
     t = yf.Ticker(sym)
     d = {"ticker": sym, "fetched": str(dt.datetime.now())[:16]}
     h = t.history(period="5y", interval="1d", auto_adjust=False)
+    try:
+        d["info"] = {k: clean(v) for k, v in t.info.items() if not isinstance(v, (list, dict))}
+    except Exception as e:
+        d["info"] = {"error": str(e)}
+    fill_last(h, d["info"])
     h = h.dropna(subset=["Open", "High", "Low", "Close"])   # Yahoo sometimes sends a blank row for today
     h["Volume"] = h["Volume"].fillna(0)
     d["daily"] = [[str(i)[:10], round(r.Open, 4), round(r.High, 4), round(r.Low, 4), round(r.Close, 4), int(r.Volume)]
                   for i, r in h.iterrows()]
     spot = d["daily"][-1][4]
-    try:
-        d["info"] = {k: clean(v) for k, v in t.info.items() if not isinstance(v, (list, dict))}
-    except Exception as e:
-        d["info"] = {"error": str(e)}
     for name, attr in [("income_a", "income_stmt"), ("income_q", "quarterly_income_stmt"),
                        ("cash_a", "cashflow"), ("cash_q", "quarterly_cashflow"),
                        ("bal_a", "balance_sheet"), ("bal_q", "quarterly_balance_sheet")]:
@@ -143,10 +173,11 @@ def one(sym):
     except Exception as e:
         d["updown"] = {"error": str(e)}
     try:
-        ed = t.get_earnings_dates(limit=8)
+        ed = t.get_earnings_dates(limit=12)
         d["earn_dates"] = [{"date": str(i)[:16], **{c: clean(v) for c, v in r.items()}} for i, r in ed.iterrows()]
     except Exception as e:
         d["earn_dates"] = {"error": str(e)}
+    d["news"] = news(t)
     d["options"] = options(t, spot)
     return d
 

@@ -1,5 +1,6 @@
 """Turn one ticker's Yahoo data into what the page shows (from mock/build_mock_v5.py)."""
 import datetime as dt
+from zoneinfo import ZoneInfo
 import extra
 from rules import ema, sma, atr14, pivots, trend_line, status, zones, beta
 
@@ -189,6 +190,38 @@ def company(y, px):
     }
 
 
+def reactions(y, x):
+    """Past earnings: expected vs actual, and how the price moved afterwards."""
+    ed = y.get('earn_dates') if isinstance(y.get('earn_dates'), list) else []
+    d, o, c = x['d'], x['o'], x['c']
+    move = lambda i, base: round((c[i] / base - 1) * 100, 1) if i < len(c) else None
+    rows, nxt = [], None
+    for e in sorted(ed, key=lambda e: e['date'], reverse=True):
+        day, after = e['date'][:10], int(e['date'][11:13] or 16) >= 12
+        if e.get('Reported EPS') is None:
+            if day >= d[-1]:
+                nxt = {'d': day, 'after': after, 'est': e.get('EPS Estimate')}
+            continue
+        r = next((i for i, day_ in enumerate(d) if (day_ > day if after else day_ >= day)), None)
+        row = {'d': day, 'after': after, 'est': e.get('EPS Estimate'), 'act': e.get('Reported EPS'), 'sp': e.get('Surprise(%)'),
+               'gap': None, 'day': None, 'w': None, 'm': None}
+        if r:
+            base = c[r - 1]
+            row |= {'gap': round((o[r] / base - 1) * 100, 1), 'day': move(r, base), 'w': move(r + 4, base), 'm': move(r + 20, base)}
+        if r is not None or day >= d[-1]:
+            rows.append(row)
+    return {'next': nxt, 'rows': rows[:8]}
+
+
+def after_hours(y, x):
+    """The price after the close, only if it is from the same day as the last daily bar."""
+    I = y['info']
+    p, at = I.get('postMarketPrice'), I.get('postMarketTime')
+    if not (p and at) or str(dt.datetime.fromtimestamp(at, ZoneInfo('America/New_York')).date()) != x['d'][-1]:
+        return None
+    return {'p': round(p, 2), 'pct': round((p / x['c'][-1] - 1) * 100, 2)}
+
+
 def leo_flags(C):
     """Automatic checks from the Leo Cui transcripts (thresholds are mine, not tested)."""
     F = []
@@ -305,7 +338,7 @@ def build(t, y, x, spy, sec=None):
         p['pts'] = [[i - cut, round(v_, 2)] for i, v_ in p['pts']]
     if fb:
         fb = fb | {'a': fb['a'] - cut, 'b': fb['b'] - cut}
-    return {**out_x, 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
+    return {**out_x, 'earn': None if etf else reactions(y, x), 'news': y.get('news') or [], 'ext': after_hours(y, x), 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
             'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'nweeks': nweeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
             'atr': round(atr[-1], 2), 'fall': sh(fall), 'rise': sh(rise), 'status': st, 'dist': None if dist is None else round(dist, 2),
             'zones': zs, 'group': group, 'knife': bool(knife), 'dropPct': round(drop_pct, 1),

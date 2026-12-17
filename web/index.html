@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stock Desk</title>
 <style>
-:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#6b7380;--line:#e3e6ea;--grid:#eef0f3;
---up:#159a5b;--dn:#d6453d;--gold:#c9a227;--blue:#3a6fd8;--grey:#9aa1ab;--zoneS:rgba(21,154,91,.10);--zoneR:rgba(214,69,61,.10)}
-body.dark{--bg:#0f1216;--card:#171b21;--ink:#e8ebef;--mute:#8d95a1;--line:#262c34;--grid:#1e232a;
---up:#2fbf7a;--dn:#ef5b52;--gold:#e0b93a;--blue:#6b9bf0;--grey:#6d7580;--zoneS:rgba(47,191,122,.12);--zoneR:rgba(239,91,82,.12)}
+:root{--bg:#0b0e11;--card:#141a21;--ink:#e6edf3;--mute:#8b98a5;--line:#232b35;--grid:#1c232c;--onfill:#06110d;
+--up:#00c087;--dn:#ff5c6a;--gold:#f0b90b;--blue:#4da3ff;--grey:#8592a0;--zoneS:rgba(0,192,135,.13);--zoneR:rgba(255,92,106,.13)}
+body.light{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#6b7380;--line:#e3e6ea;--grid:#eef0f3;--onfill:#fff;
+--up:#0f8a50;--dn:#cf3a32;--gold:#a8861a;--blue:#2d63c8;--grey:#737b86;--zoneS:rgba(15,138,80,.10);--zoneR:rgba(207,58,50,.10)}
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
 header b{font-size:16px}.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--grid);color:var(--mute)}
@@ -30,7 +30,7 @@ h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;m
 .hero{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.big{font-size:26px;font-weight:600}
 .say{font-size:15px;margin:6px 0 14px}
 .dec{display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center;margin-bottom:14px}
-.dec .word{font-size:30px;font-weight:700;text-align:center;border-radius:12px;padding:14px 6px;color:#fff}
+.dec .word{font-size:30px;font-weight:700;text-align:center;border-radius:12px;padding:14px 6px;color:var(--onfill)}
 .dec .why{font-size:13px;text-align:center;margin-top:6px}
 .dec .q{padding:5px 0}.dec .mk{display:inline-block;width:22px;font-weight:700}
 .chartrow{display:grid;grid-template-columns:1fr 210px;gap:14px}
@@ -43,7 +43,7 @@ svg text{fill:var(--mute);font-size:11px}
 .setup{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13px}.setup>div:nth-child(odd){color:var(--mute)}
 .q{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);gap:10px}.q:last-child{border:0}
 .v{font-weight:600;text-align:right}.good{color:var(--up)}.bad{color:var(--dn)}.mid{color:var(--grey)}
-.pill{font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;color:#fff;white-space:nowrap}
+.pill{font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;color:var(--onfill);white-space:nowrap}
 .tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;z-index:9;max-width:280px}
 .note{font-size:12px;color:var(--mute);margin-top:12px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 14px;flex-wrap:wrap}
@@ -60,8 +60,13 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:5
 .stack{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;margin:6px 0}
 textarea{width:100%;min-height:150px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 input[type=number]{width:110px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
-.newtag{font-size:11px;background:var(--blue);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px}
+.newtag{font-size:11px;background:var(--blue);color:var(--onfill);border-radius:8px;padding:1px 6px;margin-left:6px}
 [hidden]{display:none!important}
+header .main{border:0;background:none;color:var(--mute);font-weight:600;border-bottom:2px solid transparent;border-radius:0}header .main.on{color:var(--ink);border-color:var(--blue)}
+.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:6px}.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.tile b{display:block;font-size:20px}.tile .s{font-size:12px;color:var(--mute)}
+.warn{font-size:11px;font-weight:700;border:1px solid var(--gold);color:var(--gold);border-radius:8px;padding:1px 6px;white-space:nowrap}
+.scroll{overflow-x:auto}.news a{color:inherit;text-decoration:none;display:block;padding:7px 0;border-bottom:1px solid var(--line)}.news a:hover{color:var(--blue)}.news a:last-child{border:0}
+.key{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12px;color:var(--mute);margin:0 0 14px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
 .overlay{position:fixed;inset:0;background:rgba(10,14,20,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
 .login{position:relative;width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .login h2{font-size:20px;margin:10px 0 2px}.login label{display:block;font-size:12px;color:var(--mute);margin:14px 0 4px}
@@ -77,11 +82,11 @@ input[type=number]{width:110px;font:inherit;color:inherit;background:var(--bg);b
 .sec{display:flex;align-items:center;gap:10px;font-size:18px;margin:26px 0 12px}
 details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
 .navsep{height:1px;background:var(--line);margin:8px 4px}
-@media (max-width:900px){header{flex-wrap:wrap}header .badge,header #asof{display:none}main{min-width:0;padding:14px 12px}.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
+@media (max-width:900px){header{flex-wrap:wrap}header .badge,header #asof{display:none}main{min-width:0;padding:14px 12px}.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}.tiles{grid-template-columns:1fr 1fr}header .main{padding:4px 6px}}
 </style>
 </head>
 <body>
-<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span><button onclick="go('guide')">Learn</button><button onclick="go('find')">Find</button><button onclick="go('journal')">Journal</button><button onclick="go('add')">+ Add stock</button>
+<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><button class="main" data-t="home" onclick="go('home')">Today</button><button class="main" data-t="stocks" onclick="go('stocks')">Stocks</button><button class="main" data-t="calendar" onclick="go('calendar')">Calendar</button><button class="main" data-t="guide" onclick="go('guide')">Learn</button><span class="sp"></span>
 <span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
 <div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
 <div class="tip" id="tip"></div>
@@ -98,7 +103,7 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
   old_break:'Old line, broken', none:'No falling line'};
 let cur = location.hash.slice(1) || 'home', tab = 'company', range = 250,
   layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:true, vol:true, rsi:true, patterns:true, candles:true, gaps:false, fib:false};
-if (!DATA[cur] && !['home','guide','add','find','journal'].includes(cur)) cur = 'home';
+if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','journal'].includes(cur)) cur = 'home';
 const TODAY = DATA.SPY.d[DATA.SPY.d.length - 1];
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
@@ -185,9 +190,9 @@ function sentence(t){
 }
 
 function navHtml(){
-  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div style="height:8px"></div>` + TICK.map(t => {
+  return `<a class="${cur==='stocks'?'on':''}" onclick="go('stocks')">☰ All stocks</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div class="navsep"></div>` + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
-    return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}<span class="px ${ch>=0?'good':'bad'}">${pct(ch*100)}</span></a>`;
+    return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}${soon(t) == null ? '' : '<span class="warn" title="earnings soon">E</span>'}<span class="px ${ch>=0?'good':'bad'}">${arrow(ch*100)}</span></a>`;
   }).join('');
 }
 
@@ -198,31 +203,6 @@ function spark(S){
   return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`;
 }
 
-function home(){
-  const cols = GROUPS.map(([k, name, col, why]) => {
-    const ts = TICK.filter(t => DATA[t].group === k);
-    return `<div class="gcol"><h2><span class="dot" style="background:${col}"></span>${name} <span class="n">${ts.length}</span></h2>
-      <div class="mute" style="font-size:12px;margin:-6px 0 10px">${why}</div>
-      ${ts.map(t => { const S = DATA[t], N = lastIdx(S);
-        return `<div class="tcard" onclick="go('${t}')"><div class="top"><span>${t} <span class="pill" style="font-size:10px;background:${{Ready:'var(--up)',Watch:'var(--blue)',Skip:'var(--grey)'}[decision(t).word]}">${decision(t).word}</span></span><span>${f2(S.c[N])}</span></div>${spark(S)}<div class="s">${sentence(t)}</div></div>`; }).join('') || '<div class="mute">none today</div>'}</div>`;
-  }).join('');
-  // alerts sample: analyst changes in the last 14 days + earnings in the next 30 days
-  const ch = [];
-  TICK.forEach(t => { const C = DATA[t].co; if (!C) return; C.updown.forEach(u => { if (days(u.date, TODAY) <= 45 && (u.Action !== 'main' || u.priceTargetAction)) ch.push({t, ...u}); }); });
-  ch.sort((a, b) => b.date.localeCompare(a.date));
-  const earn = TICK.filter(t => DATA[t].co && DATA[t].co.next && days(TODAY, DATA[t].co.next) <= 45).map(t => [t, DATA[t].co.next]).sort((a, b) => a[1].localeCompare(b[1]));
-  const ivrows = TICK.map(t => { const O = DATA[t].opt, v = verdicts(t).opt;
-    return `<tr onclick="go('${t}')" style="cursor:pointer"><td>${t}</td><td>${num(O.iv30)}</td><td>${num(O.iv1y)}</td><td>${O.iv1y==null?'—':O.iv1y<50?'<span class="good">Under 50</span>':'<span class="bad">Over 50</span>'}</td><td><span class="${v[1]}">${v[0]}</span></td></tr>`; }).join('');
-  return `<h1>Watchlist</h1><div class="mute" style="margin:4px 0 16px">Grouped by the chart only. Company and options checks are on each ticker page.</div><div class="grid4">${cols}</div>
-    <div class="grid3" style="margin-top:16px">
-      <div class="card"><h2>Options IV (at the money)</h2><table><tr><th>Ticker</th><th>30 days</th><th>~1 year</th><th>LEAPS</th><th></th></tr>${ivrows}</table>
-        <div class="note">IV = how much the market expects the price to swing in a year, in %. Under 50 = LEAPS cost less.</div></div>
-      <div class="card"><h2>Analyst changes, last 45 days</h2>${ch.slice(0, 10).map(u => `<div class="q" onclick="go('${u.t}')" style="cursor:pointer"><span><b>${u.t}</b> <span class="mute">${u.date.slice(5)} ${u.Firm}</span></span><span class="v">${udTxt(u)}</span></div>`).join('') || '<div class="mute">none</div>'}
-        <div class="note">Newest first. Yahoo's list can lag by days. This is what the Telegram alert would send (step 7).</div></div>
-      <div class="card"><h2>Earnings, next 45 days</h2>${earn.map(([t, d]) => `<div class="q" onclick="go('${t}')" style="cursor:pointer"><span><b>${t}</b></span><span class="v">${d} <span class="mute">(${days(TODAY, d)} days)</span></span></div>`).join('') || '<div class="mute">none in the next 45 days</div>'}
-        <div class="note">Earnings dates move the price and the option IV. Know the date before you buy.</div></div></div>
-    <div class="note">Data: Yahoo (free, unofficial), fetched ${DATA.SPY.fetched}. Today's candle was still live at that time. Groups are a map, not a buy signal: our 2-year test found the line breakout alone did no better than any day.</div>`;
-}
 function udTxt(u){
   const a = u.Action === 'up' ? '<span class="good">▲ upgrade</span>' : u.Action === 'down' ? '<span class="bad">▼ downgrade</span>' : u.Action === 'init' ? 'new' : '';
   const tg = u.currentPriceTarget ? ` target ${u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + '→' : ''}$${u.currentPriceTarget.toFixed(0)}` : '';
@@ -280,8 +260,9 @@ function ticker(t){
   const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
     .filter(x => !(S.etf && ['company','analysts','leo'].includes(x[0])));
   if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
-  return `<div class="hero"><h1>${t}</h1><span class="mute">${S.name}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span><span class="pill" style="background:${GCOL[S.group]}">${GROUPS.find(g=>g[0]===S.group)[1]}</span></div>
+  return `<div class="hero"><h1>${t}</h1><span class="mute">${S.name}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span><span class="pill" style="background:${GCOL[S.group]}">${GROUPS.find(g=>g[0]===S.group)[1]}</span>${warnBadge(t)}</div>
   <div class="say">${sentence(t)}.</div>
+  ${moveTiles(t)}
   ${decisionBox(t)}
   ${evidenceCard(S)}
   <div class="chartrow"><div class="card"><div class="ctitle">${title}</div><div id="chart"></div>
@@ -302,6 +283,7 @@ function ticker(t){
     <div>Breakout level</div><div>${breakLvl}</div>
     <div>Invalidation</div><div>${inval}</div>
     <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></div>
+  <div class="grid2" style="margin-top:14px">${earnCard(t)}${newsCard(t)}</div>
   <div style="margin-top:14px">${cards(t)}</div>
   <div class="tabs">${tabs.map(([k, n]) => `<a class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</a>`).join('')}</div>
   <div id="tab">${({company:tCompany, analysts:tAnalysts, options:tOptions, leo:tLeo, before:tBefore, notes:tNotes})[tab](t)}</div>
@@ -586,14 +568,17 @@ function setTab(k){ tab = k; render(); }
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function render(){
   const y = scrollY;
-  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : home();
+  const top = ['home','calendar','guide'].includes(cur) ? cur : 'stocks';
+  document.querySelectorAll('header .main').forEach(b => b.classList.toggle('on', b.dataset.t === top));
+  $('#nav').hidden = top !== 'stocks';
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
   if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
   scrollTo(0, y);
 }
 $('#asof').textContent = 'fetched ' + DATA.SPY.fetched;
-$('#theme').onclick = () => { document.body.classList.toggle('dark'); };
+$('#theme').onclick = () => { document.body.classList.toggle('light'); try { localStorage.setItem('sd4theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (e) {} render(); };
 const qs = new URLSearchParams(location.search);
-if (qs.get('theme') === 'dark') document.body.classList.add('dark');
+if ((qs.get('theme') || localStorage.getItem('sd4theme')) === 'light') document.body.classList.add('light');
 if (qs.get('tab')) tab = qs.get('tab');
 window.onresize = () => { if (DATA[cur]) chart(cur); };
 try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
@@ -607,6 +592,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
 <script src="config.js"></script>
 <script src="more.js"></script>
+<script src="desk.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

@@ -102,6 +102,22 @@ def digest(new, old):
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
 
+def economy():
+    """This week's US events from the Forex Factory calendar feed (no actual results in the free feed)."""
+    out = []
+    for week in ('thisweek', 'nextweek'):
+        try:
+            rows = http(f'https://nfs.faireconomy.media/ff_calendar_{week}.json', headers={'User-Agent': 'stock-desk'})
+        except Exception as e:
+            if week == 'thisweek':
+                print('economy calendar failed:', e, file=sys.stderr)
+            continue
+        out += [{'d': r['date'][:10], 'time': r['date'][11:16], 't': r['title'], 'impact': r['impact'],
+                 'fc': r.get('forecast'), 'prev': r.get('previous')}
+                for r in rows if r.get('country') == 'USD' and r.get('impact') in ('High', 'Medium')]
+    return out
+
+
 def telegram(text):
     token, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('TELEGRAM_CHAT_ID')
     if token and chat:
@@ -175,6 +191,8 @@ def main():
         d['market'] = [{'k': k, 't': market(k)} for k in ['SPY', 'QQQ'] + ([etf] if etf else [])]
         if not local:
             d['ivRank'] = iv_rank(t, d['opt']['iv1y'])
+    if 'SPY' in out:                                    # the week's economy events travel with SPY
+        out['SPY']['econ'] = economy() or old.get('SPY', {}).get('econ') or []
     print('built', len(out), 'tickers; failed', failed or 'none')
 
     if local:
