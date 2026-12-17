@@ -29,9 +29,9 @@ jobs:
       - id: check
         if: github.event.schedule == '7 * * * *'
         run: echo "todo=$(python job/daily.py --check)" >> "$GITHUB_OUTPUT"
-      - if: steps.check.outputs.todo != '0'
+      - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
         run: pip install -r job/requirements.txt
-      - if: steps.check.outputs.todo != '0'
+      - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
         run: python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
