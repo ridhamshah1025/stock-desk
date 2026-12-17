@@ -9,6 +9,7 @@
   const start = data => {
     window.__PULSE = window.__PULSE || data._pulse || null;   // news, analyst calls, hourly prices (job/pulse.py)
     delete data._pulse;
+    if (window.applyLiveEarn) applyLiveEarn(data, window.__PULSE);
     window.__DATA = data;
     const s = document.createElement('script');
     s.textContent = $('app').textContent;

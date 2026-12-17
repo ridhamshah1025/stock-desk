@@ -222,6 +222,54 @@ def hourly(issues):
     return out
 
 
+def pick_report(rows, day):
+    """The earnings row for `day` from get_earnings_dates rows: (est, act, surprise %) or None."""
+    for when, est, act, sp in rows:
+        if str(when)[:10] == day:
+            ok = lambda v: None if v is None or v != v else round(float(v), 2)
+            return ok(est), ok(act), ok(sp)
+    return None
+
+
+def earnings_now(nexts, now, prev, issues):
+    """Results for stocks whose saved next report is in the last 4 days.
+
+    The nightly job saves Yahoo's schedule once a day; a report released after that
+    run would otherwise wait a full day. Kept for 7 days so the page can show it until
+    the nightly job has the row itself."""
+    import yfinance as yf
+    today = now.date()
+    out = {t: e for t, e in (prev or {}).items() if (today - dt.date.fromisoformat(e['d'])).days <= 7}
+    for t, n in nexts.items():
+        d = (n or {}).get('d')
+        if not d or not 0 <= (today - dt.date.fromisoformat(d)).days <= 4 or out.get(t, {}).get('act') is not None:
+            continue
+        if d == str(today) and n.get('session') == 'after' and now.hour < 16:
+            continue
+        try:
+            tk = yf.Ticker(t)
+            ed = tk.get_earnings_dates(limit=4)
+            got = pick_report([(i.tz_convert(ET) if i.tzinfo else i, r.get('EPS Estimate'), r.get('Reported EPS'),
+                                r.get('Surprise(%)')) for i, r in ed.iterrows()], d) if ed is not None else None
+            if not got:
+                continue
+            est, act, sp = got
+            row = {'d': d, 'session': n.get('session'), 'est': est if est is not None else n.get('est'), 'act': act, 'sp': sp,
+                   'at': now.isoformat(timespec='minutes')}
+            I = tk.info
+            for kind, p, pct in (('after hours', 'postMarketPrice', 'postMarketChangePercent'),
+                                 ('pre-market', 'preMarketPrice', 'preMarketChangePercent')):
+                if I.get(p) and I.get(pct) is not None:
+                    row['px'] = {'kind': kind, 'p': round(I[p], 2), 'pct': round(I[pct], 1)}
+                    break
+            out[t] = row
+            time.sleep(0.3)
+        except Exception as e:
+            issues.append(f'{t} earnings result unavailable')
+            print(t, 'earnings', type(e).__name__, e, file=sys.stderr)
+    return out
+
+
 def fmt(v, how):
     if how == 'K':
         return f'{round(v / 1000)}K'
@@ -309,6 +357,7 @@ def main():
     issues = []
     econ = calendar(now, os.environ.get('FRED_API_KEY'), issues, prev.get('econ', []))
     fresh = news(watch, issues)
+    nexts = {r['ticker']: r['next'] for r in db('snapshot?select=ticker,next:data->earn->next&ticker=neq._pulse')}
     pulse = {
         'at': now.isoformat(timespec='minutes'),
         'items': merge(prev.get('items', []), [x for x in fresh if x['topic'] != 'Analyst'], now),
@@ -316,13 +365,15 @@ def main():
         'hourly': hourly(issues) or prev.get('hourly', {}),
         'econ': econ or prev.get('econ', []),
         'econAt': now.isoformat(timespec='minutes') if econ else prev.get('econAt'),
-        'issues': sorted(set(issues)),
+        'earn': earnings_now(nexts, now, prev.get('earn'), issues),
     }
+    pulse['issues'] = sorted(set(issues))
     db('snapshot?on_conflict=ticker', [{'ticker': ROW, 'data': pulse, 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}],
        'resolution=merge-duplicates')
     acts = sum(1 for e in pulse['econ'] if e.get('act'))
     print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
-          f"{len(pulse['calls'])} analyst calls, {acts} economy results. Issues: {pulse['issues'] or 'none'}")
+          f"{len(pulse['calls'])} analyst calls, {acts} economy results, "
+          f"earnings {', '.join(t + ' ' + str(e['act']) for t, e in pulse['earn'].items()) or 'none'}. Issues: {pulse['issues'] or 'none'}")
 
 
 if __name__ == '__main__':

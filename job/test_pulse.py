@@ -68,3 +68,11 @@ class Pulse(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EarningsNowTest(unittest.TestCase):
+    def test_pick_report(self):
+        rows = [('2026-12-17 16:00', 38.44, 39.93, 3.87), ('2026-09-30 16:00', 31.82, 33.42, 5.03)]
+        self.assertEqual(pulse.pick_report(rows, '2026-12-17'), (38.44, 39.93, 3.87))
+        self.assertEqual(pulse.pick_report([('2026-12-17 16:00', 38.44, float('nan'), float('nan'))], '2026-12-17'), (38.44, None, None))
+        self.assertIsNone(pulse.pick_report(rows, '2026-12-18'))

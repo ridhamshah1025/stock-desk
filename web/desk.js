@@ -190,7 +190,7 @@ function eventPanel(){
     ${recent.length ? `<h3 class="sub">Just reported</h3>
       ${recent.map(({t, r}) => `<button class="agenda-item" onclick="go('${t}')"><span>${t}<small>${dayName(r.d)}</small></span>
         <span>Expected ${num(r.est, 2)} · Got <b>${num(r.act, 2)}</b> ${r.sp == null ? '' : `<b class="${tone(r.sp)}">${r.sp >= 0 ? 'beat' : 'miss'}</b>`}
-        <small>Next open ${arrow(r.gap)} · That day ${arrow(r.day)}</small></span></button>`).join('')}` : ''}
+        <small>${r.live ? (r.live.kind ? (r.live.kind === 'after hours' ? 'After hours ' : 'Pre-market ') + arrow(r.live.pct) + ' · $' + num(r.live.p, 2) : 'Price move after the next open') : 'Next open ' + arrow(r.gap) + ' · That day ' + arrow(r.day)}</small></span></button>`).join('')}` : ''}
     <h3 class="sub">Next</h3>
     ${next.map(e => `<button class="agenda-item" onclick="go('${e.t || 'calendar'}')"><span>${relativeDay(e.d)}<small>${esc(e.label)}</small></span>
       <span>${e.t ? '<i class="event-dot"></i>' : ''}${esc(e.title)}${e.call ? '<small>' + esc(e.call) + '</small>' : ''}</span></button>`).join('') ||

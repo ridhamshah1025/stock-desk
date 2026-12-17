@@ -138,3 +138,16 @@ function callsCard(t){
     <small>Upgrades, downgrades, price targets and strategist calls from finance news (Google News, known publishers only). Prices often move on the call itself; check the article.</small>
   </section>`;
 }
+
+// Earnings released after the nightly run: the 15-minute job (pulse.earn) has the result first.
+// Adds it as the newest report row and clears the old "next" date until the nightly job catches up.
+function applyLiveEarn(data, pulse){
+  for (const [t, e] of Object.entries(pulse?.earn || {})) {
+    const S = data[t];
+    if (!S?.earn || e.act == null) continue;
+    if (!S.earn.rows.some(r => r.d === e.d))
+      S.earn.rows.unshift({d: e.d, after: e.session === 'after', est: e.est, act: e.act, sp: e.sp, gap: null, day: null, w: null, m: null, live: e.px || {}});
+    if (S.earn.next?.d === e.d) S.earn.next = null;
+    if (S.co?.next === e.d) S.co.next = null;
+  }
+}
