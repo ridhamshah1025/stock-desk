@@ -1,0 +1,147 @@
+"""Line / zone / status rules (copied from mock/build_mock_v3.py). A map, not a signal."""
+import statistics
+
+
+def ema(a, n):
+    out, k, e = [], 2 / (n + 1), a[0]
+    for i, x in enumerate(a):
+        e = x if i == 0 else x * k + e * (1 - k)
+        out.append(round(e, 2) if i >= n - 1 else None)
+    return out
+
+
+def sma(a, n):
+    out, s = [], 0.0
+    for i, x in enumerate(a):
+        s += x
+        if i >= n: s -= a[i - n]
+        out.append(s / n if i >= n - 1 else None)
+    return out
+
+
+def atr14(h, l, c):
+    tr = [h[0] - l[0]] + [max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1])) for i in range(1, len(c))]
+    out, a = [], tr[0]
+    for i, x in enumerate(tr):
+        a = x if i == 0 else (a * 13 + x) / 14
+        out.append(a)
+    return out
+
+
+def pivots(a, hi, k=5):
+    out = []
+    for i in range(k, len(a) - k):
+        w = a[i - k:i + k + 1]
+        if a[i] == (max(w) if hi else min(w)):
+            out.append(i)
+    return out
+
+
+def trend_line(h, l, c, falling):
+    """Newest line: if a line broke more than 20 bars ago, search again from after that break."""
+    start = max(0, len(c) - 250)
+    L = None
+    for _ in range(10):
+        M = one_line(h, l, c, falling, start, 5 if start == max(0, len(c) - 250) else 3)
+        if M is None:
+            break
+        L = M
+        if M['brk'] is None or len(c) - 1 - M['brk'] <= 20:
+            return L
+        start = M['brk'] + 1
+    if L is not None:
+        L['stale'] = True   # broken long ago, no newer line: drawn dashed
+    return L
+
+
+def one_line(h, l, c, falling, start, ka=5):
+    """falling=True: line on highs, break = close above. False: line on lows, break = close below."""
+    N = len(c)
+    src = h if falling else l
+    pv = pivots(src, falling, ka)
+    cand = [i for i in pv if i >= start]
+    if not cand:
+        return None
+    A = max(cand, key=lambda i: src[i]) if falling else min(cand, key=lambda i: src[i])
+    small = [i for i in pivots(src, falling, 3) if i >= A + 10 and ((src[i] < src[A]) if falling else (src[i] > src[A]))]
+    limit, B, slope, brk = N, None, None, None
+    for _ in range(20):
+        cand = [p for p in small if p + 3 <= limit - 1]
+        if not cand:
+            B = None; break
+        sl = lambda p: (src[p] - src[A]) / (p - A)
+        B = max(cand, key=sl) if falling else min(cand, key=sl)
+        slope = sl(B)
+        lv = lambda x: src[A] + slope * (x - A)
+        brk = next((x for x in range(B + 1, N) if (c[x] > lv(x) if falling else c[x] < lv(x))), None)
+        if brk is None or not any(p >= brk for p in cand):
+            break
+        limit = brk   # a swing after the break would hide it: draw the line from the swings before it
+    if B is None:
+        return None
+    lv = lambda x: src[A] + slope * (x - A)
+    touches = sum(1 for p in pv if A <= p <= (brk or N - 1) and abs(src[p] - lv(p)) <= 0.02 * src[p])
+    return {'A': A, 'B': B, 'slope': slope, 'a': src[A], 'brk': brk, 'touches': touches}
+
+
+def status(L, h, l, c, N):
+    if L is None:
+        return 'none', None
+    if L.get('stale'):
+        return 'old_break', None
+    lv_now = L['a'] + L['slope'] * (N - 1 - L['A'])
+    if L['brk'] is None:
+        dist = (lv_now / c[-1] - 1) * 100
+        return ('setting_up' if dist <= 3 else 'below'), dist
+    k = L['brk']
+    lv = lambda x: L['a'] + L['slope'] * (x - L['A'])
+    conf = next((e for e in range(k + 1, min(k + 4, N)) if c[e] > h[k]), None)
+    back = next((e for e in range(k + 1, min(k + 6, N)) if c[e] < lv(e)), None)
+    dist = (c[-1] / lv_now - 1) * 100
+    if c[-1] < lv_now or (back is not None and (conf is None or back <= conf + 2)):
+        return 'failed', dist
+    if conf is not None:
+        return 'confirmed', dist
+    if N - 1 - k < 3:
+        return 'breakout', dist
+    return 'failed', dist
+
+
+def zones(h, l, c, atr):
+    N = len(c); A = atr[-1]; px = c[-1]
+    pts = [(i, h[i]) for i in pivots(h, True) if i >= N - 250] + [(i, l[i]) for i in pivots(l, False) if i >= N - 250]
+    near = [q for q in pts if abs(q[1] / px - 1) <= 0.25]
+    if sum(q[1] < px for q in near) < 2 or sum(q[1] > px for q in near) < 2:
+        near = [q for q in pts if abs(q[1] / px - 1) <= 0.45]
+    pts = near
+    pts.sort(key=lambda x: x[1])
+    groups = []
+    for i, p in pts:
+        if groups and p - groups[-1]['hi'] <= 0.5 * A and p - groups[-1]['lo'] <= 1.0 * A:
+            g = groups[-1]; g['hi'] = p; g['n'] += 1; g['last'] = max(g['last'], i); g['first'] = min(g['first'], i)
+        else:
+            groups.append({'lo': p, 'hi': p, 'n': 1, 'last': i, 'first': i})
+    out = []
+    for g in groups:
+        mid = (g['lo'] + g['hi']) / 2
+        if g['hi'] - g['lo'] < 0.25 * A:
+            g['lo'], g['hi'] = mid - 0.125 * A, mid + 0.125 * A
+        g['kind'] = 'S' if mid < px else 'R'
+        g['mid'] = mid
+        out.append(g)
+    sup = sorted([g for g in out if g['kind'] == 'S' and g['n'] >= 2], key=lambda g: -g['mid'])[:2]
+    res = sorted([g for g in out if g['kind'] == 'R' and g['n'] >= 2], key=lambda g: g['mid'])[:2]
+    r = lambda x: round(x, 2)
+    return [{'kind': g['kind'], 'lo': r(g['lo']), 'hi': r(g['hi']), 'n': g['n'], 'first': g['first']} for g in sup + res]
+
+
+def beta(x, spy, n=250):
+    sc = dict(zip(spy['d'], spy['c']))
+    ds = [d for d in x['d'] if d in sc][-n - 1:]
+    xc = dict(zip(x['d'], x['c']))
+    r1 = [xc[ds[i]] / xc[ds[i - 1]] - 1 for i in range(1, len(ds))]
+    r2 = [sc[ds[i]] / sc[ds[i - 1]] - 1 for i in range(1, len(ds))]
+    n = len(r1)
+    m1, m2 = statistics.mean(r1), statistics.mean(r2)
+    cov = sum((a - m1) * (b - m2) for a, b in zip(r1, r2)) / (n - 1)
+    return cov / statistics.variance(r2)

@@ -1,0 +1,535 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Desk · mock v4</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#6b7380;--line:#e3e6ea;--grid:#eef0f3;
+--up:#159a5b;--dn:#d6453d;--gold:#c9a227;--blue:#3a6fd8;--grey:#9aa1ab;--zoneS:rgba(21,154,91,.10);--zoneR:rgba(214,69,61,.10)}
+body.dark{--bg:#0f1216;--card:#171b21;--ink:#e8ebef;--mute:#8d95a1;--line:#262c34;--grid:#1e232a;
+--up:#2fbf7a;--dn:#ef5b52;--gold:#e0b93a;--blue:#6b9bf0;--grey:#6d7580;--zoneS:rgba(47,191,122,.12);--zoneR:rgba(239,91,82,.12)}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:14px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header b{font-size:16px}.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--grid);color:var(--mute)}
+header .sp{flex:1}button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+button.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.wrap{display:flex;min-height:calc(100vh - 50px)}
+nav{width:190px;border-right:1px solid var(--line);background:var(--card);padding:10px 8px;flex:none}
+nav a{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;color:inherit;text-decoration:none;cursor:pointer}
+nav a:hover{background:var(--grid)}nav a.on{background:var(--grid);font-weight:600}nav .px{margin-left:auto;color:var(--mute);font-size:12px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block}
+main{flex:1;padding:18px 22px;max-width:1200px}
+h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}.mute{color:var(--mute)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.gcol h2{display:flex;align-items:center;gap:8px}.gcol .n{color:var(--mute);font-weight:400}
+.tcard{display:block;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;cursor:pointer;background:var(--card)}
+.tcard:hover{border-color:var(--mute)}.tcard .top{display:flex;justify-content:space-between;font-weight:600}
+.tcard .s{font-size:12px;color:var(--mute);margin-top:4px}
+.hero{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.big{font-size:26px;font-weight:600}
+.say{font-size:15px;margin:6px 0 14px}
+.dec{display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center;margin-bottom:14px}
+.dec .word{font-size:30px;font-weight:700;text-align:center;border-radius:12px;padding:14px 6px;color:#fff}
+.dec .why{font-size:13px;text-align:center;margin-top:6px}
+.dec .q{padding:5px 0}.dec .mk{display:inline-block;width:22px;font-weight:700}
+.chartrow{display:grid;grid-template-columns:1fr 210px;gap:14px}
+.ctitle{font-weight:600;margin-bottom:6px}.tools{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 0}
+.tools button{font-size:12px;padding:3px 9px}
+svg text{fill:var(--mute);font-size:11px}
+.ladder .row{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;font-size:13px}
+.ladder .now{background:var(--ink);color:var(--card);font-weight:600}
+.ladder .k{display:flex;gap:6px;align-items:center}
+.setup{display:grid;grid-template-columns:150px 1fr;gap:4px 12px;font-size:13px}.setup>div:nth-child(odd){color:var(--mute)}
+.q{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);gap:10px}.q:last-child{border:0}
+.v{font-weight:600;text-align:right}.good{color:var(--up)}.bad{color:var(--dn)}.mid{color:var(--grey)}
+.pill{font-size:12px;font-weight:600;padding:2px 9px;border-radius:10px;color:#fff;white-space:nowrap}
+.tip{position:fixed;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.12);display:none;z-index:9;max-width:280px}
+.note{font-size:12px;color:var(--mute);margin-top:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 14px;flex-wrap:wrap}
+.tabs a{padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent;color:var(--mute)}.tabs a.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:500}
+.flag{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:8px 0;border-bottom:1px solid var(--line)}.flag:last-child{border:0}
+.flag .w{grid-column:2;font-size:12px;color:var(--mute)}
+.ck{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line);cursor:pointer}.ck:last-child{border:0}
+.ck input{margin-top:3px}.ck .w{font-size:12px;color:var(--mute)}
+.gauge{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--up),var(--gold) 50%,var(--dn));margin:18px 0 22px}
+.gauge .m{position:absolute;top:-6px;width:3px;height:22px;background:var(--ink);border-radius:2px}
+.gauge .l{position:absolute;top:14px;font-size:11px;color:var(--mute);transform:translateX(-50%)}
+.stack{display:flex;height:14px;border-radius:7px;overflow:hidden;gap:2px;margin:6px 0}
+textarea{width:100%;min-height:150px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+input[type=number]{width:110px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
+.newtag{font-size:11px;background:var(--blue);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px}
+@media (max-width:900px){nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><b>Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span>
+<span class="mute" id="asof"></span><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
+<div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
+<div class="tip" id="tip"></div>
+<script type="text/stock" id="app">
+const DATA = window.__DATA;
+const TICK = Object.keys(DATA);
+const $ = s => document.querySelector(s);
+const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling line in the last 10 days.'],
+  ['setting','Setting up','var(--blue)','Within 3% under its falling line.'],
+  ['knife','Falling knife (wait)','var(--dn)','Down 15%+ or 4 ATR from the 20-day high, no higher low yet.'],
+  ['none','Nothing to do','var(--grey)','No setup today.']];
+const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
+const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
+  old_break:'Old line, broken', none:'No falling line'};
+let cur = location.hash.slice(1) || 'home', tab = 'company', range = 250,
+  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:true, vol:true, rsi:true};
+if (!DATA[cur] && !['home','guide'].includes(cur)) cur = 'home';
+const TODAY = DATA.SPY.d[DATA.SPY.d.length - 1];
+const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
+const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
+const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
+const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
+  set: (k, v) => { try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
+function lineAt(L, i){ return L.a + L.slope * (i - L.A); }
+function lastIdx(S){ return S.c.length - 1; }
+
+// ---------- verdicts ----------
+function verdicts(t){
+  const S = DATA[t], C = S.co, O = S.opt, out = {};
+  if (C) {
+    const g = (C.q.length && C.q[C.q.length-1].yoy != null) ? C.q[C.q.length-1].yoy : (C.years.length ? C.years[C.years.length-1].g : null);
+    const pts = [g != null && g >= 10, C.om != null && C.om >= 15, C.fcf != null && C.fcf > 0, C.ocf != null && C.ni != null && C.ocf >= C.ni, S.flags.filter(f => !f.ok).length <= 1];
+    const n = pts.filter(Boolean).length;
+    out.co = n >= 4 ? ['Strong', 'good'] : n >= 2 ? ['Mixed', 'mid'] : ['Weak', 'bad'];
+    out.growth = g;
+    const pe = C.fpe || C.pe;
+    out.price = pe == null || pe <= 0 ? ['No P/E', 'mid'] : pe < 18 ? ['Cheap-ish', 'good'] : pe <= 30 ? ['Fair', 'mid'] : ['Rich', 'bad'];
+  }
+  const iv = O.iv1y;
+  out.opt = iv == null ? ['No data', 'mid'] : iv < 35 ? ['Calm', 'good'] : iv < 50 ? ['Normal', 'mid'] : ['High, over 50', 'bad'];
+  return out;
+}
+
+// ---------- decision (map, not a signal) ----------
+function decision(t){
+  const S = DATA[t], C = S.co, V = verdicts(t), N = lastIdx(S), rows = [];
+  const mk = c => c === 'good' ? '✓' : c === 'bad' ? '✗' : '~';
+  // 1 company
+  if (C) rows.push(['Good company?', V.co[1], V.co[0]]); else rows.push(['Good company?', 'mid', 'ETF, no single company']);
+  // 2 price
+  if (C) rows.push(['Fair price?', V.price[1], V.price[0] + ((C.fpe || C.pe) ? ' (P/E ' + num(C.fpe || C.pe) + ')' : '')]); else rows.push(['Fair price?', 'mid', 'not checked for ETFs']);
+  // 3 chart
+  let ch;
+  if (S.group === 'knife') ch = ['bad', 'Falling knife, wait'];
+  else if (S.stretch.pctile >= 97 && S.stretch.now > 0) ch = ['bad', 'Very stretched up, don\'t chase'];
+  else if (S.status === 'confirmed') ch = ['good', 'Breakout confirmed'];
+  else if (S.status === 'breakout') ch = ['mid', 'Breakout, wait for the confirm close'];
+  else if (S.status === 'setting_up') ch = ['mid', 'Setting up, near its falling line'];
+  else if (S.status === 'failed') ch = ['bad', 'Failed breakout'];
+  else ch = ['mid', 'Nothing happening'];
+  rows.push(['Chart now?', ch[0], ch[1]]);
+  // 4 options
+  rows.push(['Options?', V.opt[1], V.opt[0] + (S.opt.iv1y != null ? ' (IV ' + num(S.opt.iv1y) + ')' : '')]);
+  // 5 earnings soon
+  const dE = C && C.next ? days(TODAY, C.next) : null;
+  if (dE != null && dE >= 0 && dE <= 14) rows.push(['Earnings', 'bad', 'in ' + dE + ' day' + (dE === 1 ? '' : 's') + ': price can jump either way']);
+  // 6 checklist
+  const saved = store.get('before:' + t, {}), n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = BEFORE.reduce((a, g) => a + g[1].filter(([k]) => saved[k]).length, 0);
+  rows.push(['Your checklist', done === n ? 'good' : 'mid', done + ' of ' + n + ' ticked']);
+  // final word
+  let word, why;
+  if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
+  else if (C && V.price[0] === 'Rich') { word = 'Skip'; why = 'price is rich for its profits'; }
+  else if (ch[0] === 'good' && done === n && !(dE != null && dE >= 0 && dE <= 14)) { word = 'Ready'; why = 'ready for your own final look'; }
+  else { word = 'Watch'; why = ch[0] !== 'good' ? 'chart says wait' : (dE != null && dE >= 0 && dE <= 14) ? 'earnings first' : 'finish your checklist'; }
+  return {word, why, rows, mk};
+}
+function decisionBox(t){
+  const D = decision(t), col = {Ready:'var(--up)', Watch:'var(--blue)', Skip:'var(--grey)'}[D.word];
+  return `<div class="card dec"><div><div class="word" style="background:${col}">${D.word}</div><div class="why mute">${D.why}</div></div>
+    <div>${D.rows.map(([q, c, txt]) => `<div class="q"><span><span class="mk ${c}">${D.mk(c)}</span>${q}</span><span class="v ${c}">${txt}</span></div>`).join('')}
+    <div class="note" style="margin-top:6px">Ready = everything is ✓ and your checklist is done. It is not a buy signal: our tests found the chart lines alone have no edge.</div></div></div>`;
+}
+
+function sentence(t){
+  const S = DATA[t], N = lastIdx(S), px = S.c[N], parts = [];
+  const sup = S.zones.filter(z => z.kind === 'S')[0];
+  if (S.group === 'knife') parts.push('falling hard: ' + S.dropPct.toFixed(0) + '% off its 20-day high, wait');
+  else if (S.status === 'setting_up') parts.push(S.dist.toFixed(1) + '% under its falling line');
+  else if (S.status === 'confirmed' || S.status === 'breakout') parts.push('broke its falling line');
+  else if (S.status === 'below') parts.push('under a falling line, ' + S.dist.toFixed(0) + '% away');
+  else if (S.status === 'failed') parts.push('broke its falling line, then fell back under it');
+  else parts.push('no falling line');
+  if (sup) { const d = (px / sup.hi - 1) * 100; parts.push(d <= 0.5 ? 'sitting on support ' + f2(sup.lo) + '–' + f2(sup.hi) : d.toFixed(1) + '% above support ' + f2(sup.hi)); }
+  if (S.e200[N]) parts.push(px > S.e200[N] ? 'above 200 EMA' : 'below 200 EMA');
+  if (S.stretch.pctile >= 90) parts.push((S.stretch.now > 0 ? 'stretched above' : 'stretched below') + ' the 21 EMA (' + pct(S.stretch.now) + ')');
+  return parts.join(' · ');
+}
+
+function navHtml(){
+  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><div style="height:8px"></div>` + TICK.map(t => {
+    const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
+    return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}<span class="px ${ch>=0?'good':'bad'}">${pct(ch*100)}</span></a>`;
+  }).join('');
+}
+
+function spark(S){
+  const c = S.c.slice(-60), lo = Math.min(...c), hi = Math.max(...c), w = 200, h = 34;
+  const pts = c.map((x, i) => (i / (c.length - 1) * w).toFixed(1) + ',' + (h - (x - lo) / (hi - lo || 1) * h).toFixed(1)).join(' ');
+  const col = c[c.length-1] >= c[0] ? 'var(--up)' : 'var(--dn)';
+  return `<svg width="100%" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5"/></svg>`;
+}
+
+function home(){
+  const cols = GROUPS.map(([k, name, col, why]) => {
+    const ts = TICK.filter(t => DATA[t].group === k);
+    return `<div class="gcol"><h2><span class="dot" style="background:${col}"></span>${name} <span class="n">${ts.length}</span></h2>
+      <div class="mute" style="font-size:12px;margin:-6px 0 10px">${why}</div>
+      ${ts.map(t => { const S = DATA[t], N = lastIdx(S);
+        return `<div class="tcard" onclick="go('${t}')"><div class="top"><span>${t} <span class="pill" style="font-size:10px;background:${{Ready:'var(--up)',Watch:'var(--blue)',Skip:'var(--grey)'}[decision(t).word]}">${decision(t).word}</span></span><span>${f2(S.c[N])}</span></div>${spark(S)}<div class="s">${sentence(t)}</div></div>`; }).join('') || '<div class="mute">none today</div>'}</div>`;
+  }).join('');
+  // alerts sample: analyst changes in the last 14 days + earnings in the next 30 days
+  const ch = [];
+  TICK.forEach(t => { const C = DATA[t].co; if (!C) return; C.updown.forEach(u => { if (days(u.date, TODAY) <= 45 && (u.Action !== 'main' || u.priceTargetAction)) ch.push({t, ...u}); }); });
+  ch.sort((a, b) => b.date.localeCompare(a.date));
+  const earn = TICK.filter(t => DATA[t].co && DATA[t].co.next && days(TODAY, DATA[t].co.next) <= 45).map(t => [t, DATA[t].co.next]).sort((a, b) => a[1].localeCompare(b[1]));
+  const ivrows = TICK.map(t => { const O = DATA[t].opt, v = verdicts(t).opt;
+    return `<tr onclick="go('${t}')" style="cursor:pointer"><td>${t}</td><td>${num(O.iv30)}</td><td>${num(O.iv1y)}</td><td>${O.iv1y==null?'—':O.iv1y<50?'<span class="good">Under 50</span>':'<span class="bad">Over 50</span>'}</td><td><span class="${v[1]}">${v[0]}</span></td></tr>`; }).join('');
+  return `<h1>Watchlist</h1><div class="mute" style="margin:4px 0 16px">Grouped by the chart only. Company and options checks are on each ticker page.</div><div class="grid4">${cols}</div>
+    <div class="grid3" style="margin-top:16px">
+      <div class="card"><h2>Options IV (at the money)</h2><table><tr><th>Ticker</th><th>30 days</th><th>~1 year</th><th>LEAPS</th><th></th></tr>${ivrows}</table>
+        <div class="note">IV = how much the market expects the price to swing in a year, in %. Under 50 = LEAPS cost less.</div></div>
+      <div class="card"><h2>Analyst changes, last 45 days</h2>${ch.slice(0, 10).map(u => `<div class="q" onclick="go('${u.t}')" style="cursor:pointer"><span><b>${u.t}</b> <span class="mute">${u.date.slice(5)} ${u.Firm}</span></span><span class="v">${udTxt(u)}</span></div>`).join('') || '<div class="mute">none</div>'}
+        <div class="note">Newest first. Yahoo's list can lag by days. This is what the Telegram alert would send (step 7).</div></div>
+      <div class="card"><h2>Earnings, next 45 days</h2>${earn.map(([t, d]) => `<div class="q" onclick="go('${t}')" style="cursor:pointer"><span><b>${t}</b></span><span class="v">${d} <span class="mute">(${days(TODAY, d)} days)</span></span></div>`).join('') || '<div class="mute">none in the next 45 days</div>'}
+        <div class="note">Earnings dates move the price and the option IV. Know the date before you buy.</div></div></div>
+    <div class="note">Data: Yahoo (free, unofficial), fetched ${DATA.SPY.fetched}. Today's candle was still live at that time. Groups are a map, not a buy signal: our 2-year test found the line breakout alone did no better than any day.</div>`;
+}
+function udTxt(u){
+  const a = u.Action === 'up' ? '<span class="good">▲ upgrade</span>' : u.Action === 'down' ? '<span class="bad">▼ downgrade</span>' : u.Action === 'init' ? 'new' : '';
+  const tg = u.currentPriceTarget ? ` target ${u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + '→' : ''}$${u.currentPriceTarget.toFixed(0)}` : '';
+  return `${a} ${u.ToGrade || ''}${tg}`;
+}
+
+function ladder(S){
+  const N = lastIdx(S), px = S.c[N], rows = [];
+  S.zones.forEach(z => rows.push({p:(z.lo+z.hi)/2, k:z.kind==='S'?'Support':'Resistance', col:z.kind==='S'?'var(--up)':'var(--dn)', txt:f2(z.lo)+'–'+f2(z.hi)}));
+  if (S.fall && !S.fall.stale && S.fall.brk == null) rows.push({p:lineAt(S.fall, N), k:'Falling line', col:'var(--dn)', txt:f2(lineAt(S.fall, N))});
+  if (S.rise && !S.rise.stale && S.rise.brk == null) rows.push({p:lineAt(S.rise, N), k:'Rising line', col:'var(--up)', txt:f2(lineAt(S.rise, N))});
+  if (S.e200[N]) rows.push({p:S.e200[N], k:'200 EMA', col:'var(--gold)', txt:f2(S.e200[N])});
+  if (S.w200[N]) rows.push({p:S.w200[N], k:'200 wk EMA', col:'var(--gold)', txt:f2(S.w200[N])});
+  rows.push({p:px, now:true});
+  rows.sort((a, b) => b.p - a.p);
+  return rows.map(r => r.now ? `<div class="row now"><span>● now</span><span>${f2(px)}</span></div>` :
+    `<div class="row"><span class="k"><span class="dot" style="background:${r.col}"></span>${r.k}</span><span title="${r.txt}">${pct((r.p/px-1)*100)}</span></div>`).join('');
+}
+
+function qcard(title, v, rows, foot){
+  return `<div class="card"><h2 style="display:flex;justify-content:space-between;gap:8px">${title}<span class="pill" style="background:var(--${v[1]==='good'?'up':v[1]==='bad'?'dn':'grey'})">${v[0]}</span></h2>
+   ${rows.map(r => `<div class="q"><span class="mute">${r[0]}</span><span class="v ${r[2]||''}">${r[1]}</span></div>`).join('')}<div class="note">${foot}</div></div>`;
+}
+const cls = (x, good, bad) => x == null ? '' : x >= good ? 'good' : x <= bad ? 'bad' : 'mid';
+
+function cards(t){
+  const S = DATA[t], C = S.co, O = S.opt, V = verdicts(t);
+  const opt = qcard('Options cheap?', V.opt, [['IV, 30 days', num(O.iv30), cls(-O.iv30, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
+      ['Under / over 50', O.iv1y == null ? '—' : O.iv1y < 50 ? 'Under 50' : 'Over 50', O.iv1y < 50 ? 'good' : 'bad'],
+      ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
+    'IV under 35 = calm, 35–50 = normal, over 50 = expensive. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
+  if (!C) return `<div class="grid3">${qcard('Good company?', ['ETF', 'mid'], [['What it is', 'a basket of stocks']], 'An ETF has no single company to check. Look at the chart and options.')}
+     ${qcard('Fair price?', ['—', 'mid'], [['P/E of the basket', '—']], 'Valuation for ETFs is not in this mock.')}${opt}</div>`;
+  return `<div class="grid3">
+    ${qcard('Good company?', V.co, [['Revenue growth (latest quarter vs a year ago)', pct(V.growth), cls(V.growth, 10, 0)], ['Operating margin', num(C.om) + '%', cls(C.om, 15, 5)],
+      ['Free cash flow, 12 months', B(C.fcf), C.fcf > 0 ? 'good' : 'bad'], ['Cash vs profit', C.ocf != null && C.ni != null ? (C.ocf >= C.ni ? 'cash ≥ profit' : 'cash < profit') : '—', C.ocf >= C.ni ? 'good' : 'bad'],
+      ['Leo\'s checks failed', S.flags.filter(f => !f.ok).length + ' of ' + S.flags.length, S.flags.filter(f => !f.ok).length <= 1 ? 'good' : 'bad']],
+      'Strong = 4–5 of these 5 are fine. A rough guide, not tested.')}
+    ${qcard('Fair price?', V.price, [['P/E, last 12 months', num(C.pe)], ['Forward P/E (next 12 months)', num(C.fpe)], ['PEG', num(C.peg, 2)], ['Price / free cash flow', num(C.pfcf)], ['Analyst target (average)', C.target.targetMeanPrice ? '$' + f2(C.target.targetMeanPrice) + ' (' + pct((C.target.targetMeanPrice / S.c[lastIdx(S)] - 1) * 100) + ')' : '—']],
+      'Under 18 forward P/E = cheap-ish, 18–30 = fair, over 30 = rich. Compare with its own history, not one number.')}
+    ${opt}</div>`;
+}
+
+function ticker(t){
+  const S = DATA[t], N = lastIdx(S), px = S.c[N], ch = px / S.c[N-1] - 1, C = S.co;
+  const sup = S.zones.filter(z => z.kind === 'S')[0], res = S.zones.filter(z => z.kind === 'R')[0];
+  const st = STATUS[S.status], d = S.dist;
+  const title = `${t} · Daily · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% under the line' : pct(d)+' vs the line'}` : '');
+  const beta = S.beta >= 1.3 ? `${S.beta} (moves more than the market)` : S.beta <= 0.8 ? `${S.beta} (calmer than the market)` : `${S.beta} (about like the market)`;
+  const breakLvl = S.fall && !S.fall.stale && S.fall.brk == null ? f2(lineAt(S.fall, N)) + ' (falling line today)' : res ? f2(res.hi) + ' (top of resistance)' : '—';
+  const inval = sup ? f2(sup.lo) + ' (daily close under support)' : '—';
+  const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
+  const earn = C && C.next ? `${C.next} (${days(TODAY, C.next)} days)` + (C.nextEps ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
+  const divTxt = S.divs.length ? S.divs.map(q => `<span class="${q.kind==='Bull'?'good':'bad'}">${q.kind} divergence</span> (${S.d[q.b]})`).join(', ') : 'none in the last 90 days';
+  const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
+    .filter(x => !(S.etf && ['company','analysts','leo'].includes(x[0])));
+  if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
+  return `<div class="hero"><h1>${t}</h1><span class="mute">${S.name}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span><span class="pill" style="background:${GCOL[S.group]}">${GROUPS.find(g=>g[0]===S.group)[1]}</span></div>
+  <div class="say">${sentence(t)}.</div>
+  ${decisionBox(t)}
+  <div class="chartrow"><div class="card"><div class="ctitle">${title}</div><div id="chart"></div>
+    <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}
+      <span style="flex:1"></span>${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div></div>
+    <div class="card ladder"><h2>Price ladder</h2>${ladder(S)}<div class="note">% from the last price. Hover a row for the price.</div></div></div>
+  <div class="card" style="margin-top:14px"><h2>Setup card</h2><div class="setup">
+    <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute">(live at fetch time)</span></div>
+    <div>52-week range</div><div>${f2(S.lo52)} – ${f2(S.hi52)} · ${S.pos52 < .33 ? 'near the low' : S.pos52 > .67 ? 'near the high' : 'mid-range'} (${Math.round(S.pos52*100)}%)</div>
+    <div>Daily range (ATR 14)</div><div>${f2(S.atr)} = ${(S.atr/px*100).toFixed(1)}% of price</div>
+    <div>Stretch from 21 EMA</div><div>${pct(sx.now)} · <b class="${sx.pctile>=90?'bad':''}">${stTxt}</b> <span class="mute">(bigger than ${sx.pctile}% of the last 2 years; stretched from ±${sx.p90}%)</span></div>
+    <div>RSI 14</div><div>${num(S.rsi[N])} · ${divTxt}</div>
+    <div>Beta, 1 year</div><div>${beta}</div>
+    <div>Last 3 months</div><div>${pct(S.perf3)} vs SPY ${pct(S.spy3)}</div>
+    <div>Next earnings</div><div>${earn}</div>
+    <div>Support</div><div>${sup ? f2(sup.lo)+'–'+f2(sup.hi)+' ('+sup.n+' touches)' : '—'}</div>
+    <div>Resistance</div><div>${res ? f2(res.lo)+'–'+f2(res.hi)+' ('+res.n+' touches)' : '—'}</div>
+    <div>Breakout level</div><div>${breakLvl}</div>
+    <div>Invalidation</div><div>${inval}</div>
+    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></div>
+  <div style="margin-top:14px">${cards(t)}</div>
+  <div class="tabs">${tabs.map(([k, n]) => `<a class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</a>`).join('')}</div>
+  <div id="tab">${({company:tCompany, analysts:tAnalysts, options:tOptions, leo:tLeo, before:tBefore, notes:tNotes})[tab](t)}</div>
+  <div class="note">Lines and zones are drawn by our own rule from swing points (5 candles each side) on daily wicks. They are a map, not a signal: the 2-year test of this breakout rule found no edge. Company numbers: Yahoo, latest quarter ${C ? C.lastQ + (days(C.lastQ, TODAY) > 130 ? ' <b class="bad">(Yahoo is missing the newest quarter)</b>' : '') : '—'}; check against the 10-Q / 10-K before you rely on them.</div>`;
+}
+
+// ---------- tabs ----------
+function bars(items, fmt, h = 120){
+  const W = 520, n = items.length, max = Math.max(...items.map(x => Math.abs(x.v || 0)), 1), bw = W / n * .6;
+  return `<svg width="100%" viewBox="0 0 ${W} ${h + 30}">${items.map((x, i) => { const bh = Math.abs(x.v || 0) / max * h, X = (i + .5) * W / n;
+    return `<rect x="${X - bw/2}" y="${h - bh + 14}" width="${bw}" height="${bh}" rx="3" fill="${x.v < 0 ? 'var(--dn)' : x.col || 'var(--blue)'}" opacity=".85"><title>${x.lab}: ${fmt(x.v)}</title></rect>
+      <text x="${X}" y="${h - bh + 10}" text-anchor="middle" style="fill:var(--ink)">${fmt(x.v)}</text><text x="${X}" y="${h + 28}" text-anchor="middle">${x.lab}</text>`; }).join('')}</svg>`;
+}
+function tCompany(t){
+  const C = DATA[t].co, Q = C.q, Y = C.years;
+  const qlab = d => d.slice(2, 7);
+  return `<div class="grid2"><div class="card"><h2>Revenue per quarter</h2>${bars(Q.map(x => ({lab: qlab(x.d), v: x.rev})), B)}
+      <table><tr><th>Quarter end</th>${Q.map(x => `<th>${qlab(x.d)}</th>`).join('')}</tr>
+      <tr><td>Revenue</td>${Q.map(x => `<td>${B(x.rev)}</td>`).join('')}</tr>
+      <tr><td>vs last quarter</td>${Q.map(x => `<td class="${cls(x.qoq, 0.01, -0.01)}">${pct(x.qoq)}</td>`).join('')}</tr>
+      <tr><td>vs a year ago</td>${Q.map(x => `<td class="${cls(x.yoy, 10, 0)}">${pct(x.yoy)}</td>`).join('')}</tr>
+      <tr><td>Operating profit</td>${Q.map(x => `<td>${B(x.op)}</td>`).join('')}</tr>
+      <tr><td>Net profit</td>${Q.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
+      <tr><td>Operating cash</td>${Q.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
+      <tr><td>Capex</td>${Q.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
+      <tr><td>Free cash</td>${Q.map(x => `<td class="${x.fcf < 0 ? 'bad' : ''}">${B(x.fcf)}</td>`).join('')}</tr></table>
+      <div class="note">Yahoo keeps 5 quarters. A missing quarter shows as a gap in "vs a year ago".</div></div>
+    <div class="card"><h2>Every $1 of sales</h2>
+      <div class="q"><span class="mute">Spent to run the business</span><span class="v">$${num(C.cost1sale, 2)}</span></div>
+      <div class="q"><span class="mute">Left as operating profit</span><span class="v good">$${C.cost1sale == null ? '—' : (1 - C.cost1sale).toFixed(2)}</span></div>
+      <div class="q"><span class="mute">Kept as free cash</span><span class="v">$${C.fcfm == null ? '—' : (C.fcfm / 100).toFixed(2)}</span></div>
+      <div class="q"><span class="mute">Spent for each $1 of net profit</span><span class="v">$${num(C.cost1profit, 2)}</span></div>
+      <h3>Margins, last 12 months</h3>
+      <div class="q"><span class="mute">Gross</span><span class="v">${num(C.gm)}%</span></div><div class="q"><span class="mute">Operating</span><span class="v">${num(C.om)}%</span></div>
+      <div class="q"><span class="mute">Net</span><span class="v">${num(C.nm)}%</span></div><div class="q"><span class="mute">Free cash</span><span class="v">${num(C.fcfm)}%</span></div>
+      <h3>Valuation</h3>
+      <div class="q"><span class="mute">Market cap / EV</span><span class="v">${B(C.mcap)} / ${B(C.ev)}</span></div>
+      <div class="q"><span class="mute">P/E · forward P/E · PEG</span><span class="v">${num(C.pe)} · ${num(C.fpe)} · ${num(C.peg, 2)}</span></div>
+      <div class="q"><span class="mute">Price / sales · price / free cash · EV / EBITDA</span><span class="v">${num(C.ps)} · ${num(C.pfcf)} · ${num(C.evebitda)}</span></div>
+      <div class="q"><span class="mute">EPS last 12 months · next 12 months (est.)</span><span class="v">${num(C.eps, 2)} · ${num(C.feps, 2)}</span></div>
+      <h3>Safety</h3>
+      <div class="q"><span class="mute">Cash · debt</span><span class="v">${B(C.cash)} · ${B(C.debt)}</span></div>
+      <div class="q"><span class="mute">Debt / equity · current ratio</span><span class="v">${num(C.de, 2)} · ${num(C.cr, 2)}</span></div></div></div>
+  <div class="card" style="margin-top:14px"><h2>By year</h2><table><tr><th>Fiscal year end</th>${Y.map(x => `<th>${x.d.slice(0, 7)}</th>`).join('')}</tr>
+    <tr><td>Revenue</td>${Y.map(x => `<td>${B(x.rev)}</td>`).join('')}</tr>
+    <tr><td>Growth</td>${Y.map(x => `<td class="${cls(x.g, 10, 0)}">${pct(x.g)}</td>`).join('')}</tr>
+    <tr><td>Gross margin</td>${Y.map(x => `<td>${num(x.gm)}%</td>`).join('')}</tr>
+    <tr><td>Operating margin</td>${Y.map(x => `<td>${num(x.om)}%</td>`).join('')}</tr>
+    <tr><td>Net profit</td>${Y.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
+    <tr><td>Operating cash</td>${Y.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
+    <tr><td>Capex</td>${Y.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
+    <tr><td>Shares</td>${Y.map(x => `<td>${x.sh ? (x.sh/1e9).toFixed(2) + 'B' : '—'}</td>`).join('')}</tr></table></div>`;
+}
+function tAnalysts(t){
+  const S = DATA[t], C = S.co, R = C.rec, tot = Object.values(R).reduce((a, b) => a + b, 0) || 1, px = S.c[lastIdx(S)], T = C.target;
+  const cols = {strongBuy:'var(--up)', buy:'#6cc59a', hold:'var(--grey)', sell:'#ef9a94', strongSell:'var(--dn)'};
+  const names = {strongBuy:'Strong buy', buy:'Buy', hold:'Hold', sell:'Sell', strongSell:'Strong sell'};
+  let scale = '';
+  if (T.targetLowPrice && T.targetHighPrice) { const lo = Math.min(T.targetLowPrice, px) * .95, hi = Math.max(T.targetHighPrice, px) * 1.02, P = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%';
+    scale = `<div style="position:relative;height:56px;margin:10px 0"><div style="position:absolute;top:24px;left:${P(T.targetLowPrice)};right:calc(100% - ${P(T.targetHighPrice)});height:6px;background:var(--grid);border-radius:3px"></div>
+      ${[[T.targetLowPrice,'low'],[T.targetMeanPrice,'average'],[T.targetHighPrice,'high']].map(([v, n]) => `<div style="position:absolute;left:${P(v)};top:18px;transform:translateX(-50%);text-align:center;font-size:11px"><div style="width:3px;height:18px;background:var(--blue);margin:0 auto"></div>${n}<br>$${v.toFixed(0)}</div>`).join('')}
+      <div style="position:absolute;left:${P(px)};top:0;transform:translateX(-50%);font-size:11px;font-weight:600">now $${px.toFixed(0)}<div style="width:3px;height:26px;background:var(--ink);margin:0 auto"></div></div></div>`; }
+  const E = C.est, ek = [['0q','This quarter'],['+1q','Next quarter'],['0y','This year'],['+1y','Next year']];
+  return `<div class="grid2"><div class="card"><h2>Ratings · ${T.numberOfAnalystOpinions || tot} analysts</h2>
+      <div class="stack">${Object.keys(cols).map(k => R[k] ? `<div style="flex:${R[k]};background:${cols[k]}" title="${names[k]} ${R[k]}"></div>` : '').join('')}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">${Object.keys(cols).map(k => `<span><span class="dot" style="background:${cols[k]}"></span> ${names[k]} ${R[k]}</span>`).join('')}</div>
+      <h3>Price targets (12 months)</h3>${scale}
+      <div class="note">Average target ${T.targetMeanPrice ? pct((T.targetMeanPrice / px - 1) * 100) : '—'} from today. Analysts are often late and mostly say buy; use the changes more than the level.</div></div>
+    <div class="card"><h2>What analysts expect</h2><table><tr><th></th><th>EPS est.</th><th>vs year ago</th><th>Revenue est.</th><th>vs year ago</th><th>Analysts</th></tr>
+      ${ek.map(([k, n]) => `<tr><td>${n}</td><td>${num(E[k].eps, 2)}</td><td class="${cls(E[k].epsG, 10, 0)}">${pct(E[k].epsG)}</td><td>${B(E[k].rev)}</td><td class="${cls(E[k].revG, 10, 0)}">${pct(E[k].revG)}</td><td>${E[k].n || '—'}</td></tr>`).join('')}</table>
+      <h3>Last earnings: actual vs expected EPS</h3><table><tr><th>Date</th><th>Expected</th><th>Actual</th><th>Surprise</th></tr>
+      ${C.surprises.map(s => `<tr><td>${s.d}</td><td>${num(s.est, 2)}</td><td>${num(s.act, 2)}</td><td class="${s.sp >= 0 ? 'good' : 'bad'}">${pct(s.sp)}</td></tr>`).join('')}</table>
+      <div class="note">Next report: ${C.next || '—'}${C.nextEps ? ', EPS expected ' + C.nextEps : ''}. A stock that ran up can fall on in-line results (Leo).</div></div></div>
+  <div class="card" style="margin-top:14px"><h2>Rating and target changes, last 6 months</h2><table><tr><th>Date</th><th>Firm</th><th>Change</th><th>Rating</th><th>Target</th></tr>
+    ${C.updown.slice(0, 25).map(u => `<tr><td>${u.date}${days(u.date, TODAY) <= 7 ? '<span class="newtag">new</span>' : ''}</td><td>${u.Firm}</td><td>${u.Action === 'up' ? '<span class="good">upgrade</span>' : u.Action === 'down' ? '<span class="bad">downgrade</span>' : u.Action === 'init' ? 'started' : 'kept'}</td>
+      <td>${u.FromGrade && u.FromGrade !== u.ToGrade ? u.FromGrade + ' → ' : ''}${u.ToGrade || ''}</td><td>${u.currentPriceTarget ? (u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + ' → ' : '') + '$' + u.currentPriceTarget.toFixed(0) : '—'}</td></tr>`).join('')}</table>
+    <div class="note">"new" = last 7 days. The daily job would send these to Telegram.</div></div>`;
+}
+function tOptions(t){
+  const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
+  const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
+  return `<div class="grid2"><div class="card"><h2>IV now</h2>
+      <div class="q"><span class="mute">30 days</span><span class="v">${num(O.iv30)}</span></div>${g(O.iv30)}
+      <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
+      <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
+      <div class="note">IV rank (today vs the last year) needs a year of saved IV: the daily job starts saving it in step 6.</div></div>
+    <div class="card"><h2>How to read a LEAPS call</h2>
+      <div class="q"><span class="mute">Delta 0.75</span><span>moves about $0.75 for each $1 the stock moves</span></div>
+      <div class="q"><span class="mute">Break-even</span><span>strike + premium, at expiry</span></div>
+      <div class="q"><span class="mute">Cost</span><span>premium × 100 shares</span></div>
+      <div class="q"><span class="mute">Shares per $1,000</span><span>delta × 100 ÷ cost × 1,000</span></div>
+      <div class="q"><span class="mute">Risk</span><span>time decay, no dividends, can go to $0</span></div>
+      <div class="note">Only for a company you would hold as shares (DDI, Discord). Avoid buying right before earnings: IV is high then and drops after.</div></div></div>
+  <div class="card" style="margin-top:14px"><h2>LEAPS calls, delta 0.70–0.80, 300+ days</h2>
+    ${O.leaps.length ? `<table><tr><th>Expiry</th><th>Strike</th><th>Delta</th><th>Mid</th><th>Cost / contract</th><th>Break-even</th><th>Stock must rise</th><th>IV</th><th>Bid–ask spread</th><th>Open interest</th><th>Shares per $1k</th></tr>
+      ${O.leaps.map(x => `<tr><td>${x.exp}</td><td>${x.strike}</td><td>${x.delta}</td><td>$${x.mid.toFixed(2)}</td><td>$${x.cost.toLocaleString()}</td><td>$${f2(x.be)}</td><td>${pct(x.be_pct)}</td><td>${num(x.iv)}</td><td class="${x.spread_pct > 5 ? 'bad' : ''}">${num(x.spread_pct)}%</td><td>${x.oi ?? '—'}</td><td>${x.sh_per_1k}</td></tr>`).join('')}</table>`
+    : '<div class="mute">No LEAPS in that delta range.</div>'}
+    <div class="note">One row per expiry, the strike closest to delta 0.75. Delta is our estimate from Yahoo's IV. Spread over 5% (red) = costly to get in and out. Quotes taken during market hours, ${S.fetched}.</div></div>`;
+}
+const MANUAL = [['backlog','Backlog / orders: is the signed backlog growing? (signed, not delivered = not revenue)'],
+  ['cust','Biggest customer share of revenue: over 10% = flag'],
+  ['gaap','Adjusted profit vs real (GAAP) profit: how big is the gap? (stock pay, "one-off" costs)'],
+  ['dep','Depreciation: how many years do they assume their equipment lasts?'],
+  ['insider','Insiders: buying or selling after a big run?'],
+  ['debtdue','Debt due in the next 12 months vs cash and free cash']];
+function tLeo(t){
+  const S = DATA[t], key = 'leo:' + t, saved = store.get(key, {});
+  return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${S.flags.map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
+      <div class="note">From the Leo Cui transcripts (cash beats profit, debt vs cash, dilution, margins, peak earnings). The cut-offs are mine, not tested.</div></div>
+    <div class="card"><h2>Check by hand (in the 10-K / 10-Q)</h2>${MANUAL.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}
+      <div class="note">Ticks are saved in this browser only (the real site saves them in the database).</div></div></div>`;
+}
+const BEFORE = [
+  ['Company', [['why','Why should this company make money? One sentence.'],['must','What has to happen for the stock to go up?'],['wrong','What could go wrong? Name the biggest risk.'],['paying','What am I paying for it? (P/E vs its own history, analyst target)'],['why_down','If it fell a lot: do I know why EPS or the price fell? (value trap)']]],
+  ['Chart', [['confirm','Confirmed: a close past the level, then a close past the breakout candle\'s high'],['knife','Not a falling knife (no higher low yet = wait)'],['stretch','Not stretched far above the 21 EMA'],['levels','I know my support (stop) and resistance (target) before I buy']]],
+  ['Options (LEAPS)', [['hold','I would own this stock as shares'],['ivok','IV under 50, or I accept paying more'],['earn','I know the next earnings date (IV drops after it)'],['be','I know the break-even and how much the stock must rise'],['spread','Bid–ask spread under about 5%']]],
+  ['Money', [['risk','Loss if wrong is 0.5–1% of my account'],['job','This money is not needed within a year'],['r2','Target is at least 2× the risk']]]];
+function tBefore(t){
+  const key = 'before:' + t, saved = store.get(key, {}), S = DATA[t], px = S.c[lastIdx(S)], sup = S.zones.filter(z => z.kind === 'S')[0];
+  const n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = Object.values(saved).filter(Boolean).length;
+  return `<div class="grid2"><div class="card"><h2>Checklist for ${t} <span class="mute" style="font-weight:400">${done} of ${n} ticked</span></h2>
+      ${BEFORE.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
+      <div class="note">Read why each one matters on the "Before you invest" page. Ticks are saved in this browser only.</div></div>
+    <div class="card"><h2>Position size</h2>
+      <div class="q"><span class="mute">Account $</span><input type="number" id="ps_acc" value="${store.get('acc', 10000)}" oninput="psize()"></div>
+      <div class="q"><span class="mute">Risk per trade %</span><input type="number" id="ps_risk" value="1" step="0.25" oninput="psize()"></div>
+      <div class="q"><span class="mute">Entry $</span><input type="number" id="ps_in" value="${px.toFixed(2)}" oninput="psize()"></div>
+      <div class="q"><span class="mute">Stop $ (support low)</span><input type="number" id="ps_stop" value="${sup ? sup.lo.toFixed(2) : (px * .93).toFixed(2)}" oninput="psize()"></div>
+      <div id="ps_out" style="margin-top:10px"></div>
+      <div class="note">Shares = (account × risk %) ÷ (entry − stop). Risk 0.5–1% a trade (DDI R framework).</div></div></div>`;
+}
+function psize(){
+  const a = +$('#ps_acc').value, r = +$('#ps_risk').value, e = +$('#ps_in').value, s = +$('#ps_stop').value; store.set('acc', a);
+  if (!(a > 0 && r > 0 && e > s && s > 0)) { $('#ps_out').innerHTML = '<span class="bad">Stop must be under the entry.</span>'; return; }
+  const risk = a * r / 100, sh = Math.floor(risk / (e - s)), t2 = e + 2 * (e - s);
+  $('#ps_out').innerHTML = `<div class="q"><span class="mute">Risk in $</span><span class="v">$${risk.toFixed(0)}</span></div><div class="q"><span class="mute">Shares</span><span class="v">${sh} ($${(sh * e).toLocaleString(undefined, {maximumFractionDigits:0})}, ${(sh * e / a * 100).toFixed(0)}% of account)</span></div><div class="q"><span class="mute">2R target</span><span class="v">$${t2.toFixed(2)} (${pct((t2 / e - 1) * 100)})</span></div>`;
+}
+function tNotes(t){
+  const key = 'notes:' + t;
+  return `<div class="card"><h2>My notes on ${t}</h2><textarea id="nt" placeholder="• Why I like it&#10;• What would make me sell&#10;• Levels I watch">${(store.get(key, '') || '').replace(/</g, '&lt;')}</textarea>
+    <div style="display:flex;gap:8px;margin-top:8px"><button onclick="saveNote('${t}')">Save</button><button onclick="stampNote()">+ today's date</button><span class="mute" id="ntok" style="align-self:center"></span></div>
+    <div class="note">Saved in this browser only. The real site saves notes in the database so they show on your phone too.</div></div>`;
+}
+function saveNote(t){ store.set('notes:' + t, $('#nt').value); $('#ntok').textContent = 'saved'; }
+function stampNote(){ const el = $('#nt'); el.value = (el.value ? el.value + '\n' : '') + '• ' + new Date().toISOString().slice(0, 10) + ': '; el.focus(); }
+function tick(key, k, v){ const s = store.get(key, {}); s[k] = v; store.set(key, s); if (key.startsWith('before:')) render(); }
+
+// ---------- guide page ----------
+function guide(){
+  const why = {why:'If you can\'t say it in one sentence, you are buying a story, not a business (Leo).', must:'The price already assumes some growth. Ask what it assumes, then whether that is likely (Leo: "what must you believe?").',
+    wrong:'Name the risk: one big customer, debt, a competitor, a customer that can build it itself (Leo).', paying:'A great company at a high price can still be a bad buy. Compare P/E with its own past (Leo, DDI).',
+    why_down:'Price = P/E × EPS. A low P/E after a drop can mean EPS is about to fall more (value trap, Leo).',
+    confirm:'A touch is not a break. Wait for a daily close past the level, then a close past the breakout candle\'s high (Discord, DDI).', knife:'Falling knife = keeps making lower lows. Wait for a higher low or treat it as a small long-term buy only (Discord).',
+    stretch:'Far above the 21 EMA = late. The owner takes some profit there instead of buying (Discord).', levels:'Write the stop (support) and target (resistance) before you buy, not after (DDI R framework).',
+    hold:'LEAPS are leverage on a stock. Only use them on a company you would hold as shares (DDI).', ivok:'High IV = you pay more for the same option. Under 50 is the line you asked for.',
+    earn:'IV rises before earnings and falls right after, so a LEAPS bought just before can lose value even if the stock is flat.', be:'Break-even = strike + premium at expiry. Know how far the stock must go.',
+    spread:'A wide bid–ask spread is a cost you pay twice: in and out.', risk:'Risk 0.5–1% of the account a trade, so 10 losses in a row still leave you in the game (DDI).',
+    job:'Money you need within a year should not be in stocks (Leo).', r2:'A 2× target means you can be wrong more than half the time and still be fine (DDI).'};
+  return `<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">One checklist from all the sources: Leo Cui (company), Discord and DDI (chart, risk), options basics. Tick it per ticker on the ticker page → "Before you invest".</div>
+    <div class="grid2">${BEFORE.map(([g, items]) => `<div class="card"><h2>${g}</h2>${items.map(([k, txt]) => `<div class="flag"><span class="mute">☐</span><span>${txt}</span><span class="w">${why[k] || ''}</span></div>`).join('')}</div>`).join('')}
+      <div class="card"><h2>Company red flags (Leo's checks)</h2>${['Cash from operations keeps lagging profit','Capex bigger than operating cash','Receivables or inventory growing much faster than sales','Share count growing (dilution, stock pay)','Interest eating 30%+ of operating profit','Debt bigger than 3 years of free cash','Gross margin falling 2 years in a row','Low P/E on record margins (peak earnings)'].map(x => `<div class="flag"><span class="bad">!</span><span>${x}</span></div>`).join('')}
+        <div class="note">Automatic on each ticker's "Leo's checks" tab. By hand: backlog, top customer, adjusted vs real profit, depreciation life, insiders, debt due.</div></div></div>`;
+}
+
+// ---------- chart ----------
+function chart(t){
+  const S = DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = 380, VH = layers.vol ? 70 : 0, RH = layers.rsi ? 80 : 0, padR = 58, padT = 8;
+  const i0 = Math.max(0, N - range), ext = 15, n = N - i0 + ext;
+  const xw = (W - padR) / n, X = i => (i - i0 + .5) * xw;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = i0; i < N; i++) { lo = Math.min(lo, S.l[i]); hi = Math.max(hi, S.h[i]); }
+  const m = (hi - lo) * .06; lo -= m; hi += m;
+  const Y = p => padT + (hi - p) / (hi - lo) * (H - padT - 18);
+  let g = '';
+  const step = niceStep((hi - lo) / 6);
+  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) g += `<line x1="0" x2="${W-padR}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--grid)"/><text x="${W-padR+6}" y="${Y(p)+4}">${p.toFixed(step<1?2:0)}</text>`;
+  let lastM = '';
+  for (let i = i0; i < N; i++) { const mo = S.d[i].slice(0, 7); if (mo !== lastM && S.d[i].slice(8) <= '07' && (range < 400 || ['01','04','07','10'].includes(mo.slice(5)))) { lastM = mo; g += `<text x="${X(i)}" y="${H-4}">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mo.slice(5)-1]}${mo.slice(5)==='01'?' '+mo.slice(0,4):''}</text>`; } }
+  if (layers.zones) S.zones.forEach(z => { const x1 = Math.max(X(z.first), 0), col = z.kind === 'S' ? 'var(--up)' : 'var(--dn)';
+    g += `<rect x="${x1}" y="${Y(z.hi)}" width="${W-padR-x1}" height="${Math.max(2, Y(z.lo)-Y(z.hi))}" fill="var(--zone${z.kind})"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.hi)}" y2="${Y(z.hi)}" stroke="${col}" stroke-width="1"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.lo)}" y2="${Y(z.lo)}" stroke="${col}" stroke-width="1"/>`; });
+  const poly = (arr, col, wdt, dash = '') => { let d = ''; for (let i = i0; i < N; i++) if (arr[i] != null && arr[i] > lo && arr[i] < hi) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(arr[i]).toFixed(1); else if (d && !d.endsWith(' ')) d += ' '; d = d.replace(/ (?=\d)/g, ' M'); return `<path d="${d.trim()}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-dasharray="${dash}"/>`; };
+  if (layers.e821) g += poly(S.e8, 'var(--up)', 1) + poly(S.e21, 'var(--dn)', 1);
+  if (layers.e200) { g += poly(S.e200, 'var(--gold)', 2); if (S.e200[N-1] && S.e200[N-1] > lo && S.e200[N-1] < hi) g += `<text x="${X(N-1)+6}" y="${Y(S.e200[N-1])-4}" style="fill:var(--gold)">200 EMA</text>`; }
+  if (layers.w200 && S.w200[N-1]) { g += poly(S.w200, 'var(--gold)', 2, '6 4'); if (S.w200[N-1] > lo && S.w200[N-1] < hi) g += `<text x="${X(N-1)+6}" y="${Y(S.w200[N-1])+12}" style="fill:var(--gold)">200 wk</text>`; else g += `<text x="6" y="${S.w200[N-1] < lo ? H - 22 : 18}" style="fill:var(--gold)">200 wk EMA ${f2(S.w200[N-1])} (off chart)</text>`; }
+  for (let i = i0; i < N; i++) { const up = S.c[i] >= S.o[i], col = up ? 'var(--up)' : 'var(--dn)', bw = Math.max(1, xw * .62);
+    g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(S.h[i])}" y2="${Y(S.l[i])}" stroke="${col}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(S.o[i],S.c[i]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(S.o[i])-Y(S.c[i])))}" fill="${col}"/>`; }
+  if (layers.tails) S.tails.forEach(q => { if (q.i < i0) return; const bt = q.k === 'BT', y = bt ? Y(S.l[q.i]) + 12 : Y(S.h[q.i]) - 12;
+    g += `<circle cx="${X(q.i)}" cy="${y}" r="8" fill="none" stroke="${bt ? 'var(--up)' : 'var(--dn)'}" stroke-width="1.5"/><text x="${X(q.i)}" y="${y + 3.5}" text-anchor="middle" style="font-size:8px;font-weight:700;fill:${bt ? 'var(--up)' : 'var(--dn)'}">${q.k}</text>`; });
+  if (layers.line) [[S.fall, 'var(--dn)'], [S.rise, 'var(--up)']].forEach(([L, col]) => { if (!L || L.stale) return;
+    const a = Math.max(L.A, i0), end = L.brk != null ? Math.min(L.brk + 10, N - 1 + ext) : N - 1 + ext, b = Math.max(L.B, a);
+    if (end < i0) return;
+    g += `<line x1="${X(a)}" y1="${Y(lineAt(L,a))}" x2="${X(b)}" y2="${Y(lineAt(L,b))}" stroke="${col}" stroke-width="2"/>`;
+    g += `<line x1="${X(b)}" y1="${Y(lineAt(L,b))}" x2="${X(end)}" y2="${Y(lineAt(L,end))}" stroke="${col}" stroke-width="2" stroke-dasharray="2 4"/>`;
+    [L.A, L.B].forEach((p, k) => { if (p >= i0) g += `<circle cx="${X(p)}" cy="${Y(lineAt(L,p))}" r="4" fill="none" stroke="${col}" stroke-width="1.5"/><text x="${X(p)+6}" y="${Y(lineAt(L,p))+(col==='var(--dn)'?-6:14)}">${k?'B':'A'}</text>`; });
+    if (L.brk != null && L.brk >= i0) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
+  g += `<line x1="0" x2="${W-padR}" y1="${Y(S.c[N-1])}" y2="${Y(S.c[N-1])}" stroke="var(--mute)" stroke-dasharray="1 3"/><rect x="${W-padR+2}" y="${Y(S.c[N-1])-9}" width="${padR-4}" height="18" rx="4" fill="var(--ink)"/><text x="${W-padR+6}" y="${Y(S.c[N-1])+4}" style="fill:var(--card);font-weight:600">${S.c[N-1].toFixed(2)}</text>`;
+  let v = '';
+  if (layers.vol) { let vm = 0; for (let i = i0; i < N; i++) vm = Math.max(vm, S.v[i]);
+    for (let i = i0; i < N; i++) { const hh = S.v[i] / vm * (VH - 6); v += `<rect x="${X(i)-Math.max(1,xw*.62)/2}" y="${VH-hh}" width="${Math.max(1,xw*.62)}" height="${hh}" fill="${S.c[i]>=S.o[i]?'var(--up)':'var(--dn)'}" opacity=".35"/>`; }
+    let d = ''; for (let i = i0; i < N; i++) if (S.vavg[i]) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + (VH - S.vavg[i] / vm * (VH - 6)).toFixed(1);
+    v += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="1.2"/><text x="${W-padR+6}" y="12">vol</text>`; }
+  let rs = '';
+  if (layers.rsi) { const RY = x => 6 + (100 - x) / 100 * (RH - 12);
+    rs += [30, 50, 70].map(x => `<line x1="0" x2="${W-padR}" y1="${RY(x)}" y2="${RY(x)}" stroke="var(--grid)" stroke-dasharray="${x===50?'':'3 3'}"/><text x="${W-padR+6}" y="${RY(x)+4}">${x}</text>`).join('');
+    let d = ''; for (let i = i0; i < N; i++) if (S.rsi[i] != null) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + RY(S.rsi[i]).toFixed(1);
+    rs += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="1.2"/><text x="4" y="14">RSI 14</text>`;
+    S.divs.forEach(q => { if (q.a < i0) return; const col = q.kind === 'Bull' ? 'var(--up)' : 'var(--dn)';
+      rs += `<line x1="${X(q.a)}" y1="${RY(S.rsi[q.a])}" x2="${X(q.b)}" y2="${RY(S.rsi[q.b])}" stroke="${col}" stroke-width="2"/><text x="${X(q.b)+4}" y="${RY(S.rsi[q.b])+(q.kind==='Bull'?12:-4)}" style="fill:${col};font-weight:600">${q.kind}</text>`;
+      const src = q.kind === 'Bull' ? S.l : S.h; g += `<line x1="${X(q.a)}" y1="${Y(src[q.a])}" x2="${X(q.b)}" y2="${Y(src[q.b])}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 3"/>`; }); }
+  el.innerHTML = `<svg width="${W}" height="${H}" id="pc">${g}<line id="xh" y1="0" y2="${H-18}" stroke="var(--mute)" stroke-dasharray="2 3" style="display:none"/></svg>` + (VH ? `<svg width="${W}" height="${VH}">${v}</svg>` : '') + (RH ? `<svg width="${W}" height="${RH}">${rs}</svg>` : '');
+  const svg = $('#pc'), tip = $('#tip'), xh = $('#xh');
+  svg.onmousemove = e => { const r = svg.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / xw) + i0;
+    if (i < i0 || i >= N) { tip.style.display = 'none'; xh.style.display = 'none'; return; }
+    xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.style.display = '';
+    const tl = S.tails.find(q => q.i === i);
+    const extra = [layers.e200 && S.e200[i] ? '200 EMA ' + f2(S.e200[i]) : '', layers.w200 && S.w200[i] ? '200 wk EMA ' + f2(S.w200[i]) : '', S.rsi[i] != null ? 'RSI ' + S.rsi[i] : '',
+      layers.line && S.fall && i >= S.fall.A ? 'falling line ' + f2(lineAt(S.fall, i)) : '', tl ? (tl.k === 'BT' ? 'BT = bottoming tail: long lower wick, close near the high, big volume' : 'TT = topping tail: long upper wick, close near the low, big volume') : ''].filter(Boolean).join('<br>');
+    tip.innerHTML = `<b>${S.d[i]}</b><br>O ${f2(S.o[i])} H ${f2(S.h[i])}<br>L ${f2(S.l[i])} C ${f2(S.c[i])}<br>Vol ${(S.v[i]/1e6).toFixed(1)}M${extra ? '<br>' + extra : ''}`;
+    tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, innerWidth - 290) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; };
+  svg.onmouseleave = () => { tip.style.display = 'none'; xh.style.display = 'none'; };
+}
+function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+function tog(k){ layers[k] = !layers[k]; render(); }
+function setRange(n){ range = n; render(); }
+function setTab(k){ tab = k; render(); }
+function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
+function render(){
+  const y = scrollY;
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : ticker(cur);
+  if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
+  scrollTo(0, y);
+}
+$('#asof').textContent = 'fetched ' + DATA.SPY.fetched;
+$('#theme').onclick = () => { document.body.classList.toggle('dark'); };
+const qs = new URLSearchParams(location.search);
+if (qs.get('theme') === 'dark') document.body.classList.add('dark');
+if (qs.get('tab')) tab = qs.get('tab');
+window.onresize = () => { if (DATA[cur]) chart(cur); };
+try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
+</script>
+<div id="login" hidden style="max-width:320px;margin:15vh auto;padding:0 16px">
+<h2>Sign in</h2>
+<form id="lf"><p><input id="em" type="email" placeholder="Email" autocomplete="username" required style="width:100%;padding:8px"></p>
+<p><input id="pw" type="password" placeholder="Password" autocomplete="current-password" required style="width:100%;padding:8px"></p>
+<p><button type="submit">Sign in</button> <span id="lerr" class="mute"></span></p></form></div>
+<script src="config.js"></script>
+<script src="loader.js"></script>
+</body>
+</html>

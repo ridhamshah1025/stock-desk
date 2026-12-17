@@ -1,0 +1,4 @@
+web/data.json
+__pycache__/
+.env
+supabase/.temp/
