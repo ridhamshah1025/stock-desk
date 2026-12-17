@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stock Desk · mock v4</title>
+<title>Stock Desk</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1b1f24;--mute:#6b7380;--line:#e3e6ea;--grid:#eef0f3;
 --up:#159a5b;--dn:#d6453d;--gold:#c9a227;--blue:#3a6fd8;--grey:#9aa1ab;--zoneS:rgba(21,154,91,.10);--zoneR:rgba(214,69,61,.10)}
@@ -61,12 +61,28 @@ th:first-child,td:first-child{text-align:left}th{color:var(--mute);font-weight:5
 textarea{width:100%;min-height:150px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 input[type=number]{width:110px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
 .newtag{font-size:11px;background:var(--blue);color:#fff;border-radius:8px;padding:1px 6px;margin-left:6px}
-@media (max-width:900px){nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+.overlay{position:fixed;inset:0;background:rgba(10,14,20,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
+.login{position:relative;width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 26px;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+.login h2{font-size:20px;margin:10px 0 2px}.login label{display:block;font-size:12px;color:var(--mute);margin:14px 0 4px}
+.field{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.field:focus{outline:2px solid var(--blue);border-color:transparent}
+.primary{background:var(--ink);color:var(--card);border-color:var(--ink);border-radius:10px;padding:10px 16px;font-weight:600}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--ink);display:flex;align-items:center;justify-content:center}
+.x{position:absolute;top:12px;right:12px;border:0;font-size:18px;color:var(--mute)}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:8px}
+.step{cursor:pointer;text-align:center}.step b{display:block;font-size:15px}.num{display:inline-flex;width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--card);align-items:center;justify-content:center;font-weight:700;margin-bottom:6px}
+.pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.pics svg{width:100%;height:auto;background:var(--bg);border-radius:8px}.pics h2{margin:10px 0 2px}
+.sec{display:flex;align-items:center;gap:10px;font-size:18px;margin:26px 0 12px}
+details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
+.navsep{height:1px;background:var(--line);margin:8px 4px}
+@media (max-width:900px){.steps{grid-template-columns:1fr 1fr}nav{display:none}.grid4,.grid3,.grid2,.chartrow{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<header><b>Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span>
-<span class="mute" id="asof"></span><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
+<header><b style="cursor:pointer" onclick="go('home')">Stock Desk</b><span class="badge">Yahoo data · map, not a signal</span><span class="sp"></span><button onclick="go('guide')">Learn</button><button onclick="go('add')">+ Add stock</button>
+<span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
 <div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
 <div class="tip" id="tip"></div>
 <script type="text/stock" id="app">
@@ -168,7 +184,7 @@ function sentence(t){
 }
 
 function navHtml(){
-  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><div style="height:8px"></div>` + TICK.map(t => {
+  return `<a class="${cur==='home'?'on':''}" onclick="go('home')">⌂ Home</a><a class="${cur==='guide'?'on':''}" onclick="go('guide')">✓ Before you invest</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><div style="height:8px"></div>` + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
     return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}<span class="px ${ch>=0?'good':'bad'}">${pct(ch*100)}</span></a>`;
   }).join('');
@@ -394,7 +410,7 @@ function tLeo(t){
   return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${S.flags.map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
       <div class="note">From the Leo Cui transcripts (cash beats profit, debt vs cash, dilution, margins, peak earnings). The cut-offs are mine, not tested.</div></div>
     <div class="card"><h2>Check by hand (in the 10-K / 10-Q)</h2>${MANUAL.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}
-      <div class="note">Ticks are saved in this browser only (the real site saves them in the database).</div></div></div>`;
+      <div class="note">Sign in to keep your ticks on every device.</div></div></div>`;
 }
 const BEFORE = [
   ['Company', [['why','Why should this company make money? One sentence.'],['must','What has to happen for the stock to go up?'],['wrong','What could go wrong? Name the biggest risk.'],['paying','What am I paying for it? (P/E vs its own history, analyst target)'],['why_down','If it fell a lot: do I know why EPS or the price fell? (value trap)']]],
@@ -406,7 +422,7 @@ function tBefore(t){
   const n = BEFORE.reduce((a, g) => a + g[1].length, 0), done = Object.values(saved).filter(Boolean).length;
   return `<div class="grid2"><div class="card"><h2>Checklist for ${t} <span class="mute" style="font-weight:400">${done} of ${n} ticked</span></h2>
       ${BEFORE.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
-      <div class="note">Read why each one matters on the "Before you invest" page. Ticks are saved in this browser only.</div></div>
+      <div class="note">Read why each one matters on the "Before you invest" page. Sign in to keep your ticks on every device.</div></div>
     <div class="card"><h2>Position size</h2>
       <div class="q"><span class="mute">Account $</span><input type="number" id="ps_acc" value="${store.get('acc', 10000)}" oninput="psize()"></div>
       <div class="q"><span class="mute">Risk per trade %</span><input type="number" id="ps_risk" value="1" step="0.25" oninput="psize()"></div>
@@ -425,15 +441,66 @@ function tNotes(t){
   const key = 'notes:' + t;
   return `<div class="card"><h2>My notes on ${t}</h2><textarea id="nt" placeholder="• Why I like it&#10;• What would make me sell&#10;• Levels I watch">${(store.get(key, '') || '').replace(/</g, '&lt;')}</textarea>
     <div style="display:flex;gap:8px;margin-top:8px"><button onclick="saveNote('${t}')">Save</button><button onclick="stampNote()">+ today's date</button><span class="mute" id="ntok" style="align-self:center"></span></div>
-    <div class="note">Saved in this browser only. The real site saves notes in the database so they show on your phone too.</div></div>`;
+    <div class="note">${window.__user ? 'Saved to your account.' : 'Not signed in: saved in this browser only.'}</div></div>`;
 }
 function saveNote(t){ store.set('notes:' + t, $('#nt').value); $('#ntok').textContent = 'saved'; }
 function stampNote(){ const el = $('#nt'); el.value = (el.value ? el.value + '\n' : '') + '• ' + new Date().toISOString().slice(0, 10) + ': '; el.focus(); }
 function tick(key, k, v){ const s = store.get(key, {}); s[k] = v; store.set(key, s); if (key.startsWith('before:')) render(); }
 
+// ---------- add stock ----------
+function addPage(){
+  if (!window.__user) return `<h1>Add a stock</h1><div class="card" style="max-width:520px;margin-top:14px"><p>Sign in first, so only you can change the list.</p><button class="primary" onclick="window.__signin && window.__signin()">Sign in</button></div>`;
+  const rows = window.__list.map(({ticker: t, error}) => `<div class="q"><span><b>${t}</b></span><span>${DATA[t] ? `<a onclick="go('${t}')" style="cursor:pointer" class="good">Ready · open</a>` : error ? `<span class="bad">${error}</span>` : '<span class="mute">Waiting for data (about 1 hour)</span>'}
+    ${t === 'SPY' ? '' : `<button style="margin-left:10px" onclick="removeTicker('${t}')">Remove</button>`}</span></div>`).join('');
+  return `<h1>Add a stock</h1><div class="mute" style="margin:4px 0 16px">Type the US ticker symbol, for example PLTR.</div>
+    <div class="card" style="max-width:620px"><form onsubmit="addTicker(event)" style="display:flex;gap:8px"><input class="field" id="tk" maxlength="10" placeholder="Symbol" autocapitalize="characters" required><button class="primary">Add</button></form>
+      <div id="tkmsg" style="margin-top:8px;font-size:13px"></div></div>
+    <div class="card" style="max-width:620px;margin-top:14px"><h2>Your stocks <span class="mute" style="font-weight:400">${window.__list.length}</span></h2>${rows}</div>`;
+}
+async function addTicker(e){
+  e.preventDefault();
+  const t = $('#tk').value.trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(t)) { $('#tkmsg').innerHTML = '<span class="bad">Letters only, like PLTR or BRK-B.</span>'; return; }
+  const err = await window.__add(t);
+  if (!err) render();
+  $('#tkmsg').innerHTML = err ? '<span class="bad"></span>' : `<span class="good">Added ${t}. Its chart shows within about 1 hour; refresh then.</span>`;
+  if (err) $('#tkmsg').firstChild.textContent = err;
+}
+async function removeTicker(t){
+  if (!confirm('Remove ' + t + ' from your list?')) return;
+  const err = await window.__remove(t);
+  if (err) alert(err); else render();
+}
+
 // ---------- guide page ----------
+const pic = inner => `<svg viewBox="0 0 240 110" role="img">${inner}</svg>`;
+const ln = (pts, c = 'var(--ink)', extra = '') => `<polyline points="${pts}" fill="none" stroke="${c}" stroke-width="2" ${extra}/>`;
+const lv = (y, c, label) => `<line x1="8" y1="${y}" x2="232" y2="${y}" stroke="${c}" stroke-width="1.5" stroke-dasharray="4 3"/><text x="232" y="${y - 4}" text-anchor="end">${label}</text>`;
+const cd = (x, o, c, h, l) => { const col = c < o ? 'var(--up)' : 'var(--dn)'; return `<line x1="${x}" y1="${h}" x2="${x}" y2="${l}" stroke="${col}" stroke-width="1.5"/><rect x="${x - 6}" y="${Math.min(o, c)}" width="12" height="${Math.max(2, Math.abs(o - c))}" fill="${col}"/>`; };
+const dot = (x, y, n) => `<circle cx="${x}" cy="${y}" r="8" fill="var(--ink)"/><text x="${x}" y="${y + 4}" text-anchor="middle" style="fill:var(--card)">${n}</text>`;
+const tx = (x, y, t, a = 'middle') => `<text x="${x}" y="${y}" text-anchor="${a}">${t}</text>`;
+const bar = (x, h, c, label) => `<rect x="${x}" y="${88 - h}" width="26" height="${h}" rx="3" fill="${c}"/>${tx(x + 13, 102, label)}`;
+const LEARN = {
+  Company: ['Good company?', [
+    ['Price = P/E × earnings', 'A low P/E is not cheap if earnings are about to fall.', pic(`${tx(40, 50, 'Price')}${tx(84, 50, '=')}${tx(125, 50, 'P/E')}${tx(166, 50, '×')}${tx(205, 50, 'Earnings')}<rect x="14" y="60" width="52" height="24" rx="5" fill="var(--blue)"/><rect x="100" y="60" width="50" height="24" rx="5" fill="var(--grey)"/><rect x="180" y="60" width="50" height="24" rx="5" fill="var(--up)"/>`)],
+    ['Profit should turn into cash', 'Green: cash keeps up with profit. Red: profit grows, cash does not.', pic(`${bar(20, 45, 'var(--blue)', 'profit')}${bar(52, 52, 'var(--up)', 'cash')}${bar(150, 60, 'var(--blue)', 'profit')}${bar(182, 20, 'var(--dn)', 'cash')}<line x1="120" y1="14" x2="120" y2="100" stroke="var(--line)"/>`)]]],
+  Chart: ['Chart ready?', [
+    ['Wait for confirmation', '1: a candle closes above the level. 2: a later one closes above candle 1\'s high.', pic(`${lv(55, 'var(--dn)', '')}${tx(10, 45, 'resistance', 'start')}${cd(30, 85, 68, 62, 92)}${cd(65, 70, 60, 56, 78)}${cd(100, 62, 76, 57, 82)}${cd(135, 72, 44, 38, 76)}${cd(170, 44, 49, 40, 58)}${cd(205, 48, 24, 20, 52)}${dot(135, 26, 1)}${dot(205, 10, 2)}`)],
+    ['Falling knife: wait', 'Lower lows = still falling. A higher low is the first sign it stopped.', pic(`${ln('10,15 35,50 52,35 80,75 97,60 122,96', 'var(--dn)')}${ln('122,96 146,62 170,80 205,45', 'var(--up)')}${tx(122, 108, 'low')}${tx(170, 96, 'higher low')}`)],
+    ['Don\'t chase a stretched price', 'Far above the 21 EMA often pulls back before going on.', pic(`${ln('10,95 60,84 110,74 160,64 230,52', 'var(--gold)')}${ln('10,100 50,75 75,86 110,64 135,72 170,45 195,14')}${ln('195,18 195,56', 'var(--dn)', 'stroke-dasharray="3 3"')}${tx(176, 16, 'too far', 'end')}${tx(232, 66, '21 EMA', 'end')}`)],
+    ['Know stop and target first', 'Buy near support. Stop under it. Target at resistance.', pic(`${lv(18, 'var(--up)', 'target')}${lv(72, 'var(--blue)', 'buy')}${lv(94, 'var(--dn)', 'stop')}${ln('10,40 40,70 70,48 100,72 130,58 160,68 195,30 215,20')}`)],
+    ['RSI divergence (extra clue)', 'Price makes a higher high, RSI makes a lower high: the push is weakening.', pic(`${ln('10,45 50,22 80,40 130,10 165,30')}${ln('50,22 130,10', 'var(--dn)', 'stroke-dasharray="4 3"')}<line x1="0" y1="55" x2="240" y2="55" stroke="var(--line)"/>${ln('10,90 50,66 80,88 130,80 165,95', 'var(--blue)')}${ln('50,66 130,80', 'var(--dn)', 'stroke-dasharray="4 3"')}${tx(232, 46, 'price', 'end')}${tx(232, 106, 'RSI', 'end')}`)],
+    ['Bottoming tail (extra clue)', 'A long lower wick at support with big volume: buyers stepped in.', pic(`${lv(80, 'var(--up)', 'support')}${cd(40, 30, 45, 24, 52)}${cd(75, 45, 62, 40, 68)}${cd(110, 62, 55, 50, 97)}${cd(145, 55, 42, 36, 60)}${cd(180, 42, 28, 24, 46)}<rect x="104" y="103" width="12" height="7" fill="var(--blue)"/>${tx(122, 108, 'big volume', 'start')}`)]]],
+  'Options (LEAPS)': ['Option fair?', [
+    ['Break-even', 'Strike + premium. The stock must pass it for you to profit at expiry.', pic(`<line x1="8" y1="65" x2="232" y2="65" stroke="var(--line)"/>${ln('10,88 100,88', 'var(--dn)')}${ln('100,88 145,65', 'var(--dn)')}${ln('145,65 215,28', 'var(--up)')}${tx(100, 103, 'strike 100')}${tx(150, 55, 'break-even 120', 'end')}${tx(10, 76, 'loss = premium 20', 'start')}`)],
+    ['IV = how expensive', 'Under 50: cheaper options. Over 50: you pay much more.', pic(`<rect x="15" y="48" width="105" height="16" fill="var(--up)"/><rect x="122" y="48" width="103" height="16" fill="var(--dn)"/>${tx(121, 38, '50')}${tx(65, 82, 'cheaper')}${tx(175, 82, 'expensive')}`)],
+    ['Earnings', 'IV climbs before the report and drops right after, even if the stock is flat.', pic(`${ln('10,80 60,70 110,48 140,22', 'var(--blue)')}${ln('140,22 148,82 230,80', 'var(--blue)')}<line x1="144" y1="10" x2="144" y2="95" stroke="var(--dn)" stroke-dasharray="3 3"/>${tx(144, 107, 'earnings day')}${tx(20, 60, 'IV', 'start')}`)]]],
+  Money: ['Risk small?', [
+    ['Risk 1% a trade', '$10,000 account: lose at most $100 if the stop is hit.', pic(`<rect x="15" y="45" width="210" height="22" rx="4" fill="var(--grid)"/><rect x="15" y="45" width="6" height="22" fill="var(--dn)"/>${tx(120, 34, 'account $10,000')}${tx(15, 86, '1% = $100', 'start')}`)],
+    ['Target at least 2 × risk', 'Risk $1 to make $2. Then you can be wrong more often than right.', pic(`${bar(60, 28, 'var(--dn)', 'risk')}${bar(150, 56, 'var(--up)', 'reward')}${tx(73, 52, '$1')}${tx(163, 24, '$2')}`)]]]};
+function learnGo(i){ const el = document.getElementById('learn' + i); if (el) el.scrollIntoView({behavior: 'smooth'}); }
 function guide(){
-  const why = {why:'If you can\'t say it in one sentence, you are buying a story, not a business (Leo).', must:'The price already assumes some growth. Ask what it assumes, then whether that is likely (Leo: "what must you believe?").',
+const why = {why:'If you can\'t say it in one sentence, you are buying a story, not a business (Leo).', must:'The price already assumes some growth. Ask what it assumes, then whether that is likely (Leo: "what must you believe?").',
     wrong:'Name the risk: one big customer, debt, a competitor, a customer that can build it itself (Leo).', paying:'A great company at a high price can still be a bad buy. Compare P/E with its own past (Leo, DDI).',
     why_down:'Price = P/E × EPS. A low P/E after a drop can mean EPS is about to fall more (value trap, Leo).',
     confirm:'A touch is not a break. Wait for a daily close past the level, then a close past the breakout candle\'s high (Discord, DDI).', knife:'Falling knife = keeps making lower lows. Wait for a higher low or treat it as a small long-term buy only (Discord).',
@@ -442,10 +509,13 @@ function guide(){
     earn:'IV rises before earnings and falls right after, so a LEAPS bought just before can lose value even if the stock is flat.', be:'Break-even = strike + premium at expiry. Know how far the stock must go.',
     spread:'A wide bid–ask spread is a cost you pay twice: in and out.', risk:'Risk 0.5–1% of the account a trade, so 10 losses in a row still leave you in the game (DDI).',
     job:'Money you need within a year should not be in stocks (Leo).', r2:'A 2× target means you can be wrong more than half the time and still be fine (DDI).'};
-  return `<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">One checklist from all the sources: Leo Cui (company), Discord and DDI (chart, risk), options basics. Tick it per ticker on the ticker page → "Before you invest".</div>
-    <div class="grid2">${BEFORE.map(([g, items]) => `<div class="card"><h2>${g}</h2>${items.map(([k, txt]) => `<div class="flag"><span class="mute">☐</span><span>${txt}</span><span class="w">${why[k] || ''}</span></div>`).join('')}</div>`).join('')}
-      <div class="card"><h2>Company red flags (Leo's checks)</h2>${['Cash from operations keeps lagging profit','Capex bigger than operating cash','Receivables or inventory growing much faster than sales','Share count growing (dilution, stock pay)','Interest eating 30%+ of operating profit','Debt bigger than 3 years of free cash','Gross margin falling 2 years in a row','Low P/E on record margins (peak earnings)'].map(x => `<div class="flag"><span class="bad">!</span><span>${x}</span></div>`).join('')}
-        <div class="note">Automatic on each ticker's "Leo's checks" tab. By hand: backlog, top customer, adjusted vs real profit, depreciation life, insiders, debt due.</div></div></div>`;
+  return `<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
+    <div class="steps">${BEFORE.map(([g], i) => `<div class="card step" onclick="learnGo(${i})"><span class="num">${i + 1}</span><b>${LEARN[g][0]}</b><span class="mute">${g}</span></div>`).join('')}</div>
+    ${BEFORE.map(([g, items], i) => `<h2 class="sec" id="learn${i}"><span class="num" style="margin:0">${i + 1}</span>${LEARN[g][0]}</h2>
+      <div class="pics">${LEARN[g][1].map(([h, p, svg]) => `<div class="card">${svg}<h2>${h}</h2><div class="mute">${p}</div></div>`).join('')}</div>
+      <details class="card"><summary>Checklist: ${items.length} things to tick</summary>${items.map(([k, txt]) => `<div class="flag"><span class="mute">☐</span><span>${txt}</span><span class="w">${why[k] || ''}</span></div>`).join('')}</details>`).join('')}
+    <details class="card" style="margin-top:26px"><summary>Company red flags</summary>${['Cash from operations keeps lagging profit','Capex bigger than operating cash','Receivables or inventory growing much faster than sales','Share count growing (dilution, stock pay)','Interest eating 30%+ of operating profit','Debt bigger than 3 years of free cash','Gross margin falling 2 years in a row','Low P/E on record margins (peak earnings)'].map(x => `<div class="flag"><span class="bad">!</span><span>${x}</span></div>`).join('')}</details>
+    <div class="note">A map, not a signal. Tick the checklist on each stock's page.</div>`;
 }
 
 // ---------- chart ----------
@@ -512,7 +582,7 @@ function setTab(k){ tab = k; render(); }
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function render(){
   const y = scrollY;
-  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : ticker(cur);
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? home() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : DATA[cur] ? ticker(cur) : home();
   if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
   scrollTo(0, y);
 }
@@ -524,11 +594,13 @@ if (qs.get('tab')) tab = qs.get('tab');
 window.onresize = () => { if (DATA[cur]) chart(cur); };
 try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
 </script>
-<div id="login" hidden style="max-width:320px;margin:15vh auto;padding:0 16px">
-<h2>Sign in</h2>
-<form id="lf"><p><input id="em" type="email" placeholder="Email" autocomplete="username" required style="width:100%;padding:8px"></p>
-<p><input id="pw" type="password" placeholder="Password" autocomplete="current-password" required style="width:100%;padding:8px"></p>
-<p><button type="submit">Sign in</button> <span id="lerr" class="mute"></span></p></form></div>
+<div id="login" class="overlay" hidden><div class="login">
+<button type="button" class="x" id="lx" aria-label="Close">×</button>
+<div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--card)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-9"/><path d="M15 6h6v6"/></svg></div>
+<h2>Welcome back</h2><div class="mute">Sign in to save notes and add stocks. Looking around needs no sign-in.</div>
+<form id="lf"><label for="em">Email</label><input class="field" id="em" type="email" autocomplete="username" required>
+<label for="pw">Password</label><div style="display:flex;gap:6px"><input class="field" id="pw" type="password" autocomplete="current-password" required><button type="button" id="peek">Show</button></div>
+<button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
 <script src="config.js"></script>
 <script src="loader.js"></script>
 </body>

@@ -28,14 +28,27 @@ def http(url, body=None, headers=None, method=None):
     return json.loads(out) if out else None
 
 
-def db(path, body=None, prefer=None):
+def db(path, body=None, prefer=None, method=None):
     base, key = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SECRET_KEY']
     h = {'apikey': key}
     if key.startswith('eyJ'):          # old style service_role key
         h['Authorization'] = 'Bearer ' + key
     if prefer:
         h['Prefer'] = prefer
-    return http(f'{base}/rest/v1/{path}', body, h)
+    return http(f'{base}/rest/v1/{path}', body, h, method)
+
+
+def changes():
+    """The stock list on the site vs what is saved: (list, to load, to delete, saved rows)."""
+    rows = db('tickers?select=ticker,error')
+    want = [r['ticker'] for r in rows] or TICKERS
+    old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data')}
+    failed = {r['ticker'] for r in rows if r['error']}
+    return want, [t for t in want if t not in old and t not in failed], [t for t in old if t not in want], old
+
+
+def mark(ticker, error):
+    db(f'tickers?ticker=eq.{ticker}', {'error': error}, method='PATCH')
 
 
 def digest(new, old):
@@ -71,16 +84,29 @@ def telegram(text):
 
 def main():
     local = sys.argv[sys.argv.index('--from') + 1] if '--from' in sys.argv else None
+    only_new = '--new' in sys.argv
+    if '--check' in sys.argv:
+        _, new, gone, _ = changes()
+        print(len(new) + len(gone))
+        return
+    old, todo = {}, TICKERS
     if local:
         def get(t):
             return json.load(open(os.path.join(local, f'{t}.json')))
     else:
         from fetch import one as get
+        want, new, gone, old = changes()
+        for t in gone:
+            db(f'snapshot?ticker=eq.{t}', method='DELETE')
+        todo = new if only_new else want
+        if not todo:
+            print('nothing to load')
+            return
     raw, failed = {}, []
-    for t in dict.fromkeys(['SPY'] + TICKERS):          # SPY first: beta and "vs SPY" need it
+    for t in dict.fromkeys(['SPY'] + todo):             # SPY first: beta and "vs SPY" need it
         try:
             raw[t] = get(t)
-            assert len(raw[t]['daily']) > 520, 'not enough daily candles'
+            assert len(raw[t]['daily']) > 520, 'needs about 2 years of daily prices'
         except Exception as e:
             failed.append(t)
             raw.pop(t, None)
@@ -91,6 +117,8 @@ def main():
         sys.exit('No SPY data, nothing saved.')
     spy, out = bars(raw['SPY']), {}
     for t, y in raw.items():
+        if t not in todo:
+            continue
         try:
             out[t] = build(t, y, bars(y), spy)
         except Exception as e:
@@ -102,14 +130,21 @@ def main():
         json.dump(out, open(os.path.join(HERE, '..', 'web', 'data.json'), 'w'), separators=(',', ':'))
         print(digest(out, {}))
         return
-    old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data')}
-    now = dt.datetime.now(dt.timezone.utc).isoformat()
-    db('snapshot?on_conflict=ticker', [{'ticker': t, 'data': d, 'updated_at': now} for t, d in out.items()],
-       'resolution=merge-duplicates')
-    db('iv_history?on_conflict=day,ticker', [{'day': d['d'][-1], 'ticker': t, 'iv30': d['opt']['iv30'], 'iv1y': d['opt']['iv1y']}
-                                            for t, d in out.items()], 'resolution=merge-duplicates')
-    telegram(digest(out, old) + (f'\nNo data today: {", ".join(failed)}' if failed else ''))
-    if failed:
+    for t in todo:
+        if t in out:
+            mark(t, None)
+        elif t not in old:                              # new stock that cannot load: say so, don't retry hourly
+            mark(t, 'Could not load. Check the symbol; it also needs about 2 years of prices.')
+    if out:
+        now = dt.datetime.now(dt.timezone.utc).isoformat()
+        db('snapshot?on_conflict=ticker', [{'ticker': t, 'data': d, 'updated_at': now} for t, d in out.items()],
+           'resolution=merge-duplicates')
+        db('iv_history?on_conflict=day,ticker', [{'day': d['d'][-1], 'ticker': t, 'iv30': d['opt']['iv30'], 'iv1y': d['opt']['iv1y']}
+                                                for t, d in out.items()], 'resolution=merge-duplicates')
+    broken = [t for t in failed if t in old]
+    if not only_new:
+        telegram(digest(out, old) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
+    if broken:
         sys.exit(1)          # GitHub emails you when the job fails
 
 

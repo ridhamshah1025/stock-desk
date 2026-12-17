@@ -279,8 +279,9 @@ def build(t, y, x, spy):
     sh = lambda L: None if L is None else {k: (round(vv, 2) if isinstance(vv, float) else vv - cut if k in ('A', 'B', 'brk') and vv is not None else vv)
                                          for k, vv in L.items()} | {'slope': round(L['slope'], 4), 'a': round(L['a'], 2)}
     for z in zs: z['first'] -= cut
-    C = None if t in ETF else company(y, c[-1])
-    return {**out_x, 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': t in ETF,
+    etf = t in ETF or y['info'].get('quoteType') == 'ETF'
+    C = None if etf else company(y, c[-1])
+    return {**out_x, 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
             'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'nweeks': nweeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
             'atr': round(atr[-1], 2), 'fall': sh(fall), 'rise': sh(rise), 'status': st, 'dist': None if dist is None else round(dist, 2),
             'zones': zs, 'group': group, 'knife': bool(knife), 'dropPct': round(drop_pct, 1),

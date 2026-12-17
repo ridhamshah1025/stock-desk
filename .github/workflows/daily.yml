@@ -1,10 +1,16 @@
 name: daily-data
 on:
   schedule:
-    - cron: "30 21 * * 1-5"   # 21:30 UTC, after the US close, Monday to Friday
-  workflow_dispatch: {}        # "Run workflow" button
+    - cron: "30 21 * * 1-5"   # all stocks, after the US close, Monday to Friday
+    - cron: "7 * * * *"       # every hour: only stocks just added or removed on the site
+  workflow_dispatch: {}        # "Run workflow" button = all stocks
 permissions:
   contents: read
+concurrency:
+  group: daily-data
+env:
+  SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+  SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -14,10 +20,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r job/requirements.txt
-      - run: python job/daily.py
+      - id: check
+        if: github.event.schedule == '7 * * * *'
+        run: echo "todo=$(python job/daily.py --check)" >> "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.todo != '0'
+        run: pip install -r job/requirements.txt
+      - if: steps.check.outputs.todo != '0'
+        run: python job/daily.py ${{ github.event.schedule == '7 * * * *' && '--new' || '' }}
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

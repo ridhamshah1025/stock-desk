@@ -1,8 +1,10 @@
-// Sign in, load the data and your saved notes, then start the page.
+// Load the data for everyone. Signing in adds saved notes and the stock list.
 (async () => {
   const $ = id => document.getElementById(id);
   const show = msg => { $('main').textContent = msg; };
   window.__save = () => {};
+  window.__user = false;
+  window.__list = [];
 
   const start = data => {
     window.__DATA = data;
@@ -18,19 +20,26 @@
     return;
   }
 
+  show('Loading…');
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   const sb = createClient(window.CFG.url, window.CFG.key);
+  const { data: { session } } = await sb.auth.getSession();
 
-  async function load() {
-    $('login').hidden = true;
-    show('Loading…');
-    const snap = await sb.from('snapshot').select('ticker,data');
-    if (snap.error) return show('Could not load data: ' + snap.error.message);
-    if (!snap.data.some(r => r.ticker === 'SPY')) return show('No data yet. Run the daily-data job once on GitHub.');
+  const snap = await sb.from('snapshot').select('ticker,data');
+  if (snap.error) return show('Could not load data: ' + snap.error.message);
+  if (!snap.data.some(r => r.ticker === 'SPY')) return show('No data yet. Run the daily-data job once on GitHub.');
+  let rows = snap.data;
+
+  if (session) {
+    window.__user = true;
+    const list = await sb.from('tickers').select('ticker,error').order('created_at');
+    if (!list.error && list.data.length) {
+      window.__list = list.data;
+      rows = rows.filter(r => list.data.some(t => t.ticker === r.ticker));
+    }
     const mine = await sb.from('user_state').select('key,value');
     if (mine.error) return show('Could not load your notes: ' + mine.error.message);
     for (const r of mine.data) localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
-
     const timers = {};
     window.__save = (key, value) => {
       clearTimeout(timers[key]);
@@ -39,23 +48,43 @@
         if (error) alert('Not saved: ' + error.message);
       }, 800);
     };
-
-    start(Object.fromEntries(snap.data.map(r => [r.ticker, r.data])));
+    window.__add = async ticker => {
+      const { error } = await sb.from('tickers').insert({ ticker });
+      if (error) return error.code === '23505' ? ticker + ' is already on your list.' : error.message;
+      window.__list.push({ ticker, error: null });
+    };
+    window.__remove = async ticker => {
+      const { error } = await sb.from('tickers').delete().eq('ticker', ticker);
+      if (error) return error.message;
+      window.__list = window.__list.filter(t => t.ticker !== ticker);
+    };
     $('out').hidden = false;
     $('out').onclick = async () => {
       await sb.auth.signOut();
       Object.keys(localStorage).filter(k => k.startsWith('sd4:')).forEach(k => localStorage.removeItem(k));
       location.reload();
     };
+  } else {
+    $('in').hidden = false;
   }
 
+  const open = () => { $('login').hidden = false; $('em').focus(); };
+  const close = () => { $('login').hidden = true; };
+  window.__signin = open;
+  $('in').onclick = open;
+  $('lx').onclick = close;
+  $('login').onclick = e => { if (e.target === $('login')) close(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  $('peek').onclick = () => { $('pw').type = $('pw').type === 'password' ? 'text' : 'password'; };
   $('lf').onsubmit = async e => {
     e.preventDefault();
-    $('lerr').textContent = '…';
+    $('lerr').textContent = 'Signing in…';
     const { error } = await sb.auth.signInWithPassword({ email: $('em').value, password: $('pw').value });
-    if (error) $('lerr').textContent = error.message; else load();
+    if (error) $('lerr').textContent = error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message;
+    else location.reload();
   };
 
-  const { data: { session } } = await sb.auth.getSession();
-  if (session) load(); else $('login').hidden = false;
+  const names = rows.map(r => r.ticker), order = window.__list.map(t => t.ticker);
+  if (order.length) rows.sort((a, b) => order.indexOf(a.ticker) - order.indexOf(b.ticker));
+  start(Object.fromEntries(rows.map(r => [r.ticker, r.data])));
 })();
