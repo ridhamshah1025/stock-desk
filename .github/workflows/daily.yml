@@ -2,6 +2,7 @@ name: daily-data
 on:
   schedule:
     - cron: "30 21 * * 1-5"   # all stocks, after the US close, Monday to Friday
+    - cron: "15 23 * * 1-5"   # backup: GitHub sometimes skips a scheduled run; Telegram is sent once per close
     - cron: "7 * * * *"       # every hour: only stocks just added or removed on the site
   workflow_dispatch:           # "Run workflow" button = all stocks
     inputs:

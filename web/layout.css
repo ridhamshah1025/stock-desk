@@ -436,3 +436,14 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 .event-dot.hi{background:var(--dn)}
 .focus .rule{font-size:13px;color:var(--mute);margin:6px 0 8px}
 @media (max-width:720px){.mcharts{grid-template-columns:minmax(0,1fr);gap:18px}}
+
+/* Trendline breakouts card: one status pill per stock */
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:9px;margin-left:6px;vertical-align:1px;background:rgba(127,127,127,.15)}
+.pill.confirmed{background:rgba(34,160,90,.18);color:#2fbf71}
+.pill.breakout{background:rgba(60,130,230,.18);color:#5b9cf0}
+.pill.setting_up{background:rgba(220,160,40,.18);color:#d9a63a}
+.fold-note summary{cursor:pointer;font-size:12px;opacity:.7;margin-top:8px}
+.fold-note p{font-size:12px;opacity:.8}
+.focus .q{padding:9px 0;gap:12px}
+.focus .q .v{white-space:nowrap}
+.dashboard .focus button.q{padding:10px 0;border-bottom:1px solid rgba(127,127,127,.15)}

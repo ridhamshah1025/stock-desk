@@ -200,39 +200,33 @@ function eventPanel(){
   </section>`;
 }
 
-function setupRow(t, D){
-  const S = DATA[t], level = S.fall && !S.fall.stale ? lineAt(S.fall,lastIdx(S)) : null;
-  const support = S.zones.find(z => z.kind === 'S');
-  const high = S.bo && S.h[S.bo.i];
-  const next = S.status === 'setting_up' ? `Watch for a daily close above the falling trendline${level == null ? '' : ' at $' + f2(level)}.`
-    : S.status === 'breakout' ? `Waiting for a close above ${high ? '$' + f2(high) : 'the breakout high'}.`
-    : `Breakout confirmed. ${esc(D.why)}.`;
-  return `<button class="setup-link" onclick="go('${t}')">
-    <span class="section-head"><strong>${t}</strong><span class="status-${D.word}">${D.word} →</span></span>
-    <span>${next}</span>
-    <span class="setup-levels">
-      <span><small>Last close</small>$${f2(S.c.at(-1))}</span>
-      ${support ? `<span><small>Support low</small>$${f2(support.lo)}</span>` : ''}
-      ${S.status === 'setting_up' && S.dist != null ? `<span><small>To trendline</small>${pct(S.dist)}</span>` : `<span><small>Clues</small>${clueCount(S)}/5</span>`}
-    </span>
-    ${warnBadge(t)}</button>`;
-}
-
 function setupPanel(D, shortlist, aligned, old){
-  const near = aligned.filter(t => !shortlist.includes(t) && DATA[t].dist != null && ['setting_up','below'].includes(DATA[t].status))
+  // One list, one line per stock. Details live on the stock page and in the Stock finder.
+  const SHOW = 5, when = d => d === TODAY ? 'today' : dayName(d);
+  const line = t => {
+    const S = DATA[t], bo = S.bo && S.d[S.bo.i], high = S.bo && S.h[S.bo.i];
+    const level = S.fall && !S.fall.stale ? lineAt(S.fall, lastIdx(S)) : null;
+    const since = bo && bo !== S.d.at(-1) ? ' · ' + pct((S.c.at(-1) / S.c[S.bo.i] - 1) * 100) + ' since' : '';
+    return S.status === 'confirmed' ? `Confirmed. Broke out ${when(bo)}${since}`
+      : S.status === 'breakout' ? `Broke out ${when(bo)}. Confirmed if a day closes above $${f2(high)}`
+      : S.status === 'setting_up' ? `${num(Math.abs(S.dist))}% under the line. Breaks out on a close above $${f2(level)}`
+      : sentence(t);
+  };
+  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${DATA[t].status}">${STATUS[DATA[t].status]}</span>
+      <small>${esc(line(t))}</small></span><span class="v">$${f2(DATA[t].c.at(-1))}</span></button>`;
+  const near = aligned.filter(t => DATA[t].dist != null && DATA[t].status === 'below')
     .sort((a, b) => Math.abs(DATA[a].dist) - Math.abs(DATA[b].dist)).slice(0, 3);
-  const done = aligned.filter(t => DATA[t].bo && DATA[t].c[DATA[t].bo.i] != null)
-    .map(t => ({t, i: DATA[t].bo.i, d: DATA[t].d[DATA[t].bo.i], ch: (DATA[t].c.at(-1) / DATA[t].c[DATA[t].bo.i] - 1) * 100}))
-    .filter(x => days(x.d, TODAY) <= 90).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 4);
+  const n = st => shortlist.filter(t => DATA[t].status === st).length;
+  const counts = [['confirmed','Confirmed'], ['breakout','Breakout'], ['setting_up','Setting up']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(' · ');
   return `<section class="card focus">
-    <div class="section-head"><h2>Setups to review</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
-    <p class="rule">A setup is a stock that has fallen for a while (a falling trendline across its highs) and is now near or above that line.
-      <b>Setting up</b> = within 3% under it · <b>Breakout</b> = closed above it · <b>Confirmed</b> = next closed above the breakout day's high.</p>
-    ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? shortlist.slice(0,3).map(t => setupRow(t,D[t])).join('') :
-      `<p class="mute">None today: no stock is within 3% of, or above, its falling line.</p>
-       ${near.length ? '<h3 class="sub">Closest</h3>' + near.map(t => `<button class="setup-link" onclick="go('${t}')"><span class="section-head"><strong>${t}</strong><span class="mute">${D[t].word} →</span></span><span>${esc(sentence(t))}</span></button>`).join('') : ''}`}
-    ${done.length ? `<h3 class="sub">Recent breakouts · what happened</h3>${done.map(x => `<button class="q" onclick="go('${x.t}')"><span><b>${x.t}</b> · broke out ${dayName(x.d)}<small>${STATUS[DATA[x.t].status] || ''}</small></span><span class="v ${tone(x.ch)}">${pct(x.ch)} since</span></button>`).join('')}` : ''}
-    <small>Based on daily closes. A map, not a signal: our test found no edge in the trendline breakout alone.</small>
+    <div class="section-head"><h2>Trendline breakouts</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
+    <p class="rule">Stocks breaking a falling trendline (a line across lower highs). Daily closes only.</p>
+    ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? `<p><b>${counts}</b></p>${shortlist.slice(0, SHOW).map(row).join('')}
+      ${shortlist.length > SHOW ? `<button class="link" onclick="go('find')">+${shortlist.length - SHOW} more in Stock finder →</button>` : ''}` :
+      `<p class="mute">None today.</p>${near.length ? '<h3 class="sub">Closest</h3>' + near.map(row).join('') : ''}`}
+    <details class="fold-note"><summary>What the words mean</summary>
+      <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line. <b>Confirmed</b>: a later day closed above the breakout day's high.
+      A map, not a buy signal: our test found no edge in the trendline breakout alone.</p></details>
   </section>`;
 }
 

@@ -228,6 +228,10 @@ def main():
             mark(t, None)
         elif t not in old:                              # new stock that cannot load: say so, don't retry hourly
             mark(t, 'Could not load. Check the symbol; it also needs about 2 years of prices.')
+    # One Telegram summary per close, even when the backup run or a manual rerun also runs.
+    send = not only_new and old.get('SPY', {}).get('digestOn') != str(expected)
+    if 'SPY' in out:
+        out['SPY']['digestOn'] = str(expected) if send else old.get('SPY', {}).get('digestOn')
     if out:
         now = dt.datetime.now(dt.timezone.utc).isoformat()
         db('snapshot?on_conflict=ticker', [{'ticker': t, 'data': d, 'updated_at': now} for t, d in out.items()],
@@ -240,7 +244,7 @@ def main():
         studies = sum(d['smc'].get('asof') == str(expected) for d in out.values())
         record(f'Close {expected}. Saved {len(out)}/{len(todo)} charts and {studies} SMC studies.')
     broken = [t for t in failed if t in old]
-    if not only_new:
+    if send:
         telegram(digest(out, old) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
     if broken:
         sys.exit(1)          # GitHub emails you when the job fails
