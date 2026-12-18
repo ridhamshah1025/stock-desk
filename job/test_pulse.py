@@ -76,3 +76,18 @@ class EarningsNowTest(unittest.TestCase):
         self.assertEqual(pulse.pick_report(rows, '2026-12-17'), (38.44, 39.93, 3.87))
         self.assertEqual(pulse.pick_report([('2026-12-17 16:00', 38.44, float('nan'), float('nan'))], '2026-12-17'), (38.44, None, None))
         self.assertIsNone(pulse.pick_report(rows, '2026-12-18'))
+
+
+class QuotesTest(unittest.TestCase):
+    def test_extended(self):
+        I = {'preMarketPrice': 101, 'preMarketChangePercent': 1.0, 'postMarketPrice': 99, 'postMarketChangePercent': -1.0}
+        self.assertEqual(pulse.extended({**I, 'marketState': 'PRE'})['kind'], 'pre-market')
+        self.assertEqual(pulse.extended({**I, 'marketState': 'POST'})['pct'], -1.0)
+        self.assertEqual(pulse.extended({**I, 'marketState': 'CLOSED'})['kind'], 'after hours')
+        self.assertIsNone(pulse.extended({**I, 'marketState': 'REGULAR'}))
+
+    def test_pick_expiries(self):
+        import datetime as dt
+        exps = ['2026-12-17', '2026-12-18', '2026-12-24', '2027-06-17', '2027-12-17', '2028-12-15']
+        self.assertEqual(pulse.pick_expiries(exps, dt.date(2026, 12, 17)), ('2026-12-18', '2027-12-17'))
+        self.assertEqual(pulse.pick_expiries(['2026-12-18'], dt.date(2026, 12, 17)), ('2026-12-18', None))

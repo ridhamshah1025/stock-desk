@@ -112,4 +112,16 @@
   const names = rows.map(r => r.ticker), order = window.__list.map(t => t.ticker);
   if (order.length) rows.sort((a, b) => order.indexOf(a.ticker) - order.indexOf(b.ticker));
   start(Object.fromEntries(rows.map(r => [r.ticker, r.data])));
+
+  // The 15-minute job (pulse) saves prices, IV, news and earnings: pick them up without a reload.
+  setInterval(async () => {
+    if (document.hidden) return;
+    const r = await sb.from('snapshot').select('data').eq('ticker', '_pulse').maybeSingle();
+    const p = r.data?.data;
+    if (!p || p.at === window.__PULSE?.at) return;
+    window.__PULSE = p;
+    if (window.applyLiveEarn) applyLiveEarn(window.__DATA, p);
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+    if (!typing && typeof cur !== 'undefined' && ['home', 'stocks'].includes(cur)) render();
+  }, 5 * 60 * 1000);
 })();

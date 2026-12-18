@@ -296,13 +296,20 @@ function today(){
 }
 
 function stocksPage(){
-  const rows = TICK.map(t => { const S = DATA[t], N = lastIdx(S), O = S.opt;
-    return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(S.c[N])}</td>${SPANS.map(([, n]) => cell(move(t, n).p)).join('')}${t === 'SPY' ? '<td class="mute">—</td>' : cell(move(t, 21).p - move('SPY', 21).p)}<td>${usualDay(S).toFixed(1)}%</td><td class="${O.iv1y == null ? '' : O.iv1y < 50 ? 'good' : 'bad'}">${num(O.iv1y)}</td><td>${decision(t).word}</td></tr>`; }).join('');
-  return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart. Scroll across for more time periods.</div>
+  const Q = window.__PULSE?.quotes || {};
+  const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
+  const rows = TICK.map(t => { const S = DATA[t], N = lastIdx(S), q = Q[t] || {}, x = q.ext;
+    const today = q.pct ?? move(t, 1).p;
+    return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(q.p ?? S.c[N])}</td>${cell(today)}`
+      + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
+      + ivCell(q.ivW, q.ivWExp) + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
+      + `<td>${usualDay(S).toFixed(1)}%</td><td>${decision(t).word}</td></tr>`; }).join('');
+  const at = window.__PULSE?.at;
+  return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart.${at ? ' Prices updated ' + esc(newsTime(at)) + ' · every 15 minutes.' : ''}</div>
     <div class="tools" style="margin:0 0 12px"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
     ${rsiList()}
-    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th>${SPANS.map(([n]) => `<th>${n}</th>`).join('')}<th>vs SPY, 1 month</th><th>Normal day</th><th>Option IV, 1 year</th><th>Verdict</th></tr>${rows}</table></div>
-    <div class="note">"Session" = from the open to the close. "1 day" = from yesterday's close. IV under 50 (green) = cheaper long options.</div>`;
+    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>IV this week</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
+    <div class="note">Today = vs yesterday's close. After hours (4-8 PM) and pre-market (4-9:30 AM) = move since the last close. IV this week = nearest option expiry; IV LEAPS = about 1 year out. IV under 50 (green) = cheaper options. Verdict "Watch" = no confirmed breakout yet, or the market is falling.</div>`;
 }
 
 function calendarPage(){

@@ -167,7 +167,7 @@ function decision(t){
   if (priceDateWarning(t)) { word = 'Watch'; why = 'check the price date'; }
   else if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
   else if (C && V.price[3]) { word = 'Skip'; why = 'price is dear for its profits'; }
-  else if (!S.etf && (dE == null || dE < 0 || dateConflict(t))) { word = 'Watch'; why = 'verify the next earnings date'; }
+  else if (!S.etf && (dE == null || dE < 0 || dateConflict(t)) && !(S.earn?.rows?.[0]?.d && days(S.earn.rows[0].d, TODAY) <= 7)) { word = 'Watch'; why = 'verify the next earnings date'; }
   else if (ch[0] === 'good' && !thin && !few && !marketDown(S) && !soon && done === n) { word = 'Ready'; why = 'ready for your own final look'; }
   else { word = 'Watch'; why = soon ? 'earnings first' : ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : 'finish your checklist'; }
   return {word, why, rows, mk};

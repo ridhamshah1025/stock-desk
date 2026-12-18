@@ -270,6 +270,75 @@ def earnings_now(nexts, now, prev, issues):
     return out
 
 
+def extended(info):
+    """Pre-market or after-hours move from Yahoo's quote, or None during regular hours."""
+    state = info.get('marketState') or ''
+    keys = ([('pre-market', 'preMarketPrice', 'preMarketChangePercent')] if state.startswith('PRE') else
+            [] if state == 'REGULAR' else [('after hours', 'postMarketPrice', 'postMarketChangePercent')])
+    for kind, p, pct in keys:
+        if info.get(p) and info.get(pct) is not None:
+            return {'kind': kind, 'p': round(float(info[p]), 2), 'pct': round(float(info[pct]), 2)}
+    return None
+
+
+def pick_expiries(exps, today):
+    """(nearest expiry at least 1 day out, the LEAPS expiry closest to 1 year) from Yahoo's list."""
+    days = [(e, (dt.date.fromisoformat(e) - today).days) for e in exps]
+    week = min((x for x in days if x[1] >= 1), key=lambda x: x[1], default=None)
+    leaps = min((x for x in days if x[1] >= 300), key=lambda x: abs(x[1] - 365), default=None)
+    return week and week[0], leaps and leaps[0]
+
+
+def atm_iv(calls, puts, spot):
+    """Average call and put implied volatility (%) at the strike nearest the price."""
+    ivs = []
+    for rows in (calls, puts):
+        if rows is None or not len(rows):
+            continue
+        r = rows.iloc[(rows.strike - spot).abs().argsort()[:1]]
+        v = float(r.impliedVolatility.iloc[0])
+        if 0.01 < v < 5:
+            ivs.append(v)
+    return round(sum(ivs) / len(ivs) * 100, 1) if ivs else None
+
+
+def quotes(watch, now, prev, issues):
+    """Price, today's move, pre-market / after-hours move, and option IV (nearest week, LEAPS) per stock.
+
+    IV is read only while options trade (09:30-16:15 ET weekdays); otherwise the last value is kept."""
+    import yfinance as yf
+    out, prev = {}, prev or {}
+    trading = now.weekday() < 5 and (9, 30) <= (now.hour, now.minute) <= (16, 15)
+    failed = []
+    for t in watch:
+        old = prev.get(t, {})
+        try:
+            tk = yf.Ticker(t)
+            I = tk.info
+            p, pct = I.get('regularMarketPrice'), I.get('regularMarketChangePercent')
+            row = {'p': round(float(p), 2) if p else old.get('p'), 'pct': round(float(pct), 2) if pct is not None else old.get('pct'),
+                   'state': I.get('marketState'), 'ext': extended(I), 'at': now.isoformat(timespec='minutes')}
+            for k in ('ivW', 'ivWExp', 'ivL', 'ivLExp', 'ivAt'):
+                if k in old: row[k] = old[k]
+            if (trading or 'ivAt' not in old) and row['p']:
+                week, leaps = pick_expiries(tk.options, now.date())
+                for key, e in (('ivW', week), ('ivL', leaps)):
+                    if not e: continue
+                    ch = tk.option_chain(e)
+                    v = atm_iv(ch.calls, ch.puts, row['p'])
+                    if v is not None:
+                        row[key], row[key + 'Exp'], row['ivAt'] = v, e, now.isoformat(timespec='minutes')
+            out[t] = row
+        except Exception as e:
+            failed.append(t)
+            if old: out[t] = old
+            print(t, 'quote', type(e).__name__, e, file=sys.stderr)
+        time.sleep(0.2)
+    if failed:
+        issues.append('Live quotes unavailable: ' + ', '.join(failed))
+    return out
+
+
 def fmt(v, how):
     if how == 'K':
         return f'{round(v / 1000)}K'
@@ -366,6 +435,7 @@ def main():
         'econ': econ or prev.get('econ', []),
         'econAt': now.isoformat(timespec='minutes') if econ else prev.get('econAt'),
         'earn': earnings_now(nexts, now, prev.get('earn'), issues),
+        'quotes': quotes(watch, now, prev.get('quotes'), issues),
     }
     pulse['issues'] = sorted(set(issues))
     db('snapshot?on_conflict=ticker', [{'ticker': ROW, 'data': pulse, 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}],
@@ -373,7 +443,8 @@ def main():
     acts = sum(1 for e in pulse['econ'] if e.get('act'))
     print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
           f"{len(pulse['calls'])} analyst calls, {acts} economy results, "
-          f"earnings {', '.join(t + ' ' + str(e['act']) for t, e in pulse['earn'].items()) or 'none'}. Issues: {pulse['issues'] or 'none'}")
+          f"earnings {', '.join(t + ' ' + str(e['act']) for t, e in pulse['earn'].items()) or 'none'}, "
+          f"quotes {len(pulse['quotes'])} (IV {sum('ivW' in q for q in pulse['quotes'].values())}). Issues: {pulse['issues'] or 'none'}")
 
 
 if __name__ == '__main__':
