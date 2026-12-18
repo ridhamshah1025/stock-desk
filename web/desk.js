@@ -295,6 +295,20 @@ function today(){
   </div>`;
 }
 
+// The verdict word plus one short reason, with the price to watch when the chart is the blocker.
+function verdictText(t){
+  const S = DATA[t], D = decision(t), N = lastIdx(S);
+  let why = D.why;
+  if (why === 'chart says wait') {
+    const level = S.fall && !S.fall.stale ? lineAt(S.fall, N) : null;
+    why = S.status === 'breakout' && S.bo ? 'breakout, wait for a close above $' + f2(S.h[S.bo.i])
+      : S.status === 'setting_up' && level ? 'near its line, needs a close above $' + f2(level)
+      : S.status === 'failed' ? 'breakout failed'
+      : (D.rows.find(r => r[0] === 'Chart now?')?.[2] || 'chart says wait').toLowerCase();
+  }
+  return `${D.word}<small>${esc(why)}</small>`;
+}
+
 function stocksPage(){
   const Q = window.__PULSE?.quotes || {};
   const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
@@ -303,7 +317,7 @@ function stocksPage(){
     return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(q.p ?? S.c[N])}</td>${cell(today)}`
       + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
       + ivCell(q.ivW, q.ivWExp) + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
-      + `<td>${usualDay(S).toFixed(1)}%</td><td>${decision(t).word}</td></tr>`; }).join('');
+      + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
   return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart.${at ? ' Prices updated ' + esc(newsTime(at)) + ' · every 15 minutes.' : ''}</div>
     <div class="tools" style="margin:0 0 12px"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>

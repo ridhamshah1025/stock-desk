@@ -447,3 +447,6 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 .focus .q{padding:9px 0;gap:12px}
 .focus .q .v{white-space:nowrap}
 .dashboard .focus button.q{padding:10px 0;border-bottom:1px solid rgba(127,127,127,.15)}
+
+.comparisons td.verdict{text-align:right;white-space:nowrap}
+.comparisons td.verdict small{display:block;color:var(--grey);font-size:11px;margin-top:2px}
