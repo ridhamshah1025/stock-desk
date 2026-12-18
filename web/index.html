@@ -24,7 +24,6 @@ h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;m
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .hero{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}.big{font-size:26px;font-weight:600}
-.say{font-size:15px;margin:6px 0 14px}
 .dec{display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center;margin-bottom:14px}
 .dec .word{font-size:30px;font-weight:700;text-align:center;border-radius:12px;padding:14px 6px;color:var(--onfill)}
 .dec .why{font-size:13px;text-align:center;margin-top:6px}
@@ -122,14 +121,20 @@ function verdicts(t){
   const S = DATA[t], C = S.co, O = S.opt, out = {};
   if (C) {
     const g = (C.q.length && C.q[C.q.length-1].yoy != null) ? C.q[C.q.length-1].yoy : (C.years.length ? C.years[C.years.length-1].g : null);
-    const pts = [g != null && g >= 10, C.om != null && C.om >= 15, C.fcf != null && C.fcf > 0, C.ocf != null && C.ni != null && C.ocf >= C.ni, S.flags.filter(f => !f.ok).length <= 1];
-    const n = pts.filter(Boolean).length;
-    out.co = n >= 4 ? ['Strong', 'good'] : n >= 2 ? ['Mixed', 'mid'] : ['Weak', 'bad'];
+    out.tests = [
+      ['Sales growth of 10% or more', g == null ? null : g >= 10, pct(g)],
+      ['Operating margin of 15% or more', C.om == null ? null : C.om >= 15, C.om == null ? '—' : num(C.om)+'%'],
+      ['Positive free cash flow', C.fcf == null ? null : C.fcf > 0, B(C.fcf)],
+      ['Operating cash covers profit', C.ocf == null || C.ni == null ? null : C.ocf >= C.ni, B(C.ocf)+' vs '+B(C.ni)],
+      ['At most one failed Leo check', S.flags.length ? S.flags.filter(f=>!f.ok).length <= 1 : null]
+    ];
+    const n = out.tests.filter(([,ok])=>ok).length;
+    out.co = out.tests.every(([,ok])=>ok==null) ? ['No data','mid'] : n >= 4 ? ['Strong', 'good'] : n >= 2 ? ['Mixed', 'mid'] : ['Weak', 'bad'];
     out.growth = g;
     out.price = priceVerdict(C, S);
   }
   const iv = O.iv1y;
-  out.opt = iv == null ? ['No data', 'mid'] : iv < 35 ? ['Calm', 'good'] : iv < 50 ? ['Normal', 'mid'] : ['High, over 50', 'bad'];
+  out.opt = iv == null ? ['No data', 'mid'] : iv < 35 ? ['Calm', 'good'] : iv < 50 ? ['Normal', 'mid'] : ['High, 50 or more', 'bad'];
   return out;
 }
 
@@ -174,9 +179,9 @@ function decision(t){
 }
 function decisionBox(t, D){
   const clues = DATA[t].clues || [];
-  const groups = [true,false].map(ok => {
+  const groups = [false,true].map(ok => {
     const items = clues.filter(c=>c.ok===ok);
-    return `<div class="clue-group"><b class="${ok?'good':'mute'}">${ok?'Agree':'Do not agree'} · ${items.length}</b>
+    return `<div class="clue-group"><b class="${ok?'good':'pending'}">${ok?'Agree':'Do not agree'} · ${items.length}</b>
       <ul>${items.map(c=>`<li>${esc(c.k==='RSI bullish divergence' ? 'Bullish RSI divergence (low in last 20 sessions)' : c.k)}</li>`).join('')}</ul></div>`;
   }).join('');
   return `<div class="card dec"><div class="review-clues">
@@ -237,9 +242,9 @@ const cls = (x, good, bad) => x == null ? '' : x >= good ? 'good' : x <= bad ? '
 function optionSummary(t){
   const O = DATA[t].opt, V = verdicts(t);
   return qcard('Option prices', V.opt, [['IV, 30 days', num(O.iv30), cls(-O.iv30, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
-      ['Under / over 50', O.iv1y == null ? '—' : O.iv1y < 50 ? 'Under 50' : 'Over 50', O.iv1y < 50 ? 'good' : 'bad'],
+      ['Under / over 50', O.iv1y == null ? '—' : ivComparison(O.iv1y), ivTone(O.iv1y)],
       ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
-    'IV under 35 = calm, 35–50 = normal, over 50 = expensive. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
+    'IV under 35 = calm, 35 to under 50 = normal, 50 or more = high on this screen. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
 }
 function cards(t){
   const S = DATA[t], C = S.co, V = verdicts(t);
@@ -263,21 +268,9 @@ function analystSummary(C){
   const score = total && counts.reduce((sum,n,i)=>sum+n*(i+1),0)/total;
   const average = total ? `${ratingNames[Math.round(score)-1]} · ${score.toFixed(2)}` : 'No ratings';
   const target = C.target?.targetMeanPrice;
-  return {total, average, counts, target:target>0 ? '$'+f2(target) : 'Unavailable'};
+  const ranked = counts.map((count,i)=>({count, key:ratingKeys[i], name:ratingNames[i]})).sort((a,b)=>b.count-a.count);
+  return {total, average, ranked, target:target>0 ? '$'+f2(target) : 'Unavailable'};
 }
-function stockShortcuts(S){
-  if (!S.co || S.etf) return '';
-  const a = analystSummary(S.co), flags = S.flags, n = flags.length;
-  const passed = flags.filter(f=>f.ok).length, all = passed===n;
-  return `<div class="stock-shortcuts">
-    <button onclick="jumpTab('analysts')"><span>Analyst average ↓</span>
-      <strong>${a.average}${a.total ? ' <small>(1 best)</small>' : ''}</strong><small>Avg. target ${a.target}</small></button>
-    <button onclick="jumpTab('leo')"><span>Leo’s checks ↓</span>
-      <strong class="${n ? (all?'good':'bad') : ''}">${n ? `All pass? ${all?'Yes':'No'}` : 'No data'}</strong>
-      <small>${n ? `${passed}/${n} auto checks passed` : 'No automatic checks'}</small></button>
-    </div>`;
-}
-
 function ticker(t){
   const S = DATA[t], N = lastIdx(S), px = S.c[N], ch = px / S.c[N-1] - 1, C = S.co;
   const sup = S.zones.filter(z => z.kind === 'S')[0], res = S.zones.filter(z => z.kind === 'R')[0];
@@ -293,11 +286,7 @@ function ticker(t){
   if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
   const D = decision(t);
   return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${warnBadge(t,true)}</div>
-  <div class="say">${sentence(t)}.</div>
-  <div class="decision-line"><strong class="status-${D.word}">${D.word}</strong><span>${D.why}</span>
-    <button class="link" onclick="document.getElementById('review').open=true; document.getElementById('review').scrollIntoView()">Review checks ${S.clues?.length ? `${clueCount(S)}/${S.clues.length} clues` : ''} ↓</button>
-  </div>
-  ${stockShortcuts(S)}
+  ${stockCards(t,D)}
   <div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">
       <div role="group" aria-label="Candle interval">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button aria-pressed="${tf===k}" class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}</div>
@@ -424,8 +413,8 @@ function tAnalysts(t){
   return `<div class="grid2"><div class="card"><h2>Ratings · ${a.total} opinions</h2>
       <strong>${a.average}</strong>
       <p class="mute">Each rating counts once. We average the scores from 1 (strong buy) to 5 (strong sell) and show the nearest label.</p>
-      <div class="stack">${ratingKeys.map((k,i) => a.counts[i] ? `<div style="flex:${a.counts[i]};background:${cols[k]}" title="${ratingNames[i]} ${a.counts[i]}"></div>` : '').join('')}</div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">${ratingKeys.map((k,i) => `<span><span class="dot" style="background:${cols[k]}"></span> ${ratingNames[i]} ${a.counts[i]}</span>`).join('')}</div>
+      <div class="stack">${a.ranked.map(({key:k,name,count}) => count ? `<div style="flex:${count};background:${cols[k]}" title="${name} ${count}"></div>` : '').join('')}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">${a.ranked.map(({key:k,name,count}) => `<span><span class="dot" style="background:${cols[k]}"></span> ${name} ${count}</span>`).join('')}</div>
       <h3>Price targets (12 months)</h3>
       <strong>Average ${a.target}</strong>${T.numberOfAnalystOpinions ? ` · ${T.numberOfAnalystOpinions} targets` : ''}${scale}
       <div class="note">${T.targetMeanPrice ? pct((T.targetMeanPrice / px - 1) * 100)+' from the saved close. ' : ''}Targets are estimates and can change.</div></div>
@@ -524,7 +513,13 @@ function tNotes(t){
 }
 function saveNote(t){ store.set('notes:' + t, $('#nt').value); $('#ntok').textContent = 'saved'; }
 function stampNote(){ const el = $('#nt'); el.value = (el.value ? el.value + '\n' : '') + '• ' + new Date().toISOString().slice(0, 10) + ': '; el.focus(); }
-function tick(key, k, v){ const s = store.get(key, {}); s[k] = v; store.set(key, s); if (key.startsWith('before:')) render(); }
+function tick(key, k, v){
+  const s = store.get(key, {});
+  s[k] = v;
+  store.set(key, s);
+  if (key.startsWith('before:')) render();
+  if (key.startsWith('leo:')) $('[data-card=leo]').outerHTML = leoCard(cur);
+}
 
 // ---------- add stock ----------
 function addPage(){
@@ -705,7 +700,7 @@ function render(){
   const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"]')].map(el=>[el.id,el.value]) : [];
   const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
   const samePage = main.dataset.page === cur;
-  if (!samePage) chartOffset = 0;
+  if (!samePage) { chartOffset = 0; range = defaultRange(); }
   main.dataset.page = cur;
   $('#tip').style.display = 'none';
   const top = ['home','calendar','guide'].includes(cur) ? cur : 'stocks';

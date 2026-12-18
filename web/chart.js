@@ -1,6 +1,6 @@
 // Windows use an exclusive end and an offset from the latest available bar.
 let chartOffset = 0;
-const defaultRange = () => innerWidth < 721 ? 21 : 63;
+const defaultRange = () => 250;
 function chartWindow(total){
   const unit = tf === 'W' ? 5 : 1;
   const min = Math.min(total, 5);

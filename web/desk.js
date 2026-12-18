@@ -357,3 +357,143 @@ function calendarPage(){
       ${ev.map(e => `<tr><td>${dayName(e.d)}</td><td style="text-align:left">${esc(e.time)}${eventPast(e) ? '<div class="mute">Time passed</div>' : ''}</td><td style="text-align:left">${esc(e.t)}</td><td class="${e.impact === 'High' ? 'bad' : 'mid'}">${esc(e.impact)}</td><td>${esc(e.fc) || '—'}</td><td>${esc(e.prev) || '—'}</td><td>${e.act ? '<b>' + esc(e.act) + '</b>' : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="mute">Loads with the next nightly update.</td></tr>'}</table>
       <div class="note">Selected US releases only. Actual = the official number on FRED (St. Louis Fed); some releases (ISM, Pending Home Sales, sentiment) have no free source and stay blank.</div></div>`;
 }
+
+// Each stock card opens a short preview, with a link to the full section.
+function stockCard(id, label, face, details, link){
+  return `<div class="quick-cell" data-card="${id}"
+    onpointerleave="if(!this.hasAttribute('data-pinned')) closePreview(this)"
+    onfocusout="if(!this.contains(event.relatedTarget)) closePreview(this)">
+    <button class="quick-face" onpointermove="if(event.pointerType==='mouse' && this.getAttribute('aria-expanded')==='false') openPreview(this.parentElement)"
+      aria-expanded="false" aria-controls="preview-${id}" onclick="openPreview(this.parentElement,true)">
+      <span class="quick-title">${label}</span>${face}</button>
+    <div class="quick-pop" id="preview-${id}" hidden>
+      <div class="quick-body">
+        <div class="quick-head"><b>${label}</b><button aria-label="Close details" onclick="closePreview(this.closest('.quick-cell'),true)">×</button></div>
+        <div class="quick-list" tabindex="0">${details}</div>
+        <button class="link" onclick="jumpStockSection('${id}')">${link} ↓</button>
+      </div>
+    </div></div>`;
+}
+function activePreview(){
+  return document.querySelector('.quick-face[aria-expanded=true]')?.parentElement;
+}
+function closePreview(cell, focus=false){
+  if (!cell) return;
+  cell.removeAttribute('data-pinned');
+  cell.lastElementChild.hidden = true;
+  cell.firstElementChild.setAttribute('aria-expanded','false');
+  if (focus) cell.firstElementChild.focus({preventScroll:true});
+}
+function openPreview(cell,pin=false){
+  if (pin && cell.hasAttribute('data-pinned')) return closePreview(cell);
+  const active = activePreview();
+  if (active && active!==cell) {
+    if (!pin && active.hasAttribute('data-pinned')) return;
+    closePreview(active);
+  }
+  if (pin) cell.setAttribute('data-pinned','');
+  const pop = cell.lastElementChild;
+  cell.firstElementChild.setAttribute('aria-expanded','true');
+  pop.hidden = false;
+  const grid = cell.parentElement;
+  const center = cell.offsetLeft + (cell.offsetWidth - pop.offsetWidth)/2;
+  pop.style.left = Math.max(0, Math.min(grid.clientWidth-pop.offsetWidth,center))+'px';
+  pop.style.top = pin ? '100%' : (cell.offsetTop+cell.offsetHeight)+'px';
+  if (pin && pop.getBoundingClientRect().bottom > innerHeight)
+    grid.scrollIntoView({block:'start'});
+}
+document.addEventListener('pointerdown',e=>{
+  if (!e.target.closest('.quick-cell')) closePreview(activePreview());
+});
+document.addEventListener('keydown',e=>{
+  if (e.key==='Escape') closePreview(activePreview(),true);
+});
+window.addEventListener('resize',()=>closePreview(activePreview()));
+function jumpStockSection(id){
+  closePreview($('[data-card="'+id+'"]'));
+  const panel = {breakout:'setup',clues:'review',company:'fundamentals'}[id];
+  if (!panel) return jumpTab(id);
+  const section = document.getElementById(panel);
+  section.open = true;
+  section.querySelector('summary').focus({preventScroll:true});
+  section.scrollIntoView({block:'start'});
+}
+
+function checkRows(items){
+  return [...items].sort((a,b)=>Number(!!a[1])-Number(!!b[1])).map(([text,ok,value])=>
+    `<div class="quick-check"><b class="${ok?'good':ok==null?'mute':'bad'}">${ok?'✓':ok==null?'—':'✕'}</b>
+       <span>${esc(text)}${value?` <b>${esc(value)}</b>`:''}</span></div>`).join('');
+}
+function leoCard(t){
+  const flags = DATA[t].flags, n = flags.length, passed = flags.filter(f=>f.ok).length;
+  const saved = store.get('leo:'+t,{});
+  const manual = MANUAL.map(([key,label])=>[label.split(':')[0], !!saved[key]]);
+  const pending = manual.filter(([,done])=>!done).length;
+  const automatic = ok=>checkRows(flags.filter(f=>f.ok===ok).map(f=>[f.txt,ok]));
+  const manualList = done=>manual.filter(([,ok])=>ok===done).map(([label])=>
+    `<div class="quick-check"><b class="${done?'good':'pending'}">${done?'✓':'□'}</b>${esc(label)}</div>`).join('');
+  return stockCard('leo','Leo’s checks',
+    `<strong class="${!n?'mute':passed===n?'good':'pending'}">${n?passed+'/'+n+' passed':'No auto data'}</strong>
+     <small>${pending?pending+' to check by hand':'Manual checks done'}</small>`,
+    `<b>All automatic checks passed? ${n?passed===n?'Yes':'No':'No data'}</b>
+     ${automatic(false)}
+     ${pending?'<h3>Still to check by hand</h3>'+manualList(false):''}
+     ${passed?'<h3>Passed automatically</h3>'+automatic(true):''}
+     ${pending<manual.length?'<h3>Checked by hand</h3>'+manualList(true):''}`,
+    'View Leo’s checklist');
+}
+function ivComparison(v){
+  return v==null?'No data':v===50?'At 50':v<50?'Under 50':'Over 50';
+}
+function ivTone(v){
+  return v==null?'mute':v===50?'pending':v<50?'good':'bad';
+}
+function stockIVCard(t){
+  const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {};
+  const nearest=O.atm.filter(a=>a.exp>TODAY && a.iv!=null).sort((a,b)=>a.days-b.days)[0];
+  const quote=(v,exp,fallback,date)=>v!=null && exp>=TODAY ? [v,exp] : date>=TODAY ? [fallback,date] : [null,null];
+  const near=quote(q.ivW,q.ivWExp,nearest?.iv,nearest?.exp);
+  const far=quote(q.ivL,q.ivLExp,O.iv1y,O.iv1yExp);
+  const sample=O.leaps.find(l=>l.exp>=TODAY && l.iv!=null);
+  const line=(label,v)=>`<span class="quick-iv">${label} <b class="${ivTone(v)}">${v==null?'—':num(v)+'% '+(v===50?'= 50':v<50?'&lt; 50':'&gt; 50')}</b></span>`;
+  const detail=(label,[v,exp])=>`<div class="q"><span>${label}<br><small>${esc(exp)}</small></span>
+    <b class="${ivTone(v)}">${v==null?'':num(v)+'% · '}${ivComparison(v)}</b></div>`;
+  return stockCard('options','IV vs 50%',
+    line('Near',near[0])+line('LEAPS',far[0]),
+    `Near uses the closest available expiry. LEAPS uses about one year. Both use strikes near the stock price.
+     ${detail('Near',near)}${detail('LEAPS',far)}
+     ${sample?detail('Saved $'+f2(sample.strike)+' call',[sample.iv,sample.exp]):''}
+     <p class="mute">${q.ivAt && (q.ivWExp===near[1] || q.ivLExp===far[1])?'IV update · '+esc(newsTime(q.ivAt)):'Saved quotes · '+esc(DATA[t].fetched)}</p>`,
+    'View options');
+}
+function stockCards(t,D){
+  const S=DATA[t], C=S.co, clues=S.clues||[], count=clueCount(S), V=verdicts(t);
+  const state=S.group==='knife'?'Wait for higher low':S.status==='setting_up'?'Near breakout':
+    S.status==='breakout'?'Wait for close':STATUS[S.status];
+  const breakout=stockCard('breakout','Breakout',
+    `<strong class="status-${D.word}">${D.word}</strong><small>${state}</small>`,
+    `<b>${D.word} · ${esc(D.why)}</b><p>${esc(sentence(t))}.</p>
+     ${S.bo?.i!=null && S.status==='breakout'?`Wait for a daily close above $${f2(S.h[S.bo.i])}.`:
+       S.fall && !S.fall.stale && S.fall.brk==null?`Falling line at the last close · $${f2(lineAt(S.fall,lastIdx(S)))}`:''}`,
+    'View setup details');
+  const clueCard=stockCard('clues','Chart clues',
+    `<strong class="${!clues.length?'mute':count>=3?'good':'pending'}">${clues.length?count+'/'+clues.length+' agree':'No data'}</strong>
+     <small>${clues.length?count===clues.length?'All agree':(clues.length-count)+' missing':'No clues available'}</small>`,
+    clues.length?checkRows(clues.map(c=>[c.k,c.ok]))+'<p class="mute">At least 3 clues must agree for Ready.</p>':'No clues available.',
+    'Review all checks');
+  const cards=[breakout,clueCard];
+  if (C && !S.etf){
+    const a=analystSummary(C);
+    cards.push(stockCard('company','Company',
+      `<strong class="${V.co[1]}">${V.co[0]}</strong><small>${V.price[0]}</small>`,
+      checkRows(V.tests)+`<p>${V.price[0]}${V.price[2]}</p>`,'View fundamentals'),
+      leoCard(t),
+      stockCard('analysts','Analyst rating',
+        `<strong>${a.average}</strong><small>Avg. target ${a.target}</small>`,
+        `<b>${a.total} ratings · ${a.average}</b>${a.ranked.map(r=>
+          `<div class="quick-rating">${r.name}<span><i style="width:${100*r.count/(a.total||1)}%"></i></span><b>${r.count}</b></div>`).join('')}
+         <p class="mute">1 is strong buy. 5 is strong sell.</p>`,'View analyst ratings'));
+  }
+  cards.push(stockIVCard(t));
+  return `<div class="stock-cards${cards.length===3?' compact':''}">${cards.join('')}</div>`;
+}
