@@ -172,11 +172,19 @@ function decision(t){
   else { word = 'Watch'; why = soon ? 'earnings first' : ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : 'finish your checklist'; }
   return {word, why, rows, mk};
 }
-function decisionBox(t){
-  const D = decision(t), col = {Ready:'var(--up)', Watch:'var(--blue)', Skip:'var(--grey)'}[D.word];
-  return `<div class="card dec"><div><div class="word" style="background:${col}">${D.word}</div><div class="why mute">${D.why}</div></div>
+function decisionBox(t, D){
+  const clues = DATA[t].clues || [];
+  const groups = [true,false].map(ok => {
+    const items = clues.filter(c=>c.ok===ok);
+    return `<div class="clue-group"><b class="${ok?'good':'mute'}">${ok?'Agree':'Do not agree'} · ${items.length}</b>
+      <ul>${items.map(c=>`<li>${esc(c.k==='RSI bullish divergence' ? 'Bullish RSI divergence (low in last 20 sessions)' : c.k)}</li>`).join('')}</ul></div>`;
+  }).join('');
+  return `<div class="card dec"><div class="review-clues">
+    <h2>${clues.length ? `${clueCount(DATA[t])} of ${clues.length} bullish clues agree` : 'Clues unavailable'}</h2>
+    ${clues.length ? groups : ''}
+    <div class="note">Ready needs at least three clues. A missing clue does not mean the price will fall.</div></div>
     <div>${D.rows.map(([q, c, txt]) => `<div class="q"><span><span class="mk ${c}">${D.mk(c)}</span>${q}</span><span class="v ${c}">${txt}</span></div>`).join('')}
-    <div class="note" style="margin-top:6px">Ready = breakout confirmed on good volume, 3+ clues, market not falling, no earnings in 14 days, checklist done. It is not a buy signal: our tests found the chart lines alone have no edge.</div></div></div>`;
+    <div class="note" style="margin-top:6px">Ready also needs a confirmed breakout with volume, a market that isn’t falling, no earnings in 14 days and a completed checklist. It means review the idea before deciding.</div></div></div>`;
 }
 
 function sentence(t){
@@ -226,22 +234,48 @@ function qcard(title, v, rows, foot){
 }
 const cls = (x, good, bad) => x == null ? '' : x >= good ? 'good' : x <= bad ? 'bad' : 'mid';
 
-function cards(t){
-  const S = DATA[t], C = S.co, O = S.opt, V = verdicts(t);
-  const opt = qcard('Options cheap?', V.opt, [['IV, 30 days', num(O.iv30), cls(-O.iv30, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
+function optionSummary(t){
+  const O = DATA[t].opt, V = verdicts(t);
+  return qcard('Option prices', V.opt, [['IV, 30 days', num(O.iv30), cls(-O.iv30, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
       ['Under / over 50', O.iv1y == null ? '—' : O.iv1y < 50 ? 'Under 50' : 'Over 50', O.iv1y < 50 ? 'good' : 'bad'],
       ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
     'IV under 35 = calm, 35–50 = normal, over 50 = expensive. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
-  if (!C) return `<div class="grid3">${qcard('Good company?', ['ETF', 'mid'], [['What it is', 'a basket of stocks']], 'An ETF has no single company to check. Look at the chart and options.')}
-     ${qcard('Fair price?', ['—', 'mid'], [['P/E of the basket', '—']], 'Valuation for ETFs is not in this mock.')}${opt}</div>`;
-  return `<div class="grid3">
-    ${qcard('Good company?', V.co, [['Revenue growth (latest quarter vs a year ago)', pct(V.growth), cls(V.growth, 10, 0)], ['Operating margin', num(C.om) + '%', cls(C.om, 15, 5)],
+}
+function cards(t){
+  const S = DATA[t], C = S.co, V = verdicts(t);
+  if (!C) return S.etf ? '<p class="mute">This fund holds a basket of stocks. Single-company checks do not apply.</p>' : '<p class="mute">Company data unavailable.</p>';
+  const missed = S.flags.filter(f=>!f.ok).length;
+  return `<div class="grid2">
+    ${qcard('Good company?', V.co, [[C.q.at(-1)?.yoy != null ? 'Sales growth vs same quarter last year' : 'Annual sales growth', pct(V.growth), cls(V.growth, 10, 0)], ['Operating margin', num(C.om) + '%', cls(C.om, 15, 5)],
       ['Free cash flow, 12 months', B(C.fcf), C.fcf > 0 ? 'good' : 'bad'], ['Cash vs profit', C.ocf != null && C.ni != null ? (C.ocf >= C.ni ? 'cash ≥ profit' : 'cash < profit') : '—', C.ocf >= C.ni ? 'good' : 'bad'],
-      ['Leo\'s checks failed', S.flags.filter(f => !f.ok).length + ' of ' + S.flags.length, S.flags.filter(f => !f.ok).length <= 1 ? 'good' : 'bad']],
-      'Strong = 4–5 of these 5 are fine. A rough guide, not tested.')}
-    ${qcard('Fair price?', V.price, [['P/E, last 12 months', num(C.pe)], ['Forward P/E (next 12 months)', num(C.fpe)], ['PEG', num(C.peg, 2)], ['Price / free cash flow', num(C.pfcf)], ['Analyst target (average)', C.target.targetMeanPrice ? '$' + f2(C.target.targetMeanPrice) + ' (' + pct((C.target.targetMeanPrice / S.c[lastIdx(S)] - 1) * 100) + ')' : '—']],
-      'Under 18 forward P/E = cheap-ish, 18–30 = fair, over 30 = rich. Compare with its own history, not one number.')}
-    ${opt}</div>`;
+      ['Leo\'s checks failed', S.flags.length ? missed+' of '+S.flags.length : '—', missed ? 'bad' : S.flags.length ? 'good' : '']],
+      'Strong means at least 4 of 5 pass. The company score allows one missed Leo check.')}
+    ${qcard('Fair price?', V.price, [['P/E, last 12 months', num(C.pe)], ['Forward P/E (next 12 months)', num(C.fpe)], ['PEG', num(C.peg, 2)], ['Price / free cash flow', num(C.pfcf)], ['Analyst target (average)', C.target?.targetMeanPrice ? '$' + f2(C.target.targetMeanPrice) + ' (' + pct((C.target.targetMeanPrice / S.c[lastIdx(S)] - 1) * 100) + ')' : '—']],
+      S.peHist && C.pe > 0 ? `Current P/E compared with its historical median of ${num(S.peHist.median)}.` : 'We use forward P/E when available, then trailing P/E. Below 18 is low and above 30 is high in this screen.')}
+  </div>`;
+}
+
+const ratingKeys = ['strongBuy','buy','hold','sell','strongSell'];
+const ratingNames = ['Strong buy','Buy','Hold','Sell','Strong sell'];
+function analystSummary(C){
+  const counts = ratingKeys.map(k=>Number(C.rec?.[k]) || 0);
+  const total = counts.reduce((a,b)=>a+b,0);
+  const score = total && counts.reduce((sum,n,i)=>sum+n*(i+1),0)/total;
+  const average = total ? `${ratingNames[Math.round(score)-1]} · ${score.toFixed(2)}` : 'No ratings';
+  const target = C.target?.targetMeanPrice;
+  return {total, average, counts, target:target>0 ? '$'+f2(target) : 'Unavailable'};
+}
+function stockShortcuts(S){
+  if (!S.co || S.etf) return '';
+  const a = analystSummary(S.co), flags = S.flags, n = flags.length;
+  const passed = flags.filter(f=>f.ok).length, all = passed===n;
+  return `<div class="stock-shortcuts">
+    <button onclick="jumpTab('analysts')"><span>Analyst average ↓</span>
+      <strong>${a.average}${a.total ? ' <small>(1 best)</small>' : ''}</strong><small>Avg. target ${a.target}</small></button>
+    <button onclick="jumpTab('leo')"><span>Leo’s checks ↓</span>
+      <strong class="${n ? (all?'good':'bad') : ''}">${n ? `All pass? ${all?'Yes':'No'}` : 'No data'}</strong>
+      <small>${n ? `${passed}/${n} auto checks passed` : 'No automatic checks'}</small></button>
+    </div>`;
 }
 
 function ticker(t){
@@ -255,14 +289,15 @@ function ticker(t){
   const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
   const earn = dateConflict(t) ? 'Verify earnings date' : C && C.next && C.next >= TODAY ? `${C.next} (${days(TODAY, C.next) === 0 ? 'today' : days(TODAY, C.next) === 1 ? 'tomorrow' : days(TODAY, C.next) + ' days'}) · ${reportText(t)}` + (C.nextEps != null ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
   const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
-    .filter(x => !(S.etf && ['company','analysts','leo'].includes(x[0])));
+    .filter(x => !((S.etf || !C) && ['company','analysts','leo'].includes(x[0])));
   if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
   const D = decision(t);
   return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${warnBadge(t,true)}</div>
   <div class="say">${sentence(t)}.</div>
   <div class="decision-line"><strong class="status-${D.word}">${D.word}</strong><span>${D.why}</span>
-    <button class="link" onclick="document.getElementById('review').open=true; document.getElementById('review').scrollIntoView()">Review checks ↓</button>
+    <button class="link" onclick="document.getElementById('review').open=true; document.getElementById('review').scrollIntoView()">Review checks ${S.clues?.length ? `${clueCount(S)}/${S.clues.length} clues` : ''} ↓</button>
   </div>
+  ${stockShortcuts(S)}
   <div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">
       <div role="group" aria-label="Candle interval">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button aria-pressed="${tf===k}" class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}</div>
@@ -281,14 +316,17 @@ function ticker(t){
       <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candle labels'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].filter(([k])=>tf==='D'||['zones','w200','e821','vol','rsi'].includes(k)).map(([k, n]) => `<button aria-pressed="${layers[k]}" class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
     </details></div>
     <div class="card ladder"><h2>Price levels</h2>${ladder(S)}</div></div>
+  <details class="card fold" id="fundamentals" open><summary>Fundamentals and valuation</summary>${cards(t)}
+    ${C && !S.etf ? `<button class="link" onclick="jumpTab('company')">Company results by quarter or year ↓</button>` : ''}</details>
+  <details id="review" class="card fold" open><summary>Review checks <small class="status-${D.word}">${D.word} · ${D.why}</small></summary>${decisionBox(t,D)}
+    <button class="link" onclick="jumpTab('before')">Open my checklist →</button></details>
   ${rsiPanel(t)}
   ${structureCard(t)}
   ${smcCard(t)}
-  <details id="review" class="card fold"><summary>Review checks <small>${D.word}</small></summary>${decisionBox(t)}
-    <button class="link" onclick="setTab('before'); document.querySelector('.tabs').scrollIntoView()">Open my checklist →</button></details>
-  <details id="performance" class="card fold"><summary>Price moves and chart clues</summary>${moveTiles(t)}${evidenceCard(S)}</details>
-  <details id="trade-options" class="card fold"><summary>Options trade plan</summary>${planCard(t)}</details>
-  <details id="setup" class="card fold"><summary>Setup details</summary><div class="setup">
+  <details id="performance" class="card fold"><summary>Price moves and patterns</summary>${moveTiles(t)}${evidenceCard(S)}</details>
+  <details id="trade-options" class="card fold"><summary>Options trade plan</summary>${planCard(t)}${optionSummary(t)}</details>
+  <details id="setup" class="card fold"><summary>Setup details</summary>
+    <p class="mute">Use these numbers to check where the idea could work or fail. For example, a close below $95 would break support if the support zone were $95–$97.</p><div class="setup">
     <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute"> (saved price)</span></div>
     <div>52-week range</div><div>${f2(S.lo52)} – ${f2(S.hi52)} · ${S.pos52 < .33 ? 'near the low' : S.pos52 > .67 ? 'near the high' : 'mid-range'} (${Math.round(S.pos52*100)}%)</div>
     <div>Daily range (ATR 14)</div><div>${f2(S.atr)} = ${(S.atr/px*100).toFixed(1)}% of price</div>
@@ -303,23 +341,38 @@ function ticker(t){
     <div>Invalidation</div><div>${inval}</div>
     <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></details>
   <details class="card fold" id="headlines"><summary>Earnings and news</summary><div class="grid2">${earnCard(t)}${newsCard(t)}</div></details>
-  <details class="card fold" id="fundamentals"><summary>Fundamentals and valuation</summary>${cards(t)}</details>
   <div class="tabs">${tabs.map(([k, n]) => `<button class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</button>`).join('')}</div>
   <div id="tab">${({company:tCompany, analysts:tAnalysts, options:tOptions, leo:tLeo, before:tBefore, notes:tNotes})[tab](t)}</div>
   <div class="note">Lines and zones are drawn by our own rule from swing points (5 candles each side) on daily wicks. They are a map, not a signal: the 2-year test of this breakout rule found no edge. Company numbers: Yahoo, latest quarter ${C ? C.lastQ + (days(C.lastQ, TODAY) > 130 ? ' <b class="bad">(Yahoo is missing the newest quarter)</b>' : '') : '—'}; check against the 10-Q / 10-K before you rely on them.</div>`;
 }
 
 // ---------- tabs ----------
-function bars(items, fmt, h = 120){
-  const W = 520, n = items.length, max = Math.max(...items.map(x => Math.abs(x.v || 0)), 1), bw = W / n * .6;
-  return `<svg width="100%" viewBox="0 0 ${W} ${h + 30}">${items.map((x, i) => { const bh = Math.abs(x.v || 0) / max * h, X = (i + .5) * W / n;
-    return `<rect x="${X - bw/2}" y="${h - bh + 14}" width="${bw}" height="${bh}" rx="3" fill="${x.v < 0 ? 'var(--dn)' : x.col || 'var(--blue)'}" opacity=".85"><title>${x.lab}: ${fmt(x.v)}</title></rect>
-      <text x="${X}" y="${h - bh + 10}" text-anchor="middle" style="fill:var(--ink)">${fmt(x.v)}</text><text x="${X}" y="${h + 28}" text-anchor="middle">${x.lab}</text>`; }).join('')}</svg>`;
+let companyPeriod = 'quarter';
+function changePeriod(period){
+  companyPeriod = period;
+  const panel = $('#company-history');
+  panel.innerHTML = companyHistory(DATA[cur].co);
+  prepareControls(panel);
+  panel.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
 }
-function tCompany(t){
-  const C = DATA[t].co, Q = C.q, Y = C.years;
-  const qlab = d => d.slice(2, 7);
-  return `<div class="grid2"><div class="card"><h2>Revenue per quarter</h2>${bars(Q.map(x => ({lab: qlab(x.d), v: x.rev})), B)}
+function companyHistory(C){
+  const Q = C.q || [], Y = C.years || [];
+  const year = Y.length>0 && (companyPeriod==='year' || !Q.length);
+  const rows = year ? Y : Q;
+  const qlab = d => new Date(d+'T00:00:00Z').toLocaleDateString('en-US',{month:'short',year:'2-digit',timeZone:'UTC'});
+  const peak = Math.max(1,...rows.map(x=>Math.abs(x.rev || 0)));
+  const chart = rows.map(x=>`<div><b>${B(x.rev)}</b>
+    <div class="rev-bar ${x.rev<0?'loss':''}" style="height:${Math.abs(x.rev||0)*96/peak}px"></div>
+    <span>${year?x.d.slice(0,4):qlab(x.d)}</span></div>`).join('');
+  const table = year ? `<table><tr><th>Fiscal year end</th>${Y.map(x => `<th>${x.d.slice(0, 7)}</th>`).join('')}</tr>
+    <tr><td>Revenue</td>${Y.map(x => `<td>${B(x.rev)}</td>`).join('')}</tr>
+    <tr><td>Growth</td>${Y.map(x => `<td class="${cls(x.g, 10, 0)}">${pct(x.g)}</td>`).join('')}</tr>
+    <tr><td>Gross margin</td>${Y.map(x => `<td>${num(x.gm)}%</td>`).join('')}</tr>
+    <tr><td>Operating margin</td>${Y.map(x => `<td>${num(x.om)}%</td>`).join('')}</tr>
+    <tr><td>Net profit</td>${Y.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
+    <tr><td>Operating cash</td>${Y.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
+    <tr><td>Capex</td>${Y.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
+    <tr><td>Shares</td>${Y.map(x => `<td>${x.sh ? (x.sh/1e9).toFixed(2) + 'B' : '—'}</td>`).join('')}</tr></table>` : `
       <table><tr><th>Quarter end</th>${Q.map(x => `<th>${qlab(x.d)}</th>`).join('')}</tr>
       <tr><td>Revenue</td>${Q.map(x => `<td>${B(x.rev)}</td>`).join('')}</tr>
       <tr><td>vs last quarter</td>${Q.map(x => `<td class="${cls(x.qoq, 0.01, -0.01)}">${pct(x.qoq)}</td>`).join('')}</tr>
@@ -328,8 +381,19 @@ function tCompany(t){
       <tr><td>Net profit</td>${Q.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
       <tr><td>Operating cash</td>${Q.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
       <tr><td>Capex</td>${Q.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
-      <tr><td>Free cash</td>${Q.map(x => `<td class="${x.fcf < 0 ? 'bad' : ''}">${B(x.fcf)}</td>`).join('')}</tr></table>
-      <div class="note">Yahoo keeps 5 quarters. A missing quarter shows as a gap in "vs a year ago".</div></div>
+      <tr><td>Free cash</td>${Q.map(x => `<td class="${x.fcf < 0 ? 'bad' : ''}">${B(x.fcf)}</td>`).join('')}</tr></table>`;
+  return `<div class="history-head"><h2>Revenue</h2>
+    <div role="group" aria-label="Company results">
+      ${[['quarter','Quarter',Q],['year','Year',Y]].map(([k,label,values])=>`<button onclick="changePeriod('${k}')" ${!values.length?'disabled':''}
+        aria-pressed="${!!rows.length && (year?'year':'quarter')===k}">${label}</button>`).join('')}
+    </div></div>
+    ${rows.length ? `<div class="rev-chart" aria-hidden="true">${chart}</div>
+      <p class="mute">${year?'Fiscal years':'Quarters'} ending ${rows[0].d.slice(0,7)} – ${rows.at(-1).d.slice(0,7)}</p>
+      ${table}` : '<p class="mute">Revenue history is unavailable.</p>'}`;
+}
+function tCompany(t){
+  const C = DATA[t].co;
+  return `<div class="grid2"><div class="card" id="company-history">${companyHistory(C)}</div>
     <div class="card"><h2>Every $1 of sales</h2>
       <div class="q"><span class="mute">Spent to run the business</span><span class="v">$${num(C.cost1sale, 2)}</span></div>
       <div class="q"><span class="mute">Left as operating profit</span><span class="v good">$${C.cost1sale == null ? '—' : (1 - C.cost1sale).toFixed(2)}</span></div>
@@ -346,31 +410,25 @@ function tCompany(t){
       <h3>Safety</h3>
       <div class="q"><span class="mute">Cash · debt</span><span class="v">${B(C.cash)} · ${B(C.debt)}</span></div>
       <div class="q"><span class="mute">Debt / equity · current ratio</span><span class="v">${num(C.de, 2)} · ${num(C.cr, 2)}</span></div></div></div>
-  <div class="card" style="margin-top:14px"><h2>By year</h2><table><tr><th>Fiscal year end</th>${Y.map(x => `<th>${x.d.slice(0, 7)}</th>`).join('')}</tr>
-    <tr><td>Revenue</td>${Y.map(x => `<td>${B(x.rev)}</td>`).join('')}</tr>
-    <tr><td>Growth</td>${Y.map(x => `<td class="${cls(x.g, 10, 0)}">${pct(x.g)}</td>`).join('')}</tr>
-    <tr><td>Gross margin</td>${Y.map(x => `<td>${num(x.gm)}%</td>`).join('')}</tr>
-    <tr><td>Operating margin</td>${Y.map(x => `<td>${num(x.om)}%</td>`).join('')}</tr>
-    <tr><td>Net profit</td>${Y.map(x => `<td>${B(x.ni)}</td>`).join('')}</tr>
-    <tr><td>Operating cash</td>${Y.map(x => `<td>${B(x.ocf)}</td>`).join('')}</tr>
-    <tr><td>Capex</td>${Y.map(x => `<td>${B(x.capex == null ? null : -x.capex)}</td>`).join('')}</tr>
-    <tr><td>Shares</td>${Y.map(x => `<td>${x.sh ? (x.sh/1e9).toFixed(2) + 'B' : '—'}</td>`).join('')}</tr></table></div>${secCard(DATA[t])}`;
+  ${secCard(DATA[t])}`;
 }
 function tAnalysts(t){
-  const S = DATA[t], C = S.co, R = C.rec, tot = Object.values(R).reduce((a, b) => a + b, 0) || 1, px = S.c[lastIdx(S)], T = C.target;
+  const S = DATA[t], C = S.co, a = analystSummary(C), px = S.c[lastIdx(S)], T = C.target || {};
   const cols = {strongBuy:'var(--up)', buy:'#6cc59a', hold:'var(--grey)', sell:'#ef9a94', strongSell:'var(--dn)'};
-  const names = {strongBuy:'Strong buy', buy:'Buy', hold:'Hold', sell:'Sell', strongSell:'Strong sell'};
   let scale = '';
-  if (T.targetLowPrice && T.targetHighPrice) { const lo = Math.min(T.targetLowPrice, px) * .95, hi = Math.max(T.targetHighPrice, px) * 1.02, P = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%';
+  if (T.targetLowPrice && T.targetHighPrice && T.targetMeanPrice) { const lo = Math.min(T.targetLowPrice, px) * .95, hi = Math.max(T.targetHighPrice, px) * 1.02, P = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%';
     scale = `<div style="position:relative;height:56px;margin:10px 0"><div style="position:absolute;top:24px;left:${P(T.targetLowPrice)};right:calc(100% - ${P(T.targetHighPrice)});height:6px;background:var(--grid);border-radius:3px"></div>
       ${[[T.targetLowPrice,'low'],[T.targetMeanPrice,'average'],[T.targetHighPrice,'high']].map(([v, n]) => `<div style="position:absolute;left:${P(v)};top:18px;transform:translateX(-50%);text-align:center;font-size:11px"><div style="width:3px;height:18px;background:var(--blue);margin:0 auto"></div>${n}<br>$${v.toFixed(0)}</div>`).join('')}
       <div style="position:absolute;left:${P(px)};top:0;transform:translateX(-50%);font-size:11px;font-weight:600">now $${px.toFixed(0)}<div style="width:3px;height:26px;background:var(--ink);margin:0 auto"></div></div></div>`; }
   const E = C.est, ek = [['0q','This quarter'],['+1q','Next quarter'],['0y','This year'],['+1y','Next year']];
-  return `<div class="grid2"><div class="card"><h2>Ratings · ${T.numberOfAnalystOpinions || tot} analysts</h2>
-      <div class="stack">${Object.keys(cols).map(k => R[k] ? `<div style="flex:${R[k]};background:${cols[k]}" title="${names[k]} ${R[k]}"></div>` : '').join('')}</div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">${Object.keys(cols).map(k => `<span><span class="dot" style="background:${cols[k]}"></span> ${names[k]} ${R[k]}</span>`).join('')}</div>
-      <h3>Price targets (12 months)</h3>${scale}
-      <div class="note">Average target ${T.targetMeanPrice ? pct((T.targetMeanPrice / px - 1) * 100) : '—'} from today. Analysts are often late and mostly say buy; use the changes more than the level.</div></div>
+  return `<div class="grid2"><div class="card"><h2>Ratings · ${a.total} opinions</h2>
+      <strong>${a.average}</strong>
+      <p class="mute">Each rating counts once. We average the scores from 1 (strong buy) to 5 (strong sell) and show the nearest label.</p>
+      <div class="stack">${ratingKeys.map((k,i) => a.counts[i] ? `<div style="flex:${a.counts[i]};background:${cols[k]}" title="${ratingNames[i]} ${a.counts[i]}"></div>` : '').join('')}</div>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;font-size:12px">${ratingKeys.map((k,i) => `<span><span class="dot" style="background:${cols[k]}"></span> ${ratingNames[i]} ${a.counts[i]}</span>`).join('')}</div>
+      <h3>Price targets (12 months)</h3>
+      <strong>Average ${a.target}</strong>${T.numberOfAnalystOpinions ? ` · ${T.numberOfAnalystOpinions} targets` : ''}${scale}
+      <div class="note">${T.targetMeanPrice ? pct((T.targetMeanPrice / px - 1) * 100)+' from the saved close. ' : ''}Targets are estimates and can change.</div></div>
     <div class="card"><h2>What analysts expect</h2><table><tr><th></th><th>EPS est.</th><th>vs year ago</th><th>Revenue est.</th><th>vs year ago</th><th>Analysts</th></tr>
       ${ek.map(([k, n]) => `<tr><td>${n}</td><td>${num(E[k].eps, 2)}</td><td class="${cls(E[k].epsG, 10, 0)}">${pct(E[k].epsG)}</td><td>${B(E[k].rev)}</td><td class="${cls(E[k].revG, 10, 0)}">${pct(E[k].revG)}</td><td>${E[k].n || '—'}</td></tr>`).join('')}</table>
       <h3>Last earnings: actual vs expected EPS</h3><table><tr><th>Date</th><th>Expected</th><th>Actual</th><th>Surprise</th></tr>
@@ -412,7 +470,7 @@ const MANUAL = [['backlog','Backlog / orders: is the signed backlog growing? (si
   ['debtdue','Debt due in the next 12 months vs cash and free cash']];
 function tLeo(t){
   const S = DATA[t], key = 'leo:' + t, saved = store.get(key, {});
-  return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${S.flags.map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
+  return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${S.flags.length ? '<p class="mute">Items to review come first.</p>' : 'No checks available.'}${[...S.flags].sort((a,b)=>a.ok-b.ok).map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
       <div class="note">From the Leo Cui transcripts (cash beats profit, debt vs cash, dilution, margins, peak earnings). The cut-offs are mine, not tested.</div></div>
     <div class="card"><h2>Check by hand (in the 10-K / 10-Q)</h2>${MANUAL.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}
       <div class="note">Sign in to keep your ticks on every device.</div></div></div>`;
@@ -439,6 +497,7 @@ function tBefore(t){
   const key = 'before:' + t, saved = store.get(key, {}), S = DATA[t], px = S.c[lastIdx(S)], sup = S.zones.filter(z => z.kind === 'S')[0];
   const {groups, options, done, n} = checklist(t);
   return `<div class="grid2"><div class="card"><h2>Checklist for ${t} <span class="mute" style="font-weight:400">${done} of ${n} ticked</span></h2>
+      <p class="mute">Use this final check when you have a trade in mind. Can you explain the risk? For example, 10 shares falling from $100 to $95 would lose $50 before costs.</p>
       <div class="check-mode"><button class="${!options?'on':''}" aria-pressed="${!options}" onclick="setMode('${t}',false)">Shares</button>
       <button class="${options?'on':''}" aria-pressed="${options}" onclick="setMode('${t}',true)">Options (LEAPS)</button></div>
       ${groups.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
@@ -611,6 +670,12 @@ function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r /
 function tog(k){ layers[k] = !layers[k]; render(); }
 
 function setTab(k){ tab = k; render(); }
+function jumpTab(k){
+  setTab(k);
+  const active = $('.tabs button.on');
+  active.focus({preventScroll:true});
+  $('.tabs').scrollIntoView({block:'start'});
+}
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function prepareControls(main){
   // Keep headings and explanations stationary when swiping across wide tables.
@@ -650,7 +715,9 @@ function render(){
   });
   $('#nav').hidden = top !== 'stocks';
   $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
-  if (samePage && $('#layers')) $('#layers').open = open.includes('layers');
+  if (samePage) {
+    for (const panel of main.querySelectorAll('details[open][id]')) panel.open = open.includes(panel.id);
+  }
   prepareControls(main);
   for (const [id,value] of draft) {
     const el = document.getElementById(id);

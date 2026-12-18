@@ -27,6 +27,7 @@ function rsiPanel(t){
   return `<details class="card fold" id="rsi"><summary><span>Daily RSI divergence
     ${signals.length ? signals.map(q=>`<small><b class="${q.bull?'good':'bad'}">${q.bull?'Bullish':'Bearish'}</b> · Confirmed ${esc(q.date)}</small>`).join('') :
     '<small>No confirmed pair in 90 sessions</small>'}</span></summary>
+    <p>Is the move losing strength? If the stock falls from a $100 low to $95 but RSI rises from 25 to 33, selling may be slowing. The reverse can happen at highs.</p>
     ${signals.map(q=>{
       const series=q.bull?s.l:s.h;
       return `<div class="rsi-pair"><b>${q.bull?'Lower price low · Higher RSI low':'Higher price high · Lower RSI high'}</b>

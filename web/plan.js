@@ -75,7 +75,7 @@ function planCard(t){
   const view = store.get('view:' + t, null), why = store.get('why:' + t, ''), wrong = store.get('wrong:' + t, '');
   const acc = store.get('acc', ''), risk = store.get('risk', 2), L = ivLevel(S);
   const buttons = `<div class="tools" style="margin:0 0 8px">${VIEWS.map(([k, n]) => `<button class="${view === k ? 'on' : ''}" onclick="setPlan('view:${t}','${k}')">${n}</button>`).join('')}</div>`;
-  const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
+  const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><p class="mute">Check the cost and risk before deciding. For example, a $100 call bought for $3 per share breaks even at $103 at expiry before fees. You can lose the entire premium.</p><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
   if (!view) return head + `<div class="note">Pick one and the card fills in. "I don't know" means no trade.</div></div>`;
 
   const I = idea(view, L.k), K = contract(S, I.kind), level = L.k ? IVWORD[L.k] : ['Unknown', 'mid'];

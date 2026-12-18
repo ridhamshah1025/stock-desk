@@ -69,7 +69,7 @@ function smcCard(t) {
     <div>Protected ${e.bias>0?'low':'high'} ${dollars(e.protected)}
     ${e.kind==='IDM' ? ' · Break level '+dollars(e.target) : ' · Crossed '+dollars(e.price)}</div>
     ${e.kind==='BOS' ? '<div>Sweep on '+esc(e.sweep)+'</div>' : ''}</div>` : '';
-  return card('Daily · Research', `${latest}
+  return card('Daily · Research', `<p>Did this Smart Money Concepts pattern beat an ordinary start over the next 10 trading days? For example, an average gain of 1% trails an all-starts gain of 2%.</p>${latest}
     <div class="study-pick">
     <label>Compare<select id="study-scope" onchange="changeStudy(this)">
       <option value="list">Watchlist</option><option value="one" ${studyScope==='one'?'selected':''}>${esc(t)} only</option></select></label>

@@ -22,7 +22,6 @@ const clueCount = S => (S.clues || []).filter(c => c.ok).length;
 const marketDown = S => (S.market || []).length > 0 && S.market.filter(m => m.t === 'Down').length * 2 > S.market.length;
 function extraRows(S){
   const rows = [];
-  if (S.clues) { const n = clueCount(S); rows.push(['Clues', n >= 3 ? 'good' : n === 2 ? 'mid' : 'bad', n + ' of 5 agree']); }
   if (S.market && S.market.length) rows.push(['Market', marketDown(S) ? 'bad' : S.market.every(m => m.t === 'Up') ? 'good' : 'mid', S.market.map(m => m.k + ' ' + (m.t || '—').toLowerCase()).join(' · ')]);
   if (S.bo) rows.push(['Breakout checks', S.bo.volOk && S.bo.strong ? 'good' : 'mid',
     (S.bo.vol == null ? 'volume ?' : 'volume ' + S.bo.vol + '×' + (S.bo.volOk ? '' : ' (weak)')) + ' · ' + (S.bo.strong ? 'strong close' : 'weak close') + ' · ' + (S.bo.retest != null ? 'retest held' : 'no retest yet')]);
@@ -33,9 +32,7 @@ function evidenceCard(S){
   const tails = S.tails.filter(q => q.i >= S.c.length - 10).map(q => ({i:q.i, k: q.k === 'BT' ? 'Bottoming tail (big volume)' : 'Topping tail (big volume)', d: q.k === 'BT' ? 1 : -1}));
   const all = [...last, ...tails].sort((a, b) => b.i - a.i).slice(0, 5);
   const col = d => d > 0 ? 'good' : d < 0 ? 'bad' : 'mid';
-  return `<div class="grid3" style="margin-bottom:14px">
-    <div class="card"><h2>Clues: ${clueCount(S)} of 5</h2>${(S.clues || []).map(c => `<div class="q"><span class="mute">${c.k}</span><span class="v ${c.ok ? 'good' : 'mid'}">${c.ok ? '✓' : '–'}</span></div>`).join('') || '<div class="mute">after the next data run</div>'}
-      <div class="note">More clues = more signs agree. Not a promise.</div></div>
+  return `<div class="grid2" style="margin-bottom:14px">
     <div class="card"><h2>Recent candles</h2>${all.map(p => `<div class="q"><span class="mute">${S.d[p.i].slice(5)}</span><span class="v ${col(p.d)}">${p.d > 0 ? '▲ ' : p.d < 0 ? '▼ ' : ''}${p.k}</span></div>`).join('') || '<div class="mute">no named candle lately</div>'}
       <div class="note"><a onclick="go('guide');setTimeout(()=>learnGo('c'),60)" style="cursor:pointer;text-decoration:underline">What each candle looks like</a></div></div>
     <div class="card"><h2>Chart patterns</h2>${(S.patterns || []).map(p => `<div class="q"><span><b class="${p.bias === 'bull' ? 'good' : 'bad'}">${p.name}</b><br><span class="mute" style="font-size:12px">${p.note}</span></span><span class="v">${p.status}</span></div>`).join('') || '<div class="mute">none right now</div>'}
@@ -82,7 +79,7 @@ function structureCard(t){
       <div class="mute">${date(e.known)} – ${date(a.asof)}</div>
       ${e.day !== a.asof ? `<p>The latest close is ${same?'':'back '}${now===e.price?'at':now>e.price?'above':'below'} ${money(e.price)}.</p>` : ''}`;
   }
-  return card(label, `<div class="swing-grid"><div>${recap}</div><div>
+  return card(label, `<p>Did the stock close past a recent high or low? If the high was $100, a move to $102 followed by a $99 close does not count as a break.</p><div class="swing-grid"><div>${recap}</div><div>
     <strong>${date(a.asof)} close · ${money(now)}</strong>${wicks}
     ${level('Swing high',a.high)}${level('Swing low',a.low)}
     <p class="mute">A swing takes five sessions on each side to confirm. Only a daily close beyond the level counts. Pending means there’s no confirmed, unbroken level yet.</p>

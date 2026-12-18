@@ -148,7 +148,7 @@ main{margin:0 auto}
   .dec{display:block}
   .dec .word{padding:5px}
   .dec .q{display:grid;grid-template-columns:40% 1fr;gap:6px;align-items:baseline;padding:8px 0}
-  .dec .q span:first-child{display:flex}
+  .dec .q>span:first-child{display:flex}
   .dec .mk{width:16px;flex:none}
   .tabs{gap:0}
   .tabs button{font-size:13px;padding:7px 8px}
@@ -486,4 +486,47 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 @media(max-width:370px){
   .chart-card .chart-time button{padding-inline:3px}
   #chart-dates{width:12ch;text-wrap:balance}
+}
+
+/* Individual stock overview */
+.stock-shortcuts{display:grid;grid-template-columns:1.15fr 1fr;gap:10px;margin:0 0 14px}
+.stock-shortcuts button{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;text-align:left;padding:10px 14px}
+.stock-shortcuts span{font-size:13px;font-weight:550;color:var(--blue)}
+.stock-shortcuts small{font-size:13px;color:var(--mute)}
+#fundamentals .grid2{gap:10px}
+#fundamentals .grid2>.card{background:var(--bg);padding:10px 12px}
+.stock-shortcuts strong small{font-weight:400;font-size:11px}
+#fundamentals .q{font-size:13px;padding:5px 0}
+#fundamentals .note{margin-top:7px}
+#review .dec{grid-template-columns:minmax(225px,2fr) minmax(0,3fr);align-items:start;font-size:13px}
+.review-clues{padding:12px 14px;background:var(--bg);border-radius:9px}
+.review-clues h2{margin-bottom:6px;font-size:14px}
+.clue-group ul{margin:3px 0 8px;padding-left:17px}
+.clue-group li{margin-bottom:3px}
+.review-clues .note{margin-top:4px}
+#review .link,#fundamentals .link{margin-top:6px}
+.history-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.history-head h2{margin:0}
+.history-head [role=group]{display:flex;gap:4px}
+.history-head button{min-height:44px;font-size:13px}
+.history-head button[aria-pressed=true]{color:var(--card);background:var(--ink)}
+.history-head button:disabled{opacity:.5;cursor:default}
+.rev-chart{display:flex;align-items:flex-end;justify-content:space-around;gap:2px;margin-top:20px;font-size:12px;font-variant-numeric:tabular-nums}
+.rev-chart>div{text-align:center;flex:1;min-width:0}
+.rev-chart span{color:var(--mute)}
+.rev-bar{width:62%;margin:4px auto;border-radius:4px 4px 0 0;background:var(--blue)}
+.rev-bar.loss{background:var(--dn)}
+#company-history p{font-size:12px}
+@media(max-width:1050px){
+  .stock-shortcuts button{display:grid;gap:2px;padding:9px 11px}
+}
+@media(max-width:760px){
+  #review .dec{display:block}
+  .review-clues{margin-bottom:8px}
+  .stock-shortcuts{gap:7px;grid-template-columns:1.1fr 1fr}
+  .stock-shortcuts small{font-size:12px}
+}
+@media(max-width:360px){
+  .stock-shortcuts button{padding:7px;font-size:13px}
+  .rev-chart{font-size:11px}
 }
