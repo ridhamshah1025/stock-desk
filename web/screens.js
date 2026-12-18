@@ -15,11 +15,12 @@ function rsiList(){
 }
 function openRSI(t){
   tf='D';
+  chartOffset=0;
   layers.rsi=true;
   range=Math.max(range,125);
   go(t);
   $('#rsi').open=true;
-  $('#rsi').scrollIntoView({block:'center'});
+  $('.chart-card').scrollIntoView({block:'start'});
 }
 function rsiPanel(t){
   const s=DATA[t], signals=rsiSignals(s);
@@ -33,7 +34,7 @@ function rsiPanel(t){
         <p>Confirmed at the ${esc(q.date)} close · ${lastIdx(s)-q.b-5} sessions ago</p></div>`;
     }).join('')}
     <div class="mute">We compare the last two daily swing lows or highs in 90 sessions. RSI (14) must move more than two points in the opposite direction. Each swing needs five trading sessions on either side. A reversal can still fail.</div>
-    ${signals.length && (tf!=='D' || !layers.rsi || signals.some(q=>q.a<s.d.length-range)) ? `<button class="link" onclick="openRSI('${t}')">Show on daily chart ↑</button>` : ''}
+    ${signals.length ? `<button hidden id="show-pair" class="link" onclick="openRSI('${t}')">Show on daily chart ↑</button>` : ''}
   </details>`;
 }
 

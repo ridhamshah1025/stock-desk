@@ -450,3 +450,40 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 
 .comparisons td.verdict{text-align:right;white-space:nowrap}
 .comparisons td.verdict small{display:block;color:var(--grey);font-size:11px;margin-top:2px}
+
+/* Stock chart */
+.chart-card{scroll-margin-top:115px}
+.chart-card .chart-time,.zoom-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chart-card .chart-time{margin:0 0 12px}
+.chart-card [role=group]:not(#chart){display:flex;gap:2px}
+.chart-card .chart-time [role=group]{background:var(--bg);border-radius:9px;padding:3px}
+.chart-card .chart-time button,.zoom-row button{color:var(--mute);border:0;padding:4px 12px;background:transparent;font-size:13px;font-weight:600;border-radius:6px}
+.chart-card .chart-time button.on,.zoom-row button:hover:enabled,.chart-card .chart-time button:hover{background:var(--card);color:var(--blue);box-shadow:0 1px 3px #0001}
+.chart-card .ctitle{font-size:13px;font-weight:500;color:var(--mute);margin-bottom:8px}
+#pc{cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pc:active{cursor:grabbing}
+#chart:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.zoom-row{margin-top:7px;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+.zoom-row button{min-height:36px;min-width:38px;background:var(--grid);color:var(--ink)}
+.zoom-row button[id]{font-size:20px;line-height:1}
+.zoom-row button:disabled{opacity:.4;cursor:default}
+#layers{border-top:1px solid var(--line);margin-top:9px}
+#layers summary{color:var(--ink);font-weight:600;line-height:40px}
+#layers .tools{margin:0}
+#layers button{font-weight:500;color:var(--mute)}
+#layers button.on{color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,transparent);border-color:color-mix(in srgb,var(--blue) 34%,transparent)}
+@media(max-width:720px){
+  .chart-card .chart-time{flex-wrap:nowrap;gap:5px}
+  .chart-card .chart-time [role=group]{gap:0;padding:2px}
+  .chart-card .chart-time [role=group]:last-child{flex:1}
+  .chart-card .chart-time button{padding:3px 6px;font-size:12px}
+  #chart-dates{flex:1;min-width:95px;text-wrap:balance}
+  .zoom-row button{min-height:44px;min-width:44px;padding:4px 8px}
+  .zoom-row [role=group]{margin-left:auto}
+  #layers .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  #layers button{padding:3px 1px}
+}
+@media(max-width:370px){
+  .chart-card .chart-time button{padding-inline:3px}
+  #chart-dates{width:12ch;text-wrap:balance}
+}

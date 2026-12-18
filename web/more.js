@@ -1,7 +1,12 @@
 // Extra screens and chart layers. Uses DATA, $, store and friends from the page script.
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let tf = 'D';
-function setTf(x){ tf = x; render(); }
+function setTf(x){
+  if (tf === x) return;
+  tf = x;
+  chartOffset = 0;
+  render();
+}
 
 // ---------- decision rows ----------
 function priceVerdict(C, S){
@@ -108,17 +113,17 @@ function weeklyView(S){
 function overlays(S, X, Y, i0, N, W, padR, lo, hi){
   let g = '';
   const inside = p => p > lo && p < hi;
-  if (layers.gaps) (S.gaps || []).forEach(q => { const x = Math.max(X(q.i), 0); if (q.hi < lo || q.lo > hi) return;
+  if (layers.gaps) (S.gaps || []).forEach(q => { const x = Math.max(X(q.i), 0); if (q.i>=N || q.hi < lo || q.lo > hi) return;
     g += `<rect x="${x}" y="${Y(Math.min(q.hi, hi))}" width="${W-padR-x}" height="${Math.max(2, Y(Math.max(q.lo, lo))-Y(Math.min(q.hi, hi)))}" fill="var(--blue)" opacity=".13"/><text x="${x+4}" y="${Y(Math.min(q.hi, hi))+11}">gap ${q.up ? '(support)' : '(resistance)'}</text>`; });
-  if (layers.fib && S.fib) S.fib.levels.forEach(l => { if (!inside(l.p)) return;
+  if (layers.fib && S.fib && !chartOffset) S.fib.levels.forEach(l => { if (!inside(l.p)) return;
     g += `<line x1="0" x2="${W-padR}" y1="${Y(l.p)}" y2="${Y(l.p)}" stroke="var(--gold)" stroke-dasharray="6 5" opacity=".7"/><text x="4" y="${Y(l.p)-3}">Fib ${l.r} · ${f2(l.p)}</text>`; });
-  if (layers.patterns) (S.patterns || []).forEach(p => {
+  if (layers.patterns && !chartOffset) (S.patterns || []).forEach(p => {
     const col = p.bias === 'bull' ? 'var(--up)' : 'var(--dn)', path = pts => pts.filter(q => q[0] >= i0).map(q => X(q[0]).toFixed(1) + ',' + Y(q[1]).toFixed(1)).join(' ');
     const sets = p.name.includes('wedge') ? [p.pts.slice(0, 2), p.pts.slice(2)] : [p.pts];
     sets.forEach(s => { g += `<polyline points="${path(s)}" fill="none" stroke="${col}" stroke-width="2.5" opacity=".8"/>`; });
     if (inside(p.level) && !p.name.includes('wedge')) g += `<line x1="${X(Math.max(p.pts[0][0], i0))}" x2="${W-padR}" y1="${Y(p.level)}" y2="${Y(p.level)}" stroke="${col}" stroke-dasharray="3 3"/>`;
     const a = p.pts.find(q => q[0] >= i0); if (a) g += `<text x="${X(a[0])}" y="${Y(a[1]) + (p.bias === 'bull' ? 16 : -8)}" style="fill:${col};font-weight:600">${p.name}</text>`; });
-  if (layers.candles) (S.candles || []).forEach(p => { if (p.i < i0 || p.i < N - 30) return;
+  if (layers.candles) (S.candles || []).forEach(p => { if (p.i < i0 || p.i >= N || p.i < N - 30) return;
     const y = p.d < 0 ? Y(S.h[p.i]) - 5 : Y(S.l[p.i]) + 11;
     g += `<text x="${X(p.i)}" y="${y}" text-anchor="middle" style="fill:${p.d > 0 ? 'var(--up)' : p.d < 0 ? 'var(--dn)' : 'var(--mute)'};font-weight:700">${p.d > 0 ? '▲' : p.d < 0 ? '▼' : '◆'}</text>`; });
   return g;

@@ -103,8 +103,8 @@ const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling lin
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
-let cur = location.hash.slice(1) || 'home', tab = 'company', range = innerWidth < 721 ? 63 : 250,
-  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:innerWidth > 720, vol:true, rsi:true, patterns:innerWidth > 720, candles:innerWidth > 720, gaps:false, fib:false};
+let cur = location.hash.slice(1) || 'home', tab = 'company', range = defaultRange(),
+  layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:false, vol:true, rsi:true, patterns:false, candles:false, gaps:false, fib:false};
 if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','puts','journal'].includes(cur)) cur = 'home';
 let TODAY, etTime;
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
@@ -263,11 +263,22 @@ function ticker(t){
   <div class="decision-line"><strong class="status-${D.word}">${D.word}</strong><span>${D.why}</span>
     <button class="link" onclick="document.getElementById('review').open=true; document.getElementById('review').scrollIntoView()">Review checks ↓</button>
   </div>
-  <div class="chartrow"><div class="card">
-    <div class="tools chart-time">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}${[[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button class="${range===n?'on':''}" onclick="setRange(${n})">${l}</button>`).join('')}</div>
-    <div class="ctitle">${title}</div><div id="chart"></div>
-    <details id="layers"><summary>Chart layers</summary>
-      <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candles'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].map(([k, n]) => `<button class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
+  <div class="chartrow"><div class="card chart-card">
+    <div class="tools chart-time">
+      <div role="group" aria-label="Candle interval">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button aria-pressed="${tf===k}" class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}</div>
+      <div role="group" aria-label="Time range">${[[21,'1M'],[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button data-range="${n}" onclick="setRange(${n})">${l}</button>`).join('')}</div>
+    </div>
+    <div class="ctitle"><span>${title}</span><span hidden>Historical candles · Levels reflect the latest close</span></div>
+    <div id="chart" tabindex="0" role="group" aria-label="Price chart. Use plus and minus to zoom, arrow keys to pan and Home to reset."></div>
+    <div class="zoom-row"><span id="chart-dates"></span>
+      <div role="group" aria-label="Chart zoom">
+        <button id="zoom-out" aria-label="Zoom out" onclick="zoomChart(1.33)">−</button>
+        <button id="zoom-in" aria-label="Zoom in" onclick="zoomChart(.75)">+</button>
+        <button onclick="setRange(defaultRange())">Reset</button>
+      </div>
+    </div>
+    <details id="layers" open><summary>Chart layers</summary>
+      <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candle labels'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].filter(([k])=>tf==='D'||['zones','w200','e821','vol','rsi'].includes(k)).map(([k, n]) => `<button aria-pressed="${layers[k]}" class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
     </details></div>
     <div class="card ladder"><h2>Price levels</h2>${ladder(S)}</div></div>
   ${rsiPanel(t)}
@@ -530,39 +541,48 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
 
 // ---------- chart ----------
 function chart(t){
-  const S = tf === 'W' ? weeklyView(DATA[t]) : DATA[t], N = S.c.length, el = $('#chart'), W = el.clientWidth || 800, H = W < 500 ? 265 : 380, VH = layers.vol ? (W < 500 ? 45 : 70) : 0, RH = layers.rsi ? (W < 500 ? 58 : 80) : 0, padR = 58, padT = 8;
-  const i0 = Math.max(0, N - (tf === 'W' ? Math.ceil(range / 5) : range)), ext = tf === 'W' ? 4 : 15, n = N - i0 + ext;
+  const S = tf === 'W' ? weeklyView(DATA[t]) : DATA[t], el = $('#chart'), W = el.clientWidth || 800, H = W < 500 ? 265 : 380, VH = layers.vol ? (W < 500 ? 45 : 70) : 0, RH = layers.rsi ? (W < 500 ? 58 : 80) : 0, padR = 58, padT = 8;
+  const view = chartWindow(S.c.length), {start:i0, end:N, count} = view;
+  const ext = Math.min(tf==='W'?4:12, Math.ceil(count*.055)), n = count + ext;
+  $('#tip').style.display = 'none';
   const xw = (W - padR) / n, X = i => (i - i0 + .5) * xw;
   let lo = Infinity, hi = -Infinity;
   for (let i = i0; i < N; i++) { lo = Math.min(lo, S.l[i]); hi = Math.max(hi, S.h[i]); }
-  const m = (hi - lo) * .06; lo -= m; hi += m;
+  const m = Math.max(.01, (hi - lo) * .06); lo -= m; hi += m;
   const Y = p => padT + (hi - p) / (hi - lo) * (H - padT - 18);
   let g = '';
   const step = niceStep((hi - lo) / 6);
-  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) g += `<line x1="0" x2="${W-padR}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--grid)"/><text x="${W-padR+6}" y="${Y(p)+4}">${p.toFixed(step<1?2:0)}</text>`;
+  for (let p = Math.ceil(lo / step) * step; p < hi; p += step) if (Math.abs(Y(p)-Y(S.c[N-1]))>16) g += `<line x1="0" x2="${W-padR}" y1="${Y(p)}" y2="${Y(p)}" stroke="var(--grid)"/><text x="${W-padR+6}" y="${Y(p)+4}">${p.toFixed(step<1?2:0)}</text>`;
+  if (count <= 35 && tf === 'D') {
+    const step = Math.max(1, Math.ceil(54/xw));
+    for (let i=i0; i<N && X(i)<W-padR-33; i+=step)
+      g += `<text x="${X(i)}" y="${H-4}">${S.d[i].slice(5)}</text>`;
+  } else {
   let lastM = '', labelEnd = -1;
   for (let i = i0; i < N; i++) { const mo = S.d[i].slice(0, 7); if (mo !== lastM && S.d[i].slice(8) <= '07' && (range < 400 || ['01','04','07','10'].includes(mo.slice(5)))) { lastM = mo; if (X(i) < labelEnd || X(i) > W-padR-22) continue; labelEnd = X(i) + (mo.slice(5) === '01' ? 58 : 32); g += `<text x="${X(i)}" y="${H-4}">${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+mo.slice(5)-1]}${mo.slice(5)==='01'?' '+mo.slice(0,4):''}</text>`; } }
-  if (layers.zones) S.zones.forEach(z => { const x1 = Math.max(X(z.first), 0), col = z.kind === 'S' ? 'var(--up)' : 'var(--dn)';
+  }
+  g += `<defs><clipPath id="price-plot"><rect width="${W-padR}" height="${H-18}"/></clipPath></defs><g clip-path="url(#price-plot)">`;
+  if (layers.zones) S.zones.forEach(z => { if (z.first>=N || z.hi<lo || z.lo>hi) return; const x1 = Math.max(X(z.first), 0), col = z.kind === 'S' ? 'var(--up)' : 'var(--dn)';
     g += `<rect x="${x1}" y="${Y(z.hi)}" width="${W-padR-x1}" height="${Math.max(2, Y(z.lo)-Y(z.hi))}" fill="var(--zone${z.kind})"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.hi)}" y2="${Y(z.hi)}" stroke="${col}" stroke-width="1"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.lo)}" y2="${Y(z.lo)}" stroke="${col}" stroke-width="1"/>`; });
   const poly = (arr, col, wdt, dash = '') => { let d = ''; for (let i = i0; i < N; i++) if (arr[i] != null && arr[i] > lo && arr[i] < hi) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(arr[i]).toFixed(1); else if (d && !d.endsWith(' ')) d += ' '; d = d.replace(/ (?=\d)/g, ' M'); return `<path d="${d.trim()}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-dasharray="${dash}"/>`; };
   if (layers.e821) g += poly(S.e8, 'var(--up)', 1) + poly(S.e21, 'var(--dn)', 1);
-  if (layers.e200) { g += poly(S.e200, 'var(--gold)', 2); if (S.e200[N-1] && S.e200[N-1] > lo && S.e200[N-1] < hi) g += `<text x="${X(N-1)+6}" y="${Y(S.e200[N-1])-4}" style="fill:var(--gold)">200 EMA</text>`; }
-  if (layers.w200 && S.w200[N-1]) { g += poly(S.w200, 'var(--gold)', 2, '6 4'); if (S.w200[N-1] > lo && S.w200[N-1] < hi) g += `<text x="${X(N-1)+6}" y="${Y(S.w200[N-1])+12}" style="fill:var(--gold)">200 wk</text>`; else g += `<text x="6" y="${S.w200[N-1] < lo ? H - 22 : 18}" style="fill:var(--gold)">200 wk EMA ${f2(S.w200[N-1])} (off chart)</text>`; }
+  if (layers.e200) { g += poly(S.e200, 'var(--gold)', 2); if (W>650 && S.e200[N-1] && S.e200[N-1] > lo && S.e200[N-1] < hi) g += `<text text-anchor="end" x="${X(N-1)-3}" y="${Y(S.e200[N-1])-4}" style="fill:var(--gold)">200 EMA</text>`; }
+  if (layers.w200 && S.w200[N-1]) { g += poly(S.w200, 'var(--gold)', 2, '6 4'); if (S.w200[N-1] > lo && S.w200[N-1] < hi) g += `<text text-anchor="end" x="${X(N-1)-3}" y="${Y(S.w200[N-1])+12}" style="fill:var(--gold)">200 wk</text>`; else g += `<text x="6" y="${S.w200[N-1] < lo ? H - 22 : 18}" style="fill:var(--gold)">200 wk EMA ${f2(S.w200[N-1])} (off chart)</text>`; }
   for (let i = i0; i < N; i++) { const up = S.c[i] >= S.o[i], col = up ? 'var(--up)' : 'var(--dn)', bw = Math.max(1, xw * .62);
-    g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(S.h[i])}" y2="${Y(S.l[i])}" stroke="${col}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(S.o[i],S.c[i]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(S.o[i])-Y(S.c[i])))}" fill="${col}"/>`; }
+    g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(S.h[i])}" y2="${Y(S.l[i])}" stroke="${col}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(S.o[i],S.c[i]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(S.o[i])-Y(S.c[i])))}" class="candle" fill="${col}"/>`; }
   g += overlays(S, X, Y, i0, N, W, padR, lo, hi);
-  if (layers.tails) S.tails.forEach(q => { if (q.i < i0) return; const bt = q.k === 'BT', y = bt ? Y(S.l[q.i]) + 12 : Y(S.h[q.i]) - 12;
+  if (layers.tails) S.tails.forEach(q => { if (q.i < i0 || q.i>=N) return; const bt = q.k === 'BT', y = bt ? Y(S.l[q.i]) + 12 : Y(S.h[q.i]) - 12;
     g += `<circle cx="${X(q.i)}" cy="${y}" r="8" fill="none" stroke="${bt ? 'var(--up)' : 'var(--dn)'}" stroke-width="1.5"/><text x="${X(q.i)}" y="${y + 3.5}" text-anchor="middle" style="font-size:8px;font-weight:700;fill:${bt ? 'var(--up)' : 'var(--dn)'}">${q.k}</text>`; });
-  if (layers.line) [[S.fall, 'var(--dn)'], [S.rise, 'var(--up)']].forEach(([L, col]) => { if (!L || L.stale) return;
+  if (layers.line) [[S.fall, 'var(--dn)'], [S.rise, 'var(--up)']].forEach(([L, col]) => { if (!L || L.stale || L.B>=N) return;
     const a = Math.max(L.A, i0), end = L.brk != null ? Math.min(L.brk + 10, N - 1 + ext) : N - 1 + ext, b = Math.max(L.B, a);
     if (end < i0) return;
     g += `<line x1="${X(a)}" y1="${Y(lineAt(L,a))}" x2="${X(b)}" y2="${Y(lineAt(L,b))}" stroke="${col}" stroke-width="2"/>`;
     g += `<line x1="${X(b)}" y1="${Y(lineAt(L,b))}" x2="${X(end)}" y2="${Y(lineAt(L,end))}" stroke="${col}" stroke-width="2" stroke-dasharray="2 4"/>`;
     [L.A, L.B].forEach((p, k) => { if (p >= i0) g += `<circle cx="${X(p)}" cy="${Y(lineAt(L,p))}" r="4" fill="none" stroke="${col}" stroke-width="1.5"/><text x="${X(p)+6}" y="${Y(lineAt(L,p))+(col==='var(--dn)'?-6:14)}">${k?'B':'A'}</text>`; });
-    if (L.brk != null && L.brk >= i0) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
-  g += `<line x1="0" x2="${W-padR}" y1="${Y(S.c[N-1])}" y2="${Y(S.c[N-1])}" stroke="var(--mute)" stroke-dasharray="1 3"/><rect x="${W-padR+2}" y="${Y(S.c[N-1])-9}" width="${padR-4}" height="18" rx="4" fill="var(--ink)"/><text x="${W-padR+6}" y="${Y(S.c[N-1])+4}" style="fill:var(--card);font-weight:600">${S.c[N-1].toFixed(2)}</text>`;
+    if (L.brk != null && L.brk >= i0 && L.brk<N) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
+  g += `</g><line x1="0" x2="${W-padR}" y1="${Y(S.c[N-1])}" y2="${Y(S.c[N-1])}" stroke="var(--mute)" stroke-dasharray="1 3"/><rect x="${W-padR+2}" y="${Y(S.c[N-1])-9}" width="${padR-4}" height="18" rx="4" fill="var(--ink)"/><text x="${W-padR+6}" y="${Y(S.c[N-1])+4}" style="fill:var(--card);font-weight:600">${S.c[N-1].toFixed(2)}</text>`;
   let v = '';
-  if (layers.vol) { let vm = 0; for (let i = i0; i < N; i++) vm = Math.max(vm, S.v[i]);
+  if (layers.vol) { let vm = 1; for (let i = i0; i < N; i++) vm = Math.max(vm, S.v[i]);
     for (let i = i0; i < N; i++) { const hh = S.v[i] / vm * (VH - 6); v += `<rect x="${X(i)-Math.max(1,xw*.62)/2}" y="${VH-hh}" width="${Math.max(1,xw*.62)}" height="${hh}" fill="${S.c[i]>=S.o[i]?'var(--up)':'var(--dn)'}" opacity=".35"/>`; }
     let d = ''; for (let i = i0; i < N; i++) if (S.vavg[i]) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + (VH - S.vavg[i] / vm * (VH - 6)).toFixed(1);
     v += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="1.2"/><text x="${W-padR+6}" y="12">vol</text>`; }
@@ -571,7 +591,7 @@ function chart(t){
     rs += [30, 50, 70].map(x => `<line x1="0" x2="${W-padR}" y1="${RY(x)}" y2="${RY(x)}" stroke="var(--grid)" stroke-dasharray="${x===50?'':'3 3'}"/><text x="${W-padR+6}" y="${RY(x)+4}">${x}</text>`).join('');
     let d = ''; for (let i = i0; i < N; i++) if (S.rsi[i] != null) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + RY(S.rsi[i]).toFixed(1);
     rs += `<path d="${d}" fill="none" stroke="var(--blue)" stroke-width="1.2"/><text x="4" y="14">RSI 14</text>`;
-    S.divs.forEach(q => { if (q.a < i0) return; const col = q.kind === 'Bull' ? 'var(--up)' : 'var(--dn)';
+    rsiSignals(S).forEach(q => { if (q.a < i0 || q.b>=N) return; const col = q.kind === 'Bull' ? 'var(--up)' : 'var(--dn)';
       rs += `<line x1="${X(q.a)}" y1="${RY(S.rsi[q.a])}" x2="${X(q.b)}" y2="${RY(S.rsi[q.b])}" stroke="${col}" stroke-width="2"/><text x="${X(q.b)+4}" y="${RY(S.rsi[q.b])+(q.kind==='Bull'?12:-4)}" style="fill:${col};font-weight:600">${q.kind}</text>`;
       const src = q.kind === 'Bull' ? S.l : S.h; g += `<line x1="${X(q.a)}" y1="${Y(src[q.a])}" x2="${X(q.b)}" y2="${Y(src[q.b])}" stroke="${col}" stroke-width="1.5" stroke-dasharray="4 3"/>`; }); }
   el.innerHTML = `<svg width="${W}" height="${H}" id="pc">${g}<line id="xh" y1="0" y2="${H-18}" stroke="var(--mute)" stroke-dasharray="2 3" style="display:none"/></svg>` + (VH ? `<svg width="${W}" height="${VH}">${v}</svg>` : '') + (RH ? `<svg width="${W}" height="${RH}">${rs}</svg>` : '');
@@ -581,17 +601,15 @@ function chart(t){
     xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.style.display = '';
     const tl = S.tails.find(q => q.i === i);
     const extra = [layers.e200 && S.e200[i] ? '200 EMA ' + f2(S.e200[i]) : '', layers.w200 && S.w200[i] ? '200 wk EMA ' + f2(S.w200[i]) : '', S.rsi[i] != null ? 'RSI ' + S.rsi[i] : '',
-      layers.line && S.fall && i >= S.fall.A ? 'falling line ' + f2(lineAt(S.fall, i)) : '', tl ? (tl.k === 'BT' ? 'BT = bottoming tail: long lower wick, close near the high, big volume' : 'TT = topping tail: long upper wick, close near the low, big volume') : ''].filter(Boolean).join('<br>');
+      layers.line && S.fall && S.fall.B<N && i >= S.fall.A ? 'falling line ' + f2(lineAt(S.fall, i)) : '', tl ? (tl.k === 'BT' ? 'BT = bottoming tail: long lower wick, close near the high, big volume' : 'TT = topping tail: long upper wick, close near the low, big volume') : ''].filter(Boolean).join('<br>');
     tip.innerHTML = `<b>${S.d[i]}</b><br>O ${f2(S.o[i])} H ${f2(S.h[i])}<br>L ${f2(S.l[i])} C ${f2(S.c[i])}<br>Vol ${(S.v[i]/1e6).toFixed(1)}M${extra ? '<br>' + extra : ''}`;
     tip.style.display = 'block'; tip.style.left = Math.max(5, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6)) + 'px'; tip.style.top = Math.max(4, Math.min(e.clientY > tip.offsetHeight + 30 ? e.clientY - tip.offsetHeight - 20 : e.clientY + 12, innerHeight - tip.offsetHeight - 8)) + 'px'; };
   svg.onmouseleave = () => { tip.style.display = 'none'; xh.style.display = 'none'; };
-  svg.onpointerdown = e => { if (e.pointerType === 'touch') svg.onmousemove(e); };
-  svg.onpointermove = e => { if (e.pointerType === 'touch' && e.buttons) svg.onmousemove(e); };
-  svg.onpointercancel = svg.onmouseleave;
+  chartControls(el, {...view, width:count*xw}, S.d);
 }
 function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function tog(k){ layers[k] = !layers[k]; render(); }
-function setRange(n){ range = n; render(); }
+
 function setTab(k){ tab = k; render(); }
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function prepareControls(main){
@@ -621,6 +639,8 @@ function render(){
   const y = scrollY, main = $('#main');
   const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"]')].map(el=>[el.id,el.value]) : [];
   const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
+  const samePage = main.dataset.page === cur;
+  if (!samePage) chartOffset = 0;
   main.dataset.page = cur;
   $('#tip').style.display = 'none';
   const top = ['home','calendar','guide'].includes(cur) ? cur : 'stocks';
@@ -630,6 +650,7 @@ function render(){
   });
   $('#nav').hidden = top !== 'stocks';
   $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
+  if (samePage && $('#layers')) $('#layers').open = open.includes('layers');
   prepareControls(main);
   for (const [id,value] of draft) {
     const el = document.getElementById(id);
@@ -693,6 +714,7 @@ try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pr
 <script src="smc.js"></script>
 <script src="desk.js"></script>
 <script src="home.js"></script>
+<script src="chart.js"></script>
 <script src="screens.js"></script>
 <script src="plan.js"></script>
 <script src="loader.js"></script>
