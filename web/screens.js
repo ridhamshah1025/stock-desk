@@ -19,6 +19,7 @@ function openRSI(t){
   layers.rsi=true;
   range=Math.max(range,125);
   go(t);
+  $('#technical').open=true;
   $('#rsi').open=true;
   $('.chart-card').scrollIntoView({block:'start'});
 }

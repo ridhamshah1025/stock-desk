@@ -102,7 +102,7 @@ const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling lin
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
-let cur = location.hash.slice(1) || 'home', tab = 'company', range = defaultRange(),
+let cur = location.hash.slice(1) || 'home', range = defaultRange(),
   layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:false, vol:true, rsi:true, patterns:false, candles:false, gaps:false, fib:false};
 if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','puts','journal'].includes(cur)) cur = 'home';
 let TODAY, etTime;
@@ -126,7 +126,7 @@ function verdicts(t){
       ['Operating margin of 15% or more', C.om == null ? null : C.om >= 15, C.om == null ? '—' : num(C.om)+'%'],
       ['Positive free cash flow', C.fcf == null ? null : C.fcf > 0, B(C.fcf)],
       ['Operating cash covers profit', C.ocf == null || C.ni == null ? null : C.ocf >= C.ni, B(C.ocf)+' vs '+B(C.ni)],
-      ['At most one failed Leo check', S.flags.length ? S.flags.filter(f=>!f.ok).length <= 1 : null]
+      ['At most one failed Leo check', (S.flags||[]).length ? (S.flags||[]).filter(f=>!f.ok).length <= 1 : null]
     ];
     const n = out.tests.filter(([,ok])=>ok).length;
     out.co = out.tests.every(([,ok])=>ok==null) ? ['No data','mid'] : n >= 4 ? ['Strong', 'good'] : n >= 2 ? ['Mixed', 'mid'] : ['Weak', 'bad'];
@@ -143,9 +143,9 @@ function decision(t){
   const S = DATA[t], C = S.co, V = verdicts(t), N = lastIdx(S), rows = [];
   const mk = c => c === 'good' ? '✓' : c === 'bad' ? '✗' : '~';
   // 1 company
-  if (C) rows.push(['Good company?', V.co[1], V.co[0]]); else rows.push(['Good company?', 'mid', 'ETF, no single company']);
+  if (C) rows.push(['Good company?', V.co[1], V.co[0]]); else rows.push(['Good company?', 'mid', S.etf ? 'ETF, no single company' : 'No data']);
   // 2 price
-  if (C) rows.push(['Fair price?', V.price[1], V.price[0] + V.price[2]]); else rows.push(['Fair price?', 'mid', 'not checked for ETFs']);
+  if (C) rows.push(['Fair price?', V.price[1], V.price[0] + V.price[2]]); else rows.push(['Fair price?', 'mid', S.etf ? 'Not checked for ETFs' : 'No data']);
   // 3 chart
   let ch;
   if (S.group === 'knife') ch = ['bad', 'Falling knife, wait'];
@@ -249,11 +249,11 @@ function optionSummary(t){
 function cards(t){
   const S = DATA[t], C = S.co, V = verdicts(t);
   if (!C) return S.etf ? '<p class="mute">This fund holds a basket of stocks. Single-company checks do not apply.</p>' : '<p class="mute">Company data unavailable.</p>';
-  const missed = S.flags.filter(f=>!f.ok).length;
+  const missed = (S.flags||[]).filter(f=>!f.ok).length;
   return `<div class="grid2">
     ${qcard('Good company?', V.co, [[C.q.at(-1)?.yoy != null ? 'Sales growth vs same quarter last year' : 'Annual sales growth', pct(V.growth), cls(V.growth, 10, 0)], ['Operating margin', num(C.om) + '%', cls(C.om, 15, 5)],
       ['Free cash flow, 12 months', B(C.fcf), C.fcf > 0 ? 'good' : 'bad'], ['Cash vs profit', C.ocf != null && C.ni != null ? (C.ocf >= C.ni ? 'cash ≥ profit' : 'cash < profit') : '—', C.ocf >= C.ni ? 'good' : 'bad'],
-      ['Leo\'s checks failed', S.flags.length ? missed+' of '+S.flags.length : '—', missed ? 'bad' : S.flags.length ? 'good' : '']],
+      ['Leo\'s checks failed', (S.flags||[]).length ? missed+' of '+(S.flags||[]).length : '—', missed ? 'bad' : (S.flags||[]).length ? 'good' : '']],
       'Strong means at least 4 of 5 pass. The company score allows one missed Leo check.')}
     ${qcard('Fair price?', V.price, [['P/E, last 12 months', num(C.pe)], ['Forward P/E (next 12 months)', num(C.fpe)], ['PEG', num(C.peg, 2)], ['Price / free cash flow', num(C.pfcf)], ['Analyst target (average)', C.target?.targetMeanPrice ? '$' + f2(C.target.targetMeanPrice) + ' (' + pct((C.target.targetMeanPrice / S.c[lastIdx(S)] - 1) * 100) + ')' : '—']],
       S.peHist && C.pe > 0 ? `Current P/E compared with its historical median of ${num(S.peHist.median)}.` : 'We use forward P/E when available, then trailing P/E. Below 18 is low and above 30 is high in this screen.')}
@@ -277,15 +277,21 @@ function ticker(t){
   const st = STATUS[S.status], d = S.dist;
   const title = tf === 'W' ? `${t} · Weekly price history` : `${t} · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% to trendline' : pct(d)+' vs the line'}` : '');
   const beta = S.beta >= 1.3 ? `${S.beta} (moves more than the market)` : S.beta <= 0.8 ? `${S.beta} (calmer than the market)` : `${S.beta} (about like the market)`;
-  const breakLvl = S.fall && !S.fall.stale && S.fall.brk == null ? f2(lineAt(S.fall, N)) + ' (at last close)' : res ? f2(res.hi) + ' (top of resistance)' : '—';
-  const inval = sup ? f2(sup.lo) + ' (daily close under support)' : '—';
+  const line = S.fall && !S.fall.stale && S.fall.brk == null ? lineAt(S.fall,N) : null;
+  const confirm = S.status==='breakout' && S.bo?.i!=null ? S.h[S.bo.i] : null;
+  const level = v => v == null ? '—' : '$'+f2(v);
+  const zone = z => z ? level(z.lo)+'–'+f2(z.hi) : '—';
   const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
-  const earn = dateConflict(t) ? 'Verify earnings date' : C && C.next && C.next >= TODAY ? `${C.next} (${days(TODAY, C.next) === 0 ? 'today' : days(TODAY, C.next) === 1 ? 'tomorrow' : days(TODAY, C.next) + ' days'}) · ${reportText(t)}` + (C.nextEps != null ? ` · EPS est. ${C.nextEps}` : '') : S.etf ? 'ETF, no earnings' : '—';
-  const tabs = [['company','Company'],['analysts','Analysts & earnings'],['options','Options'],['leo','Leo\'s checks'],['before','Before you invest'],['notes','Notes']]
-    .filter(x => !((S.etf || !C) && ['company','analysts','leo'].includes(x[0])));
-  if (!tabs.find(x => x[0] === tab)) tab = tabs[0][0];
+  const signal = rsiSignals(S).find(q=>N-q.b-5<=5);
+  const warning = priceDateWarning(t) ? 'Check the price date' :
+    res && res.lo>=px && res.lo<=px*1.02 ? 'Within 2% of resistance' : '';
+  const earnings = warnBadge(t,true) || (!S.etf && C?.next>=TODAY ?
+    `<span class="mute">Earnings ${esc(C.next)} · ${reportText(t)}</span>` : '');
+  const panel = (id,label,body) => `<details class="card fold" id="${id}"><summary>${label}</summary>${body}</details>`;
   const D = decision(t);
-  return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${warnBadge(t,true)}</div>
+  return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${earnings}
+    ${warning?`<span class="warn">${warning}</span>`:''}
+    ${signal && !priceDateWarning(t)?`<button class="link" onclick="jumpStockSection('rsi')">${signal.bull?'Bullish':'Bearish'} RSI · ${esc(signal.date)} ↓</button>`:''}</div>
   ${stockCards(t,D)}
   <div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">
@@ -304,16 +310,20 @@ function ticker(t){
     <details id="layers" open><summary>Chart layers</summary>
       <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candle labels'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].filter(([k])=>tf==='D'||['zones','w200','e821','vol','rsi'].includes(k)).map(([k, n]) => `<button aria-pressed="${layers[k]}" class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
     </details></div>
-    <div class="card ladder"><h2>Price levels</h2>${ladder(S)}</div></div>
-  <details class="card fold" id="fundamentals" open><summary>Fundamentals and valuation</summary>${cards(t)}
-    ${C && !S.etf ? `<button class="link" onclick="jumpTab('company')">Company results by quarter or year ↓</button>` : ''}</details>
-  <details id="review" class="card fold" open><summary>Review checks <small class="status-${D.word}">${D.word} · ${D.why}</small></summary>${decisionBox(t,D)}
-    <button class="link" onclick="jumpTab('before')">Open my checklist →</button></details>
+    </div>
+  <div class="card key-levels">
+    <div>Support<b>${zone(sup)}</b></div>
+    <div>Resistance<b>${zone(res)}</b></div>
+    <div>${confirm!=null?'Confirm above':'Breakout level'}<b>${level(confirm ?? line ?? res?.hi)}</b></div>
+    <div>Invalid below<b>${level(sup?.lo)}</b></div>
+  </div>
+  <details class="card fold stock-group" id="technical"><summary>Technical analysis<small>Checks, RSI, SMC &amp; setup</small></summary>
+  <details id="review" class="card fold"><summary>Review checks <small class="status-${D.word}">${D.word} · ${D.why}</small></summary>${decisionBox(t,D)}
+    <button class="link" onclick="jumpStockSection('before')">Open my checklist →</button></details>
   ${rsiPanel(t)}
   ${structureCard(t)}
   ${smcCard(t)}
   <details id="performance" class="card fold"><summary>Price moves and patterns</summary>${moveTiles(t)}${evidenceCard(S)}</details>
-  <details id="trade-options" class="card fold"><summary>Options trade plan</summary>${planCard(t)}${optionSummary(t)}</details>
   <details id="setup" class="card fold"><summary>Setup details</summary>
     <p class="mute">Use these numbers to check where the idea could work or fail. For example, a close below $95 would break support if the support zone were $95–$97.</p><div class="setup">
     <div>Price</div><div>${f2(px)} on ${S.d[N]} <span class="mute"> (saved price)</span></div>
@@ -323,16 +333,30 @@ function ticker(t){
     <div>RSI 14</div><div>${num(S.rsi[N])} · Daily</div>
     <div>Beta, 1 year</div><div>${beta}</div>
     <div>Last 3 months</div><div>${pct(S.perf3)} vs SPY ${pct(S.spy3)}</div>
-    <div>Next earnings</div><div>${earn}</div>
-    <div>Support</div><div>${sup ? f2(sup.lo)+'–'+f2(sup.hi)+' ('+sup.n+' touches)' : '—'}</div>
-    <div>Resistance</div><div>${res ? f2(res.lo)+'–'+f2(res.hi)+' ('+res.n+' touches)' : '—'}</div>
-    <div>Breakout level</div><div>${breakLvl}</div>
-    <div>Invalidation</div><div>${inval}</div>
-    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div></details>
-  <details class="card fold" id="headlines"><summary>Earnings and news</summary><div class="grid2">${earnCard(t)}${newsCard(t)}</div></details>
-  <div class="tabs">${tabs.map(([k, n]) => `<button class="${tab===k?'on':''}" onclick="setTab('${k}')">${n}</button>`).join('')}</div>
-  <div id="tab">${({company:tCompany, analysts:tAnalysts, options:tOptions, leo:tLeo, before:tBefore, notes:tNotes})[tab](t)}</div>
-  <div class="note">Lines and zones are drawn by our own rule from swing points (5 candles each side) on daily wicks. They are a map, not a signal: the 2-year test of this breakout rule found no edge. Company numbers: Yahoo, latest quarter ${C ? C.lastQ + (days(C.lastQ, TODAY) > 130 ? ' <b class="bad">(Yahoo is missing the newest quarter)</b>' : '') : '—'}; check against the 10-Q / 10-K before you rely on them.</div>`;
+    <div>Support touches</div><div>${sup?.n ?? '—'}</div>
+    <div>Resistance touches</div><div>${res?.n ?? '—'}</div>
+    <div>Breakout reference</div><div>${confirm!=null?'Breakout candle high':line!=null?'Falling line at last close':res?'Top of resistance':'—'}</div>
+    <div>Invalidation</div><div>${sup?'Daily close below support':'—'}</div>
+    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div>
+    <div class="ladder"><h2>All price levels</h2>${ladder(S)}</div>
+    <p class="note">Daily lines and zones use swing points with five candles on each side. The two-year test of this breakout rule found no edge.</p></details>
+  </details>
+  <details class="card fold stock-group" id="research"><summary>${S.etf?'Fund information':'Company research'}${S.etf?'':'<small>Valuation, results, analysts &amp; Leo</small>'}</summary>
+  <details class="card fold" id="fundamentals"><summary>Fundamentals and valuation</summary>${cards(t)}
+    ${C && !S.etf ? `<button class="link" onclick="jumpStockSection('company-history-panel')">Company results by quarter or year ↓</button>
+    <p class="note">Yahoo · Latest quarter ${esc(C.lastQ || 'unknown')} ${C.lastQ && days(C.lastQ,TODAY)>130?'<b class="bad">Check for newer results</b>':''} · Verify against the 10-Q or 10-K.</p>`:''}</details>
+    ${C && !S.etf ? panel('company-history-panel','Company results',tCompany(t)):''}
+    ${S.etf?'':panel('analysts','Analysts &amp; earnings',C?tAnalysts(t):'<p>No analyst data available.</p>')+panel('leo','Leo’s checks',tLeo(t))}
+  </details>
+  <details class="card fold stock-group" id="planning"><summary>Trade planning<small>Options, LEAPS &amp; position size</small></summary>
+    ${panel('trade-options','Options trade plan',planCard(t)+optionSummary(t))}
+    ${panel('options','IV, LEAPS &amp; cash-secured puts',tOptions(t))}
+    ${panel('before','Before you invest &amp; position size',tBefore(t))}
+  </details>
+  <details class="card fold stock-group" id="events"><summary>Events and notes<small>${S.etf?'News':'Earnings &amp; news'}</small></summary>
+    ${panel('headlines',S.etf?'News':'Earnings and news',`<div class="grid2">${earnCard(t)}${newsCard(t)}</div>`)}
+    ${panel('notes','My notes',tNotes(t))}
+  </details>`;
 }
 
 // ---------- tabs ----------
@@ -459,7 +483,7 @@ const MANUAL = [['backlog','Backlog / orders: is the signed backlog growing? (si
   ['debtdue','Debt due in the next 12 months vs cash and free cash']];
 function tLeo(t){
   const S = DATA[t], key = 'leo:' + t, saved = store.get(key, {});
-  return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${S.flags.length ? '<p class="mute">Items to review come first.</p>' : 'No checks available.'}${[...S.flags].sort((a,b)=>a.ok-b.ok).map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
+  return `<div class="grid2"><div class="card"><h2>Automatic checks</h2>${(S.flags||[]).length ? '<p class="mute">Items to review come first.</p>' : 'No checks available.'}${[...(S.flags||[])].sort((a,b)=>a.ok-b.ok).map(f => `<div class="flag"><span class="${f.ok ? 'good' : 'bad'}">${f.ok ? '✓' : '✗'}</span><span>${f.txt}</span><span class="w">${f.why}</span></div>`).join('')}
       <div class="note">From the Leo Cui transcripts (cash beats profit, debt vs cash, dilution, margins, peak earnings). The cut-offs are mine, not tested.</div></div>
     <div class="card"><h2>Check by hand (in the 10-K / 10-Q)</h2>${MANUAL.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}
       <div class="note">Sign in to keep your ticks on every device.</div></div></div>`;
@@ -499,8 +523,8 @@ function tBefore(t){
       <div id="ps_out" style="margin-top:10px"></div>
       <div class="note">Shares = (account × risk %) ÷ (entry − stop). Risk 0.5–1% a trade (DDI R framework).</div></div></div>`;
 }
-function psize(){
-  const a = +$('#ps_acc').value, r = +$('#ps_risk').value, e = +$('#ps_in').value, s = +$('#ps_stop').value; store.set('acc', a);
+function psize(save=true){
+  const a = +$('#ps_acc').value, r = +$('#ps_risk').value, e = +$('#ps_in').value, s = +$('#ps_stop').value; if (save) store.set('acc', a);
   if (!(a > 0 && r > 0 && e > s && s > 0)) { $('#ps_out').innerHTML = '<span class="bad">Stop must be under the entry.</span>'; return; }
   const risk = a * r / 100, sh = Math.floor(risk / (e - s)), t2 = e + 2 * (e - s);
   $('#ps_out').innerHTML = `<div class="q"><span class="mute">Risk in $</span><span class="v">$${risk.toFixed(0)}</span></div><div class="q"><span class="mute">Shares</span><span class="v">${sh} ($${(sh * e).toLocaleString(undefined, {maximumFractionDigits:0})}, ${(sh * e / a * 100).toFixed(0)}% of account)</span></div><div class="q"><span class="mute">2R target</span><span class="v">$${t2.toFixed(2)} (${pct((t2 / e - 1) * 100)})</span></div>`;
@@ -664,13 +688,6 @@ function chart(t){
 function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function tog(k){ layers[k] = !layers[k]; render(); }
 
-function setTab(k){ tab = k; render(); }
-function jumpTab(k){
-  setTab(k);
-  const active = $('.tabs button.on');
-  active.focus({preventScroll:true});
-  $('.tabs').scrollIntoView({block:'start'});
-}
 function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
 function prepareControls(main){
   // Keep headings and explanations stationary when swiping across wide tables.
@@ -722,7 +739,7 @@ function render(){
     const panel = document.getElementById(id);
     if (panel) panel.open = true;
   }
-  if (DATA[cur]) { chart(cur); if (tab === 'before' && $('#ps_acc')) psize(); }
+  if (DATA[cur]) { chart(cur); if ($('#ps_acc')) psize(false); }
   scrollTo(0, y);
 }
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');
@@ -759,9 +776,14 @@ window.addEventListener('scroll', () => { if ($('#pc')) $('#pc').onmouseleave();
 $('#theme').onclick = () => { document.body.classList.toggle('light'); try { localStorage.setItem('sd4theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (e) {} if (DATA[cur]) chart(cur); };
 const qs = new URLSearchParams(location.search);
 if ((qs.get('theme') || localStorage.getItem('sd4theme')) === 'light') document.body.classList.add('light');
-if (qs.get('tab')) tab = qs.get('tab');
+
 window.onresize = () => { if (DATA[cur]) chart(cur); };
-try { render(); } catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
+try {
+  render();
+  const target = qs.get('tab');
+  if (DATA[cur] && ['company','analysts','leo','before','options','notes'].includes(target))
+    jumpStockSection(target==='company'?'company-history-panel':target);
+} catch (e) { document.body.insertAdjacentHTML('beforeend', '<pre id="jserr">' + e.stack + '</pre>'); }
 </script>
 <div id="login" role="dialog" aria-modal="true" aria-labelledby="welcome" class="overlay" hidden><div class="login">
 <button type="button" class="x" id="lx" aria-label="Close">×</button>

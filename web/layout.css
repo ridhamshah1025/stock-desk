@@ -562,3 +562,20 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
   .quick-face small,.quick-iv{font-size:11px}
   .quick-iv b{font-size:12px}
 }
+
+/* Keep the chart and its daily reference levels together. */
+.chartrow{grid-template-columns:minmax(0,1fr)}
+.fund-note{font-size:13px;color:var(--mute);margin:-3px 0 12px}
+.key-levels{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;color:var(--mute);font-size:12px}
+.key-levels b{display:block;color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+.stock-group{margin-bottom:8px}
+.stock-group>summary small{margin-left:6px;font-size:13px}
+.stock-group .card.fold{border:0;border-top:1px solid var(--line);border-radius:0;margin:0;padding-inline:0}
+.stock-group>.fold>summary{font-size:14px;min-height:48px}
+.stock-group>.fold{scroll-margin-top:110px}
+@media(max-width:720px){
+  .key-levels{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:10px 12px}
+  .key-levels b{font-size:clamp(12px,3.6vw,15px);overflow-wrap:anywhere}
+  .stock-group>summary small{display:none}
+  .stock-group{padding-inline:12px}
+}

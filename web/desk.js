@@ -412,8 +412,9 @@ window.addEventListener('resize',()=>closePreview(activePreview()));
 function jumpStockSection(id){
   closePreview($('[data-card="'+id+'"]'));
   const panel = {breakout:'setup',clues:'review',company:'fundamentals'}[id];
-  if (!panel) return jumpTab(id);
-  const section = document.getElementById(panel);
+  const section = document.getElementById(panel || id);
+  if (!section) return;
+  section.closest('.stock-group').open = true;
   section.open = true;
   section.querySelector('summary').focus({preventScroll:true});
   section.scrollIntoView({block:'start'});
@@ -425,7 +426,7 @@ function checkRows(items){
        <span>${esc(text)}${value?` <b>${esc(value)}</b>`:''}</span></div>`).join('');
 }
 function leoCard(t){
-  const flags = DATA[t].flags, n = flags.length, passed = flags.filter(f=>f.ok).length;
+  const flags = DATA[t].flags || [], n = flags.length, passed = flags.filter(f=>f.ok).length;
   const saved = store.get('leo:'+t,{});
   const manual = MANUAL.map(([key,label])=>[label.split(':')[0], !!saved[key]]);
   const pending = manual.filter(([,done])=>!done).length;
@@ -482,9 +483,10 @@ function stockCards(t,D){
     clues.length?checkRows(clues.map(c=>[c.k,c.ok]))+'<p class="mute">At least 3 clues must agree for Ready.</p>':'No clues available.',
     'Review all checks');
   const cards=[breakout,clueCard];
-  if (C && !S.etf){
-    const a=analystSummary(C);
-    cards.push(stockCard('company','Company',
+  if (!S.etf){
+    const a=analystSummary(C || {});
+    cards.push(!C ? stockCard('company','Company','<strong>No data</strong><small>Valuation unavailable</small>',
+      'Company results are unavailable for this stock.','View fundamentals') : stockCard('company','Company',
       `<strong class="${V.co[1]}">${V.co[0]}</strong><small>${V.price[0]}</small>`,
       checkRows(V.tests)+`<p>${V.price[0]}${V.price[2]}</p>`,'View fundamentals'),
       leoCard(t),
@@ -495,5 +497,6 @@ function stockCards(t,D){
          <p class="mute">1 is strong buy. 5 is strong sell.</p>`,'View analyst ratings'));
   }
   cards.push(stockIVCard(t));
-  return `<div class="stock-cards${cards.length===3?' compact':''}">${cards.join('')}</div>`;
+  return `<div class="stock-cards${cards.length===3?' compact':''}">${cards.join('')}</div>
+    ${S.etf?'<p class="fund-note">ETF · This fund holds many companies. Company, Leo’s checks and analyst ratings apply to individual stocks here.</p>':''}`;
 }
