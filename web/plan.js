@@ -13,7 +13,7 @@ function ivLevel(S, R){
   const iv = R.iv;
   if (R && R.rank != null) {
     const k = R.rank < 25 ? 'low' : R.rank > 50 ? 'high' : 'mid';
-    return {k, why: `90-day IV rank is ${R.rank} of 100 over ${R.count} saved closes.`};
+    return {k, why: R.annual ? `Estimated IV rank at the ${R.annual.asOf} close was ${R.rank}/100. IV was lower on ${R.percentile}% of prior sessions over the past year.` : `90-day IV rank is ${R.rank} of 100 over ${R.count} saved closes.`};
   }
   if (iv == null) return {k: null, why: 'No option prices yet.'};
   const hv = realMove(S), x = iv / hv, k = x < 0.9 ? 'low' : x > 1.2 ? 'high' : 'mid';
@@ -133,4 +133,73 @@ function planCard(t){
     : `<div class="q"><span class="v good">All boxes pass. Check the live price at your broker, then decide.</span></div>`;
   return head + what + pick + size + exits + inputs + verdict +
     `<div class="note">Rules of thumb from an options course. We have not tested that they make money. Prices are from the last data run.</div></div>`;
+}
+
+// European approximation for what-if comparisons. Never used as a market quote.
+function modelPremium(spot,strike,iv,daysLeft,put){
+  const norm=x=>{
+    const z=Math.abs(x), t=1/(1+.2316419*z);
+    const tail=.3989422804*Math.exp(-z*z/2)*t*(.319381530+t*(-.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));
+    return x<0?tail:1-tail;
+  };
+  const years=daysLeft/365, v=iv*.01*Math.sqrt(years), discounted=strike*Math.exp(-.04*years);
+  const d=Math.log(spot/discounted)/v+v/2;
+  const call=spot*norm(d)-discounted*norm(d-v);
+  return Math.max(0,put?call+discounted-spot:call);
+}
+function optionChecker(t,vol){
+  const a=DATA[t].opt.atm.find(row=>row.exp===vol.exp);
+  const q=window.__PULSE?.quotes?.[t]?.checker;
+  const snapshots=q && q.at.slice(0,10)>=DATA[t].d.at(-1) && days(TODAY,q.exp)>0
+    ? ['call','put'].filter(side=>q[side]?.ask>0).map(side=>
+      `<button type="button" onclick="loadCheckerAsk('${side}')">Load $${f2(q[side].strike)} ${side} · $${f2(q[side].ask)}</button>`).join('') : '';
+  const field=(id,title,value='',type='number')=>`<label>${title}
+    <input class="field" id="oc_${id}" type="${type}" ${type==='number'?'min="0" step="any" inputmode="decimal"':''} value="${esc(String(value))}"></label>`;
+  return `<details class="card fold" id="checker"><summary>Option checker <small>Buy a call or put</small></summary>
+    <p class="mute">Yahoo snapshot · stock $${f2(vol.price)} · ${vol.iv==null?'Enter IV below':'ATM IV '+num(vol.iv)+'% · '+esc(vol.at)}. Quotes may be delayed. Check the exact strike and IV at your broker.</p>
+    ${snapshots?`<div class="tools">${snapshots}</div><p class="mute">Yahoo asks · expiry ${esc(q.exp)} · fetched ${esc(newsTime(q.at))}. Confirm before trading.</p>`:''}
+    <div class="checker-fields" oninput="editChecker(this,event.target)">
+      <label>Buy<select class="field" id="oc_side"><option value="call">Call</option><option value="put">Put</option></select></label>
+      ${field('expiry','Expiry',vol.exp||'','date')}${field('spot','Stock $',vol.price)}${field('strike','Strike $',a?.strike??'')}
+      ${field('iv','IV %',vol.iv??'')}${field('premium','Ask $ per share')}${field('limit','Risk limit $')}${field('target','Stock $ at expiry')}
+    </div>
+    <div id="oc_result" aria-live="polite"></div>
+    <p class="mute">Black–Scholes estimate with 4% interest and no dividends or early exercise. One contract covers 100 shares. Fees excluded. The premium can be lost in full.</p>
+    <button class="link" onclick="this.closest('details').querySelector('.checker-fields').removeAttribute('data-edited');render()">Reset to snapshot</button>
+  </details>`;
+}
+function loadCheckerAsk(side){
+  const q=window.__PULSE?.quotes?.[cur]?.checker, item=q?.[side];
+  if(!item)return;
+  const values={side,spot:q.spot,expiry:q.exp,strike:item.strike,iv:item.iv,premium:item.ask};
+  for(const [k,value] of Object.entries(values)) document.getElementById('oc_'+k).value=value;
+  document.querySelector('.checker-fields').dataset.edited='1';
+  checkOption();
+}
+function editChecker(fields,input){
+  fields.dataset.edited='1';
+  if(['oc_side','oc_strike','oc_expiry'].includes(input.id))document.getElementById('oc_premium').value='';
+  checkOption();
+}
+function checkOption(){
+  const out=document.getElementById('oc_result');
+  if(!out)return;
+  const val=k=>document.getElementById('oc_'+k).value;
+  const s=+val('spot'), k=+val('strike'), iv=+val('iv'), d=days(TODAY,val('expiry')), put=val('side')==='put';
+  if(!(s>0 && k>0 && iv>0 && d>0)){
+    out.textContent='Enter a positive stock price, strike and IV, and choose a future expiry.';
+    return;
+  }
+  const row=(label,v)=>`<div class="q"><span>${label}</span><b>${v}</b></div>`;
+  const model=modelPremium(s,k,iv,d,put), intrinsic=Math.max(0,put?k-s:s-k);
+  const ask=+val('premium'), limit=+val('limit'), target=+val('target');
+  let html=row('Model per share','$'+f2(model))+row('Intrinsic value','$'+f2(intrinsic))+
+    row('Expected move · '+d+' days','±$'+f2(expectedMove(s,iv,d)));
+  if(ask>0){
+    html+=row('Cost / max loss','$'+f2(100*ask))+row('Breakeven at expiry','$'+f2(put?k-ask:k+ask));
+    if(ask<intrinsic)html+='<p class="bad">Ask is below intrinsic value. Recheck the quote.</p>';
+    if(val('limit')!=='' && limit>=0)html+=row('Contracts within limit',Math.floor((limit+1e-9)/(ask*100)));
+    if(val('target')!=='' && target>=0)html+=row('Expiry P/L · 1 contract','$'+f2(100*(Math.max(0,put?k-target:target-k)-ask)));
+  }else html+='<p class="mute">Enter the broker ask to see cost and breakeven. Add a risk limit or expiry price to test a scenario.</p>';
+  out.innerHTML=html;
 }

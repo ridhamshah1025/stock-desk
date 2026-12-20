@@ -458,6 +458,7 @@ function tOptions(t){
   const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
   const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
   return `<button class="put-link" onclick="go('puts')">Cash-secured put finder <span>Watchlist →</span></button>
+    ${optionChecker(t,vol)}
     <div class="grid2"><div class="card"><h2>IV now</h2>
       <div class="q"><span class="mute">90 days</span><span class="v">${vol.iv==null?"—":num(vol.iv)+"%"}</span></div>${g(vol.iv)}${ivDetails(vol)}
       <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
@@ -715,7 +716,7 @@ function prepareControls(main){
 function render(){
   ({date:TODAY, time:etTime} = marketClock());
   const y = scrollY, main = $('#main');
-  const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"]')].map(el=>[el.id,el.value]) : [];
+  const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"], .checker-fields[data-edited] :is(input,select)')].map(el=>[el.id,el.value]) : [];
   const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
   const samePage = main.dataset.page === cur;
   if (!samePage) { chartOffset = 0; range = defaultRange(); }
@@ -734,13 +735,16 @@ function render(){
   prepareControls(main);
   for (const [id,value] of draft) {
     const el = document.getElementById(id);
-    if (el) el.value = value;
+    if (el) {
+      el.value = value;
+      if (id.startsWith('oc_')) el.closest('.checker-fields').dataset.edited='1';
+    }
   }
   for (const id of open) {
     const panel = document.getElementById(id);
     if (panel) panel.open = true;
   }
-  if (DATA[cur]) { chart(cur); if ($('#ps_acc')) psize(false); }
+  if (DATA[cur]) { checkOption(); chart(cur); if ($('#ps_acc')) psize(false); }
   scrollTo(0, y);
 }
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');

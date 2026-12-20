@@ -316,13 +316,13 @@ function stocksPage(){
     const today = q.pct ?? move(t, 1).p, vol=stockIV(t);
     return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(q.p ?? S.c[N])}</td>${cell(today)}`
       + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
-      + ivCell(vol.iv, vol.exp) + `<td>${vol.rank??'—'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
+      + ivCell(vol.iv, vol.exp) + `<td>${vol.rank??'—'}</td><td>${vol.percentile==null?'—':vol.percentile+'%'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
       + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
   return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart.${at ? ' Prices updated ' + esc(newsTime(at)) + ' · every 15 minutes.' : ''}</div>
     <div class="tools" style="margin:0 0 12px"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
     ${rsiList()}
-    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>90d IV %</th><th>IV rank</th><th>90d move</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
+    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>90d IV %</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
     <div class="note">Today = vs yesterday's close. After hours (4-8 PM) and pre-market (4-9:30 AM) = move since the last close. 90d IV uses the closest expiry within 60–120 days. Rank needs 40 saved closes. The 90-day move is an estimate. LEAPS uses about one year. Verdict "Watch" = no confirmed breakout yet, or the market is falling.</div>`;
 }
 
@@ -463,23 +463,33 @@ function stockIV(t){
   const exp=latest?q.iv90Exp:iv!=null?saved.exp:null;
   const at=latest?newsTime(q.iv90At):newsTime(S.ivSavedAt||S.fetched);
   const price=q.p>0?q.p:S.c[lastIdx(S)], move=expectedMove(price,iv,90);
+  const annual=S.annualIV;
+  if(annual?.asOf===S.d.at(-1) && annual.count>=225 && annual.count<=annual.total &&
+      annual.count>=annual.total*.9 && [annual.rank,annual.percentile].every(n=>Number.isFinite(n)&&n>=0&&n<=100)){
+    return {iv,exp,at,price,move,annual,count:annual.count,rank:annual.rank,percentile:annual.percentile};
+  }
   const history={...S.iv90History};
   if(saved) history[S.d.at(-1)]=saved.iv;
-  const values=Object.values(history).filter(v=>v>0);
+  const asOf=latest?q.iv90At.slice(0,10):S.d.at(-1);
+  const values=Object.entries(history).filter(([date,v])=>date<asOf && Number.isFinite(v) && v>0)
+    .sort(([a],[b])=>a.localeCompare(b)).slice(-252).map(([,v])=>v);
   const count=values.length, lo=Math.min(iv,...values), hi=Math.max(iv,...values);
   const rank=iv!=null && count>=40 && hi>lo?Math.round(100*(iv-lo)/(hi-lo)):null;
-  return {iv,exp,at,price,move,count,rank};
+  const percentile=iv!=null && count>=40?Math.round(100*values.filter(v=>v<iv).length/count):null;
+  return {iv,exp,at,price,move,count,rank,percentile};
 }
 function ivDetails(x){
   const {iv,price,move,rank,count}=x;
-  const info=rank!=null?`${rank}/100 · ${count} closes`:count<40?`${count} of 40 closes`:'Unavailable';
-  return `<div class="q"><span>90-day IV rank</span><b>${info}</b></div>
+  const info=x.annual?rank+'/100':rank!=null?`${rank}/100 · ${count} closes`:count<40?`${count} of 40 closes`:'Unavailable';
+  return `<div class="q"><span>${x.annual?'1-year IV rank · est.':'90-day IV rank'}</span><b>${info}</b></div>
+    <div class="q"><span>IV percentile</span><b>${x.percentile==null?'—':x.percentile+'%'}</b></div>
+    ${x.annual?`<p class="mute">Close · ${esc(x.annual.asOf)} · ${count}/${x.annual.total} prior sessions since ${esc(x.annual.start)}. IV closed lower on ${x.percentile}% of those days.</p>`:''}
     ${move==null?'<p>No IV available within 60–120 days.</p>':`
       <div class="q"><span>Expected move<br><small>90 days</small></span><b>±$${f2(move)} (${num(move/price*100)}%)</b></div>
       <div class="q"><span>Estimated range</span><b>$${f2(price-move)} – $${f2(price+move)}</b></div>
       <p class="mute">$${f2(price)} × ${num(iv)}% × √(90 ÷ 365). This estimates one standard deviation. The price can move outside the range.</p>
-      <p class="mute">IV from the expiry nearest 90 days · ${esc(x.exp)} · updated ${esc(x.at)}</p>`}
-    <p class="mute">Rank compares 90-day IV with its own low (0) and high (100) over up to 252 saved closes. It needs 40 closes and a nonzero range.</p>`;
+      <p class="mute">Yahoo Finance · expiry nearest 90 days · ${esc(x.exp)} · updated ${esc(x.at)}</p>`}
+    <p class="mute">Rank shows where IV sits between its low and high. Percentile shows how often IV closed below this reading. ${x.annual?'Both scores use Alpaca closing trades for calls and puts near the stock price and 90 days out (60–120 days). The model assumes 4% interest and no dividends. Yahoo IV can differ.':'Both use 40–252 prior Yahoo closes. Rank needs a nonzero range.'}</p>`;
 }
 function stockIVCard(t){
   const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {}, x=stockIV(t);
@@ -490,7 +500,8 @@ function stockIVCard(t){
   return stockCard('options','Options IV',
     line('90 days',x.iv==null?'—':num(x.iv)+'%',ivTone(x.iv))+
     line('LEAPS',far[0]==null?'—':num(far[0])+'%',ivTone(far[0]))+
-    line('Rank',x.rank==null?(x.count<40?'Saving '+x.count+'/40':'—'):x.rank+'/100')+
+    line(x.annual?'1y rank':'Rank',x.rank==null?(x.count<40?'Saving '+x.count+'/40':'—'):x.rank+'/100')+
+    (x.percentile==null?'':line('Percentile',x.percentile+'%'))+
     line('90d move',x.move==null?'—':'±$'+f2(x.move)),
     detail('90-day',[x.iv,x.exp])+ivDetails(x)+detail('LEAPS',far),'View options');
 }
