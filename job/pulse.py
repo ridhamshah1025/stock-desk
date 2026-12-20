@@ -10,6 +10,7 @@ the free FRED_API_KEY secret, otherwise actuals are left empty).
 import datetime as dt
 import email.utils
 import json
+import math
 import os
 import re
 import sys
@@ -302,6 +303,20 @@ def atm_iv(calls, puts, spot):
     return round(sum(ivs) / len(ivs) * 100, 1) if ivs else None
 
 
+def checker_quotes(chain, spot, expiry, now):
+    """Attach a valid market for each side at the closest strike only."""
+    result = {'exp': expiry, 'at': now.isoformat(timespec='minutes'), 'spot': spot}
+    for side, table in [('call', chain.calls), ('put', chain.puts)]:
+        if table is None or not len(table):
+            continue
+        r = table.iloc[(table.strike - spot).abs().argmin()]
+        strike, bid, ask, iv = (float(r.get(k, 0) or 0) for k in ('strike', 'bid', 'ask', 'impliedVolatility'))
+        if (all(math.isfinite(v) for v in (strike, bid, ask, iv)) and 0 < bid <= ask
+                and .01 < iv < 5 and abs(strike / spot - 1) <= .05):
+            result[side] = {'strike': strike, 'ask': ask, 'iv': round(100 * iv, 2)}
+    return result
+
+
 def quotes(watch, now, prev, issues):
     """Price, today's move, pre-market / after-hours move, and option IV (about 90 days, LEAPS) per stock.
 
@@ -318,13 +333,15 @@ def quotes(watch, now, prev, issues):
             p, pct = I.get('regularMarketPrice'), I.get('regularMarketChangePercent')
             row = {'p': round(float(p), 2) if p else old.get('p'), 'pct': round(float(pct), 2) if pct is not None else old.get('pct'),
                    'state': I.get('marketState'), 'ext': extended(I), 'at': now.isoformat(timespec='minutes')}
-            for k in ('iv90', 'iv90Exp', 'ivL', 'ivLExp', 'iv90At', 'ivLAt'):
+            for k in ('iv90', 'iv90Exp', 'ivL', 'ivLExp', 'iv90At', 'ivLAt', 'checker'):
                 if k in old: row[k] = old[k]
-            if (trading or 'iv90At' not in old) and row['p']:
+            if (trading or 'iv90At' not in old or 'checker' not in old) and row['p']:
                 quarter, leaps = pick_expiries(tk.options, now.date())
                 for key, e in (('iv90', quarter), ('ivL', leaps)):
                     if not e: continue
                     ch = tk.option_chain(e)
+                    if key == 'iv90':
+                        row['checker'] = checker_quotes(ch, row['p'], e, now)
                     v = atm_iv(ch.calls, ch.puts, row['p'])
                     if v is not None:
                         row[key], row[key + 'Exp'], row[key + 'At'] = v, e, now.isoformat(timespec='minutes')

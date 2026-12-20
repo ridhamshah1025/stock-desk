@@ -91,3 +91,13 @@ class QuotesTest(unittest.TestCase):
         exps = ['2026-12-17', '2026-12-18', '2026-12-24', '2027-02-19', '2027-03-19', '2027-06-17', '2027-12-17', '2028-12-15']
         self.assertEqual(pulse.pick_expiries(exps, dt.date(2026, 12, 17)), ('2027-03-19', '2027-12-17'))
         self.assertEqual(pulse.pick_expiries(['2026-12-18'], dt.date(2026, 12, 17)), (None, None))
+
+class CheckerQuoteTests(unittest.TestCase):
+    def test_nearest_and_reject_crossed(self):
+        from types import SimpleNamespace
+        import pandas as pd
+        rows = pd.DataFrame({'strike':[95,100], 'bid':[2,3], 'ask':[3,4], 'impliedVolatility':[.4,.3]})
+        chain = SimpleNamespace(calls=rows, puts=rows.assign(ask=[3,2]))
+        result = pulse.checker_quotes(chain, 101, '2027-03-19', dt.datetime(2026,12,18,16,tzinfo=ET))
+        self.assertEqual(result['call'], {'strike':100,'ask':4,'iv':30})
+        self.assertNotIn('put', result)
