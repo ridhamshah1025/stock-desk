@@ -207,6 +207,9 @@ def main():
         if not local:
             d['ivSavedAt'] = dt.datetime.now(events.ET).isoformat(timespec='minutes')
         d['iv90History'] = iv_history90(old.get(t, {}), d)
+        annual = old.get(t, {}).get('annualIV')
+        if annual and annual.get('asOf') == d['d'][-1]:
+            d['annualIV'] = annual
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):
             if key in old.get('SPY', {}):

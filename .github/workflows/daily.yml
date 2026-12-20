@@ -6,6 +6,10 @@ on:
     - cron: "7 * * * *"       # every hour: only stocks just added or removed on the site
   workflow_dispatch:           # "Run workflow" button = all stocks
     inputs:
+      iv_only:
+        description: "Update only annual IV scores for saved closes"
+        type: boolean
+        default: false
       new_only:
         description: "Only stocks just added or removed"
         type: boolean
@@ -35,8 +39,15 @@ jobs:
           echo "Hourly watchlist check. Pending changes $todo." >> "$GITHUB_STEP_SUMMARY"
       - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
         run: pip install -r job/requirements.txt
-      - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
+      - if: ${{ !inputs.iv_only && (github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0') }}
         run: python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+      - name: Calculate annual IV scores
+        if: inputs.iv_only || (!inputs.new_only && github.event.schedule != '7 * * * *') || steps.check.outputs.todo > 0
+        run: python -u job/annual_iv.py
+        env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
