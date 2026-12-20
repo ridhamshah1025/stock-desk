@@ -313,17 +313,17 @@ function stocksPage(){
   const Q = window.__PULSE?.quotes || {};
   const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
   const rows = TICK.map(t => { const S = DATA[t], N = lastIdx(S), q = Q[t] || {}, x = q.ext;
-    const today = q.pct ?? move(t, 1).p;
+    const today = q.pct ?? move(t, 1).p, vol=stockIV(t);
     return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(q.p ?? S.c[N])}</td>${cell(today)}`
       + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
-      + ivCell(q.ivW, q.ivWExp) + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
+      + ivCell(vol.iv, vol.exp) + `<td>${vol.rank??'—'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
       + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
   return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart.${at ? ' Prices updated ' + esc(newsTime(at)) + ' · every 15 minutes.' : ''}</div>
     <div class="tools" style="margin:0 0 12px"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
     ${rsiList()}
-    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>IV this week</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
-    <div class="note">Today = vs yesterday's close. After hours (4-8 PM) and pre-market (4-9:30 AM) = move since the last close. IV this week = nearest option expiry; IV LEAPS = about 1 year out. IV under 50 (green) = cheaper options. Verdict "Watch" = no confirmed breakout yet, or the market is falling.</div>`;
+    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>90d IV %</th><th>IV rank</th><th>90d move</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
+    <div class="note">Today = vs yesterday's close. After hours (4-8 PM) and pre-market (4-9:30 AM) = move since the last close. 90d IV uses the closest expiry within 60–120 days. Rank needs 40 saved closes. The 90-day move is an estimate. LEAPS uses about one year. Verdict "Watch" = no confirmed breakout yet, or the market is falling.</div>`;
 }
 
 function calendarPage(){
@@ -449,23 +449,50 @@ function ivComparison(v){
 function ivTone(v){
   return v==null?'mute':v===50?'pending':v<50?'good':'bad';
 }
+function expectedMove(price,iv,horizon){
+  return price>0 && iv>0 && horizon>0 ? price*iv/100*Math.sqrt(horizon/365) : null;
+}
+function stockIV(t){
+  const S=DATA[t], q=window.__PULSE?.quotes?.[t] || {};
+  const saved=S.opt.atm.filter(a=>a.iv>0 && a.days>=60 && a.days<=120)
+    .sort((a,b)=>Math.abs(a.days-90)-Math.abs(b.days-90))[0];
+  const valid=exp=>days(TODAY,exp)>=60 && days(TODAY,exp)<=120;
+  const latest=q.iv90At && q.iv90>0 && valid(q.iv90Exp) && (!saved || !valid(saved.exp) ||
+    (q.iv90At||'').slice(0,16) >= (S.ivSavedAt||S.fetched||'').replace(' ','T').slice(0,16));
+  const iv=latest?q.iv90:valid(saved?.exp)?saved.iv:null;
+  const exp=latest?q.iv90Exp:iv!=null?saved.exp:null;
+  const at=latest?newsTime(q.iv90At):newsTime(S.ivSavedAt||S.fetched);
+  const price=q.p>0?q.p:S.c[lastIdx(S)], move=expectedMove(price,iv,90);
+  const history={...S.iv90History};
+  if(saved) history[S.d.at(-1)]=saved.iv;
+  const values=Object.values(history).filter(v=>v>0);
+  const count=values.length, lo=Math.min(iv,...values), hi=Math.max(iv,...values);
+  const rank=iv!=null && count>=40 && hi>lo?Math.round(100*(iv-lo)/(hi-lo)):null;
+  return {iv,exp,at,price,move,count,rank};
+}
+function ivDetails(x){
+  const {iv,price,move,rank,count}=x;
+  const info=rank!=null?`${rank}/100 · ${count} closes`:count<40?`${count} of 40 closes`:'Unavailable';
+  return `<div class="q"><span>90-day IV rank</span><b>${info}</b></div>
+    ${move==null?'<p>No IV available within 60–120 days.</p>':`
+      <div class="q"><span>Expected move<br><small>90 days</small></span><b>±$${f2(move)} (${num(move/price*100)}%)</b></div>
+      <div class="q"><span>Estimated range</span><b>$${f2(price-move)} – $${f2(price+move)}</b></div>
+      <p class="mute">$${f2(price)} × ${num(iv)}% × √(90 ÷ 365). This estimates one standard deviation. The price can move outside the range.</p>
+      <p class="mute">IV from the expiry nearest 90 days · ${esc(x.exp)} · updated ${esc(x.at)}</p>`}
+    <p class="mute">Rank compares 90-day IV with its own low (0) and high (100) over up to 252 saved closes. It needs 40 closes and a nonzero range.</p>`;
+}
 function stockIVCard(t){
-  const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {};
-  const nearest=O.atm.filter(a=>a.exp>TODAY && a.iv!=null).sort((a,b)=>a.days-b.days)[0];
-  const quote=(v,exp,fallback,date)=>v!=null && exp>=TODAY ? [v,exp] : date>=TODAY ? [fallback,date] : [null,null];
-  const near=quote(q.ivW,q.ivWExp,nearest?.iv,nearest?.exp);
-  const far=quote(q.ivL,q.ivLExp,O.iv1y,O.iv1yExp);
-  const sample=O.leaps.find(l=>l.exp>=TODAY && l.iv!=null);
-  const line=(label,v)=>`<span class="quick-iv">${label} <b class="${ivTone(v)}">${v==null?'—':num(v)+'% '+(v===50?'= 50':v<50?'&lt; 50':'&gt; 50')}</b></span>`;
+  const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {}, x=stockIV(t);
+  const far=q.ivL!=null && q.ivLExp>=TODAY?[q.ivL,q.ivLExp]:O.iv1yExp>=TODAY?[O.iv1y,O.iv1yExp]:[null,null];
+  const line=(label,value,tone='')=>`<span class="quick-iv">${label}<b class="${tone}">${value}</b></span>`;
   const detail=(label,[v,exp])=>`<div class="q"><span>${label}<br><small>${esc(exp)}</small></span>
     <b class="${ivTone(v)}">${v==null?'':num(v)+'% · '}${ivComparison(v)}</b></div>`;
-  return stockCard('options','IV vs 50%',
-    line('Near',near[0])+line('LEAPS',far[0]),
-    `Near uses the closest available expiry. LEAPS uses about one year. Both use strikes near the stock price.
-     ${detail('Near',near)}${detail('LEAPS',far)}
-     ${sample?detail('Saved $'+f2(sample.strike)+' call',[sample.iv,sample.exp]):''}
-     <p class="mute">${q.ivAt && (q.ivWExp===near[1] || q.ivLExp===far[1])?'IV update · '+esc(newsTime(q.ivAt)):'Saved quotes · '+esc(DATA[t].fetched)}</p>`,
-    'View options');
+  return stockCard('options','Options IV',
+    line('90 days',x.iv==null?'—':num(x.iv)+'%',ivTone(x.iv))+
+    line('LEAPS',far[0]==null?'—':num(far[0])+'%',ivTone(far[0]))+
+    line('Rank',x.rank==null?(x.count<40?'Saving '+x.count+'/40':'—'):x.rank+'/100')+
+    line('90d move',x.move==null?'—':'±$'+f2(x.move)),
+    detail('90-day',[x.iv,x.exp])+ivDetails(x)+detail('LEAPS',far),'View options');
 }
 function stockCards(t,D){
   const S=DATA[t], C=S.co, clues=S.clues||[], count=clueCount(S), V=verdicts(t);

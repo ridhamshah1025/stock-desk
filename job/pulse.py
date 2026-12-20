@@ -282,11 +282,11 @@ def extended(info):
 
 
 def pick_expiries(exps, today):
-    """(nearest expiry at least 1 day out, the LEAPS expiry closest to 1 year) from Yahoo's list."""
+    """(closest expiry to 90 days within 60–120 days, the LEAPS expiry closest to 1 year) from Yahoo's list."""
     days = [(e, (dt.date.fromisoformat(e) - today).days) for e in exps]
-    week = min((x for x in days if x[1] >= 1), key=lambda x: x[1], default=None)
+    quarter = min((x for x in days if 60 <= x[1] <= 120), key=lambda x: abs(x[1] - 90), default=None)
     leaps = min((x for x in days if x[1] >= 300), key=lambda x: abs(x[1] - 365), default=None)
-    return week and week[0], leaps and leaps[0]
+    return quarter and quarter[0], leaps and leaps[0]
 
 
 def atm_iv(calls, puts, spot):
@@ -303,7 +303,7 @@ def atm_iv(calls, puts, spot):
 
 
 def quotes(watch, now, prev, issues):
-    """Price, today's move, pre-market / after-hours move, and option IV (nearest week, LEAPS) per stock.
+    """Price, today's move, pre-market / after-hours move, and option IV (about 90 days, LEAPS) per stock.
 
     IV is read only while options trade (09:30-16:15 ET weekdays); otherwise the last value is kept."""
     import yfinance as yf
@@ -318,16 +318,16 @@ def quotes(watch, now, prev, issues):
             p, pct = I.get('regularMarketPrice'), I.get('regularMarketChangePercent')
             row = {'p': round(float(p), 2) if p else old.get('p'), 'pct': round(float(pct), 2) if pct is not None else old.get('pct'),
                    'state': I.get('marketState'), 'ext': extended(I), 'at': now.isoformat(timespec='minutes')}
-            for k in ('ivW', 'ivWExp', 'ivL', 'ivLExp', 'ivAt'):
+            for k in ('iv90', 'iv90Exp', 'ivL', 'ivLExp', 'iv90At', 'ivLAt'):
                 if k in old: row[k] = old[k]
-            if (trading or 'ivAt' not in old) and row['p']:
-                week, leaps = pick_expiries(tk.options, now.date())
-                for key, e in (('ivW', week), ('ivL', leaps)):
+            if (trading or 'iv90At' not in old) and row['p']:
+                quarter, leaps = pick_expiries(tk.options, now.date())
+                for key, e in (('iv90', quarter), ('ivL', leaps)):
                     if not e: continue
                     ch = tk.option_chain(e)
                     v = atm_iv(ch.calls, ch.puts, row['p'])
                     if v is not None:
-                        row[key], row[key + 'Exp'], row['ivAt'] = v, e, now.isoformat(timespec='minutes')
+                        row[key], row[key + 'Exp'], row[key + 'At'] = v, e, now.isoformat(timespec='minutes')
             out[t] = row
         except Exception as e:
             failed.append(t)
@@ -444,7 +444,7 @@ def main():
     print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
           f"{len(pulse['calls'])} analyst calls, {acts} economy results, "
           f"earnings {', '.join(t + ' ' + str(e['act']) for t, e in pulse['earn'].items()) or 'none'}, "
-          f"quotes {len(pulse['quotes'])} (IV {sum('ivW' in q for q in pulse['quotes'].values())}). Issues: {pulse['issues'] or 'none'}")
+          f"quotes {len(pulse['quotes'])} (IV {sum('iv90' in q for q in pulse['quotes'].values())}). Issues: {pulse['issues'] or 'none'}")
 
 
 if __name__ == '__main__':

@@ -88,6 +88,6 @@ class QuotesTest(unittest.TestCase):
 
     def test_pick_expiries(self):
         import datetime as dt
-        exps = ['2026-12-17', '2026-12-18', '2026-12-24', '2027-06-17', '2027-12-17', '2028-12-15']
-        self.assertEqual(pulse.pick_expiries(exps, dt.date(2026, 12, 17)), ('2026-12-18', '2027-12-17'))
-        self.assertEqual(pulse.pick_expiries(['2026-12-18'], dt.date(2026, 12, 17)), ('2026-12-18', None))
+        exps = ['2026-12-17', '2026-12-18', '2026-12-24', '2027-02-19', '2027-03-19', '2027-06-17', '2027-12-17', '2028-12-15']
+        self.assertEqual(pulse.pick_expiries(exps, dt.date(2026, 12, 17)), ('2027-03-19', '2027-12-17'))
+        self.assertEqual(pulse.pick_expiries(['2026-12-18'], dt.date(2026, 12, 17)), (None, None))

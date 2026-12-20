@@ -9,11 +9,11 @@ function realMove(S){
   return Math.sqrt(r.reduce((a, x) => a + (x - m) ** 2, 0) / (r.length - 1) * 252) * 100;
 }
 // Cheap / normal / expensive options: IV rank once enough days are saved, else IV vs how much the stock moves.
-function ivLevel(S){
-  const R = S.ivRank, iv = S.opt.iv30;
+function ivLevel(S, R){
+  const iv = R.iv;
   if (R && R.rank != null) {
     const k = R.rank < 25 ? 'low' : R.rank > 50 ? 'high' : 'mid';
-    return {k, why: `IV rank is ${R.rank} of 100 for this stock.`};
+    return {k, why: `90-day IV rank is ${R.rank} of 100 over ${R.count} saved closes.`};
   }
   if (iv == null) return {k: null, why: 'No option prices yet.'};
   const hv = realMove(S), x = iv / hv, k = x < 0.9 ? 'low' : x > 1.2 ? 'high' : 'mid';
@@ -21,7 +21,7 @@ function ivLevel(S){
 }
 const IVWORD = {low: ['Cheap', 'good'], mid: ['Normal', 'mid'], high: ['Expensive', 'bad']};
 // Until IV rank exists, the word only compares with the stock's recent moves, so say that.
-const ivNote = S => S.ivRank && S.ivRank.rank != null ? '' : ' vs its recent moves';
+const ivNote = R => R.rank != null ? '' : ' vs its recent moves';
 
 function idea(view, level){
   const high = level === 'high';
@@ -42,7 +42,7 @@ function contract(S, kind){
     const s = O.swing, x = s && s[kind];
     if (!x) return null;
     const be = kind === 'call' ? x.strike + x.mid : x.strike - x.mid;
-    return {...x, exp: s.exp, days: s.days, type: kind, verb: 'Buy', be, iv: O.iv30};
+    return {...x, exp: s.exp, days: s.days, type: kind, verb: 'Buy', be, iv: O.atm.find(a=>a.exp===s.exp)?.iv};
   }
   if (kind === 'leaps') {
     const x = (O.leaps || []).slice().sort((a, b) => b.days - a.days)[0];
@@ -73,26 +73,26 @@ function planCard(t){
   const S = DATA[t];
   if (!S.opt || !S.c) return '';
   const view = store.get('view:' + t, null), why = store.get('why:' + t, ''), wrong = store.get('wrong:' + t, '');
-  const acc = store.get('acc', ''), risk = store.get('risk', 2), L = ivLevel(S);
+  const acc = store.get('acc', ''), risk = store.get('risk', 2), vol = stockIV(t), L = ivLevel(S,vol);
   const buttons = `<div class="tools" style="margin:0 0 8px">${VIEWS.map(([k, n]) => `<button class="${view === k ? 'on' : ''}" onclick="setPlan('view:${t}','${k}')">${n}</button>`).join('')}</div>`;
   const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><p class="mute">Check the cost and risk before deciding. For example, a $100 call bought for $3 per share breaks even at $103 at expiry before fees. You can lose the entire premium.</p><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
   if (!view) return head + `<div class="note">Pick one and the card fills in. "I don't know" means no trade.</div></div>`;
 
   const I = idea(view, L.k), K = contract(S, I.kind), level = L.k ? IVWORD[L.k] : ['Unknown', 'mid'];
-  const what = `<div class="q"><span class="mute">Cost of options</span><span class="v ${level[1]}">${level[0]}${L.k ? ivNote(S) : ''}</span></div><div class="note" style="margin:0 0 8px">${L.why}</div>
+  const what = `<div class="q"><span class="mute">Cost of options</span><span class="v ${level[1]}">${level[0]}${L.k ? ivNote(vol) : ''}</span></div><div class="note" style="margin:0 0 8px">${L.why}</div>
     <div class="q"><span class="mute">2. Trade type</span><span class="v">${I.name}</span></div><div class="note" style="margin:0 0 8px">Why: ${I.why}</div>`;
   if (I.kind === 'none') return head + what + '</div>';
   if (!K) return head + what + `<div class="mute">3. No contract with a usable price yet. It loads with the next nightly update.</div></div>`;
 
   // contract
-  const em = S.c[lastIdx(S)] * (K.iv / 100) * Math.sqrt(K.days / 365), px = S.c[lastIdx(S)];
+  const em = expectedMove(S.c[lastIdx(S)],K.iv,K.days), px = S.c[lastIdx(S)];
   const need = (K.be / px - 1) * 100, inside = Math.abs(K.be - px) <= em;
   const liquid = K.spread_pct != null && K.spread_pct <= 10 && (K.oi == null || K.oi >= 100);
   const cost = K.mid * 100, maxLoss = K.verb === 'Sell' ? (K.strike - K.mid) * 100 : cost;
   const pick = `<div class="q"><span class="mute">3. Contract</span><span class="v">${K.verb} ${t} ${K.exp} $${K.strike} ${K.type}</span></div>
     <div class="q"><span class="mute">${K.verb === 'Sell' ? 'You are paid' : 'It costs'}</span><span class="v">about $${cost.toFixed(0)} per contract</span></div>
     <div class="q"><span class="mute">Breakeven at expiry</span><span class="v">$${f2(K.be)} (${pct(need)})</span></div>
-    <div class="q"><span class="mute">Move the options expect by then</span><span class="v">±$${f2(em)}</span></div>
+    <div class="q"><span class="mute">Move the options expect by then</span><span class="v">${em==null?'—':'±$'+f2(em)}</span></div>
     <div class="note" style="margin:0 0 8px">Why this one: ${I.kind === 'leaps' ? 'the longest date with delta near 0.75, so it moves much like the stock' : I.kind === 'sellput' ? 'about 1–2 months, strike well under the price' : 'about 2–3 months gives the idea time, and delta near 0.6 is the middle choice'}.</div>`;
 
   // how many
@@ -122,7 +122,7 @@ function planCard(t){
     ...(view === 'down' || view === 'flat' ? [] : [[S.group !== 'knife', S.group === 'knife' ? 'The stock is falling hard right now' : 'The stock is not in a hard fall', 'stock is falling hard']]),
     [liquid, liquid ? 'Enough people trade this contract' : 'Hard to trade: wide gap between buy and sell price, or few open contracts', 'contract is hard to trade'],
     [n > 0, n > 0 ? 'Size fits your limit' : 'Size does not fit yet', n == null ? 'type your account size' : 'too big for your account']];
-  if (I.kind === 'call' || I.kind === 'put') checks.push([inside, inside ? 'Breakeven is inside the expected move' : 'Breakeven is past the expected move', 'needs too big a move']);
+  if (em!=null && (I.kind === 'call' || I.kind === 'put')) checks.push([inside, inside ? 'Breakeven is inside the expected move' : 'Breakeven is past the expected move', 'needs too big a move']);
   const bad = checks.filter(c => !c[0]);
   const inputs = `<div class="mute" style="margin:8px 0 4px">6. Before you buy</div>
     <input class="field" style="width:100%;margin-bottom:6px" placeholder="I think ${t} will … because …" value="${esc(why)}" onchange="setPlan('why:${t}', this.value)">

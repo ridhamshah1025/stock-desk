@@ -133,12 +133,7 @@ function secCard(S){
   return `<div class="card" style="margin-top:14px;overflow-x:auto"><h2>Official numbers from SEC filings (10-K)</h2><table><tr><th>Year end</th>${S.sec.map(x => `<th>${x.d.slice(0, 7)}</th>`).join('')}</tr>
     ${row('Revenue', 'rev')}${row('Operating profit', 'op')}${row('Net profit', 'ni')}${row('Operating cash', 'ocf')}${row('Capex', 'capex')}</table></div>`;
 }
-function ivRankLine(S){
-  const R = S.ivRank;
-  if (!R) return 'IV rank: after the next data run.';
-  if (R.rank == null) return `IV rank: collecting, ${R.days} of 40 days saved.`;
-  return `IV rank <b>${R.rank}</b> of 100 (from ${R.days} saved days). Near 0 = cheap for this stock, near 100 = expensive.`;
-}
+
 function putCard(t){
   const S = DATA[t], P = S.opt.puts || [], px = S.c[lastIdx(S)];
   return `<div class="card" style="margin-top:14px;overflow-x:auto"><h2>Put-selling helper (cash-secured)</h2>
@@ -151,7 +146,7 @@ function putCard(t){
 const FILTERS = [
   ['strong', 'Strong company', t => verdicts(t).co?.[0] === 'Strong'],
   ['price', 'Not dear', t => !!verdicts(t).price && verdicts(t).price[1] !== 'bad'],
-  ['iv', 'Options IV under 50', t => DATA[t].opt.iv1y != null && DATA[t].opt.iv1y < 50],
+  ['iv', '90-day IV under 50', t => (stockIV(t).iv ?? Infinity) < 50],
   ['sup', 'Near support', t => (DATA[t].clues || [])[0]?.ok],
   ['clue', '3 or more clues', t => clueCount(DATA[t]) >= 3],
   ['knife', 'Not a falling knife', t => !DATA[t].knife],
@@ -162,8 +157,8 @@ function findPage(){
   const rows = TICK.filter(t => FILTERS.every(([k, , f]) => !picked[k] || f(t)));
   return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Tick what you want. It searches your stock list only.</div>
     <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
-    <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>IV 1 year</th></tr>
-    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b></td><td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(S.opt.iv1y)}</td></tr>`; }).join('')}</table></div>`;
+    <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>IV 90 days</th></tr>
+    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b></td><td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>`;
 }
 
 // ---------- trade journal ----------

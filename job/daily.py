@@ -72,15 +72,16 @@ def trend(c):
     return 'Up' if c[-1] > a50 and c[-1] > a200 else 'Down' if c[-1] < a50 and c[-1] < a200 else 'Mixed'
 
 
-def iv_rank(t, now):
-    """Where today's 1-year IV sits between the low and high we have saved (needs 40 days)."""
-    hist = [r['iv1y'] for r in db(f'iv_history?ticker=eq.{t}&select=iv1y&order=day.desc&limit=252') if r['iv1y']]
-    if now is None:
-        return None
-    if len(hist) < 40:
-        return {'rank': None, 'days': len(hist)}
-    lo, hi = min(hist + [now]), max(hist + [now])
-    return {'rank': round((now - lo) / (hi - lo) * 100) if hi > lo else 50, 'days': len(hist)}
+def iv_history90(previous, current):
+    """One near-90-day ATM observation per close, including the pre-upgrade snapshot."""
+    history = dict(previous.get('iv90History', {}))
+    for snap in (previous, current):
+        if not snap.get('d'):
+            continue
+        quotes = [q for q in snap['opt']['atm'] if 60 <= q['days'] <= 120 and (q.get('iv') or 0) > 0]
+        if quotes:
+            history[snap['d'][-1]] = min(quotes, key=lambda q: abs(q['days'] - 90))['iv']
+    return dict(sorted(history.items())[-252:])
 
 
 def digest(new, old):
@@ -108,9 +109,11 @@ def digest(new, old):
     if pats:
         lines.append('Patterns that broke out: ' + ', '.join(pats))
     for t, d in new.items():
-        a, b = old.get(t, {}).get('opt', {}).get('iv1y'), d['opt']['iv1y']
+        prior = old.get(t, {})
+        a = prior.get('iv90History', {}).get(prior.get('d', [''])[-1])
+        b = d.get('iv90History', {}).get(d['d'][-1])
         if a and b and (a < 50) != (b < 50):
-            lines.append(f'{t} 1-year IV crossed 50: {a} -> {b}')
+            lines.append(f'{t} 90-day IV crossed 50: {a} -> {b}')
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
 
@@ -202,7 +205,8 @@ def main():
         etf = from_sector.get(d['sector'])
         d['market'] = [{'k': k, 't': market(k)} for k in ['SPY', 'QQQ'] + ([etf] if etf else [])]
         if not local:
-            d['ivRank'] = iv_rank(t, d['opt']['iv1y'])
+            d['ivSavedAt'] = dt.datetime.now(events.ET).isoformat(timespec='minutes')
+        d['iv90History'] = iv_history90(old.get(t, {}), d)
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):
             if key in old.get('SPY', {}):

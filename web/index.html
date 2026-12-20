@@ -133,7 +133,7 @@ function verdicts(t){
     out.growth = g;
     out.price = priceVerdict(C, S);
   }
-  const iv = O.iv1y;
+  const iv = stockIV(t).iv;
   out.opt = iv == null ? ['No data', 'mid'] : iv < 35 ? ['Calm', 'good'] : iv < 50 ? ['Normal', 'mid'] : ['High, 50 or more', 'bad'];
   return out;
 }
@@ -158,7 +158,7 @@ function decision(t){
   rows.push(['Chart now?', ch[0], ch[1]]);
   // 4 options
   const {options, done, n} = checklist(t);
-  if (options) rows.push(['Options?', V.opt[1], V.opt[0] + (S.opt.iv1y != null ? ' (IV ' + num(S.opt.iv1y) + ')' : '')]);
+  if (options) rows.push(['Options?', V.opt[1], V.opt[0] + (stockIV(t).iv != null ? ' (90d IV ' + num(stockIV(t).iv) + ')' : '')]);
   // 5 earnings soon
   const dE = C && C.next ? days(TODAY, C.next) : null;
   if (dateConflict(t)) rows.push(['Earnings', 'mid', 'Verify earnings date']);
@@ -241,8 +241,8 @@ const cls = (x, good, bad) => x == null ? '' : x >= good ? 'good' : x <= bad ? '
 
 function optionSummary(t){
   const O = DATA[t].opt, V = verdicts(t);
-  return qcard('Option prices', V.opt, [['IV, 30 days', num(O.iv30), cls(-O.iv30, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
-      ['Under / over 50', O.iv1y == null ? '—' : ivComparison(O.iv1y), ivTone(O.iv1y)],
+  return qcard('Option prices', V.opt, [['IV, 90 days', num(stockIV(t).iv), cls(-stockIV(t).iv, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
+      ['Under / over 50', ivComparison(stockIV(t).iv), ivTone(stockIV(t).iv)],
       ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
     'IV under 35 = calm, 35 to under 50 = normal, 50 or more = high on this screen. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
 }
@@ -454,14 +454,15 @@ function tAnalysts(t){
     <div class="note">"new" = last 7 days. Yahoo's table can lag by weeks; the news calls above are checked every 15 minutes.</div></div>`;
 }
 function tOptions(t){
+  const vol=stockIV(t);
   const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
   const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
   return `<button class="put-link" onclick="go('puts')">Cash-secured put finder <span>Watchlist →</span></button>
     <div class="grid2"><div class="card"><h2>IV now</h2>
-      <div class="q"><span class="mute">30 days</span><span class="v">${num(O.iv30)}</span></div>${g(O.iv30)}
+      <div class="q"><span class="mute">90 days</span><span class="v">${vol.iv==null?"—":num(vol.iv)+"%"}</span></div>${g(vol.iv)}${ivDetails(vol)}
       <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
       <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
-      <div class="note">${ivRankLine(S)}</div></div>
+      </div>
     <div class="card"><h2>How to read a LEAPS call</h2>
       <div class="q"><span class="mute">Delta 0.75</span><span>moves about $0.75 for each $1 the stock moves</span></div>
       <div class="q"><span class="mute">Break-even</span><span>strike + premium, at expiry</span></div>
