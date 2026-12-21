@@ -53,7 +53,7 @@ def board(exp, days, calls, puts, spot):
     return {"exp": exp, "days": days, **side}
 
 
-def options(t, spot):
+def options(t, spot, report=None):
     res = {"expiries": [], "atm": [], "leaps": [], "puts": [], "finder": []}
     try:
         exps = list(t.options)
@@ -72,6 +72,10 @@ def options(t, spot):
     pick.update([e for e, d in days if 20 <= d <= 60])
     # Options engine: expiries 21-100 days out (selling 30-45, buying 60-90, with room to dodge earnings)
     pick.update([e for e, d in days if 21 <= d <= 100])
+    # First expiry after a report that is close: the earnings plan needs it.
+    event = min((x for x in days if report and x[0] > report and x[1] <= 20), key=lambda x: x[1], default=None)
+    if event:
+        pick.add(event[0])
     res["board"] = []
     # one expiry of 60-105 days for the trade plan card
     swing = min([x for x in days if 60 <= x[1] <= 105], key=lambda x: abs(x[1] - 75), default=None)
@@ -96,7 +100,7 @@ def options(t, spot):
                                "iv": round(sum(ivs) / len(ivs) * 100, 1) if ivs else None})
         except Exception:
             pass
-        if 21 <= d <= 100 or d >= 365:
+        if 21 <= d <= 100 or d >= 365 or (event and e == event[0]):
             res["board"].append(board(e, d, calls, puts, spot))
         if swing and e == swing[0]:
             s = {"exp": e, "days": d, "calls": [], "puts": []}
@@ -175,6 +179,14 @@ def fill_last(h, info):
             h.loc[h.index[-1], col] = info[key]
 
 
+def next_report(d):
+    """The next report day when it is within 10 days, else None."""
+    today = dt.datetime.now(ET).date()
+    rows = d["earn_dates"] if isinstance(d.get("earn_dates"), list) else []
+    ahead = sorted(r["date"][:10] for r in rows if r.get("Reported EPS") is None and r["date"][:10] >= str(today))
+    return ahead[0] if ahead and (dt.date.fromisoformat(ahead[0]) - today).days <= 10 else None
+
+
 def one(sym):
     t = yf.Ticker(sym)
     d = {"ticker": sym, "fetched": str(dt.datetime.now())[:16]}
@@ -225,7 +237,7 @@ def one(sym):
         d["earn_dates"] = {"error": str(e)}
     d["hourly"] = hourly(t)
     d["news"] = news(t)
-    d["options"] = options(t, spot)
+    d["options"] = options(t, spot, next_report(d))
     return d
 
 

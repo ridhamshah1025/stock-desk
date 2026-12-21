@@ -13,12 +13,13 @@ from test_options_desk import TODAY, board, price, stock
 
 def fixtures():
     for name in sel.ALL:
-        rich = name in ("Bull put spread", "Bear call spread", "Iron condor", sel.COVER, sel.CSP, sel.COLLAR)
+        rich = name in ("Bull put spread", "Bear call spread", "Iron condor", "Iron butterfly",
+                         sel.COVER, sel.CSP, sel.COLLAR)
         down = name.startswith("Bear") or name == "Long put"
         d = stock(up=not down, annualIV={"rank": 65 if rich else 15, "asOf": str(TODAY)}, planAt="sample")
         quotes = board()
         x, room, view = {}, 30000, None
-        if name in ("Iron condor", "Call butterfly", sel.CAL):
+        if name in ("Iron condor", "Iron butterfly", "Call butterfly", sel.CAL):
             view = "Range"
             d["h"][-40:] = [100.5] * 40
             d["l"][-40:] = [99.5] * 40
@@ -61,7 +62,7 @@ class Selection(unittest.TestCase):
             with self.subTest(name=name):
                 setup = od.build(d, quotes, TODAY, account=room, risk=1, view=view, ctx=x)
                 ranks = setup["ranking"]
-                self.assertEqual(len(set(r["name"] for r in ranks)), 17)
+                self.assertEqual(len(set(r["name"] for r in ranks)), 18)
                 self.assertEqual(
                     setup["verdict"], "Setup ready", (setup["why"], next(r for r in ranks if r["name"] == name))
                 )
@@ -75,6 +76,56 @@ class Selection(unittest.TestCase):
                 self.assertIn(name, od.digest_lines({"ABC": {"optSetup": setup}})[0])
                 seen.add(name)
         self.assertEqual(seen, set(sel.ALL))
+
+    def test_range_edges_and_iron_butterfly(self):
+        d = stock(annualIV={"rank": 65, "asOf": str(TODAY)})
+        for lo, hi, name in ((99, 112, "Bull put spread"), (88, 101, "Bear call spread")):
+            d["h"][-40:], d["l"][-40:] = [hi] * 40, [lo] * 40
+            x = od.build(d, board(), TODAY, view="Range")
+            rank = {r["name"]: r for r in x["ranking"]}
+            self.assertTrue(rank[name]["ok"], rank[name])
+            other = {"Bull put spread": "Bear call spread", "Bear call spread": "Bull put spread"}[name]
+            self.assertIn("Wait for the price", rank[other]["why"])
+            short = next(q for q in next(c for c in x["choices"] if c["name"] == name)["legs"] if q["side"] < 0)
+            self.assertTrue(short["strike"] <= lo if name.startswith("Bull") else short["strike"] >= hi)
+            if x["main"]["name"] == name:
+                p = watch.paper_open("ABC", dict(x, portfolio={"room": 200, "cash": 0}), TODAY)
+                self.assertEqual((p["wrongLo"], p["wrongHi"]), (lo, None) if name.startswith("Bull") else (None, hi))
+        fly = od.iron_butterfly(board()[0], 100, {"lo": 99.5, "hi": 100.5}, 1000)
+        self.assertEqual([q["side"] for q in fly["legs"]], [1, -1, -1, 1])
+        self.assertAlmostEqual(-watch.intrinsic(fly["legs"], 0) * 100 - fly["net"] * 100, fly["maxLoss"], delta=1)
+        good, bad, _ = sel.exit_rule(fly["name"], True, fly["net"], fly["legs"])
+        self.assertTrue(good < fly["net"] < bad < abs(fly["legs"][0]["strike"] - fly["legs"][1]["strike"]))
+
+    def test_small_account_can_use_own_cash_and_shares(self):
+        """A sold put needs its cash; a covered call needs its shares. Neither needs 2% of the account."""
+        d, raw = stock(planAt="x", annualIV={"rank": 60, "asOf": str(TODAY)}), {"options": {"board": board()}}
+        st = {"optSettings": {"account": 10000, "cash": 10000}, "scanPrefs": {"ABC": {"buy": True}}}
+        own = planning.prepare("ABC", d, raw, TODAY, {"ABC": d}, st)[1]
+        self.assertEqual((own["main"]["name"], own["main"]["size"], own["verdict"]), (sel.CSP, 1, "Setup ready"))
+        self.assertTrue(watch.paper_open("ABC", own, TODAY))
+        self.assertIn("ties up 93% of your account", next(w["txt"] for w in own["warn"] if w["k"] == "big"))
+        st = {"optSettings": {"account": 20000}, "scanPrefs": {"ABC": {"sell": True}},
+              "journal": [dict(kind="shares", t="ABC", entry=98, qty=100, exit="")]}
+        own = planning.prepare("ABC", d, raw, TODAY, {"ABC": d}, st)[1]
+        self.assertEqual((own["main"]["name"], own["main"]["size"]), (sel.COVER, 1))
+        self.assertEqual(planning.budget("ABC", {"ABC": d}, st, TODAY)[0], 400)     # shares leave the 2% room alone
+        # three losses in a row still stop everything
+        lost = [dict(kind="shares", t="Z", entry=10, exit=9, qty=1, d=str(TODAY), closedOn=str(TODAY))] * 3
+        own = planning.prepare("ABC", d, raw, TODAY, {"ABC": d}, dict(st, journal=st["journal"] + lost))[1]
+        self.assertNotEqual(own["verdict"], "Setup ready")
+
+    def test_put_cash_is_spread_and_uncovered_puts_count(self):
+        m = {"name": sel.CSP, "cash": 5000, "maxLoss": 4900}
+        self.assertEqual(sel.limit_size(m, 0, {"cash": 100000, "pool": 100000}), 5)      # a quarter in one stock
+        self.assertEqual(sel.limit_size(m, 0, {"cash": 5000, "pool": 5000}), 1)
+        self.assertEqual(sel.limit_size(m, 1e9, {"cash": 4999, "pool": 4999}), 0)
+        self.assertEqual(sel.limit_size(m, 1e9, {"cash": 5000, "pool": 5000, "hold": "Paused"}), 0)
+        put = dict(kind="put", t="ABC", strike=50, entry=1, qty=1, exit="")
+        st = {"optSettings": {"cash": 5000}, "journal": [put]}
+        self.assertEqual(planning.budget("Z", {}, st, TODAY)[0], 200)
+        st["optSettings"]["cash"] = 4999                                                  # not enough cash: full risk counts
+        self.assertEqual(planning.budget("ABC", {}, st, TODAY)[0], 0)
 
     def test_no_quote_no_approval(self):
         for name, d, quotes, x, room, view in fixtures():

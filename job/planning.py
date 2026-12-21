@@ -4,6 +4,7 @@ import math
 from collections import Counter
 
 import annual_iv
+import earn_trade
 import history
 import hour_chart
 import options_desk as od
@@ -101,32 +102,58 @@ def group(d):
     return "Funds" if d.get("etf") else d.get("sector") or "Unknown"
 
 
-def budget(t, snaps, st, today):
-    s = watch.settings(st.get("optSettings"))
+def hold(st, today):
+    """A reason to add nothing at all: unreadable journal, pause rule, unknown risk or uncovered calls."""
     rows = st.get("journal", [])
     if not isinstance(rows, list) or any(not isinstance(x, dict) for x in rows):
-        return 0, "Journal unavailable"
-    paused = watch.process(rows, today, s)["pause"]
+        return "Journal unavailable"
+    paused = watch.process(rows, today, watch.settings(st.get("optSettings")))["pause"]
     if paused:
-        return 0, "Paused · " + paused
+        return "Paused · " + paused
     held = Counter()
-    total = symbol = sector = 0
-    group_t = group(snaps.get(t, {}))
     for x in rows:
         if not watch.is_open(x):
             continue
         amt, ticker = loss(x), x.get("t")
         if amt is None or not ticker or not math.isfinite(amt):
-            return 0, "Review open risk in the journal"
+            return "Review open risk in the journal"
         if x["kind"] in ("cc", "shares") or x.get("strategy") in (selection.COLLAR, selection.PUT):
             held[ticker] += float(x["qty"]) * (1 if x["kind"] == "shares" else -100)
+    if any(n < 0 for n in held.values()):
+        return "Check covered call share count"
+    return None
+
+
+def puts_covered(rows, st):
+    """Sold puts leave the risk limits only while the set-aside cash can buy every assigned share."""
+    s = st.get("optSettings") or {}
+    pool = min(watch.num(s.get("cash")) or 0, watch.settings(s)["account"])
+    need = sum(x["qty"] * 100 * x["strike"] for x in (
+        {k: watch.num(x.get(k)) or 0 for k in ("qty", "strike")} for x in rows
+        if watch.is_open(x) and x.get("kind") == "put"))
+    return need <= pool
+
+
+def budget(t, snaps, st, today):
+    """Room under the risk limits for bought options and spreads. Owned shares and cash-covered puts
+    have their own limits (selection.limit_size), so they do not use up this room."""
+    s = watch.settings(st.get("optSettings"))
+    stop = hold(st, today)
+    if stop:
+        return 0, stop
+    rows = st.get("journal", [])
+    covered = puts_covered(rows, st)
+    total = symbol = sector = 0
+    group_t = group(snaps.get(t, {}))
+    for x in rows:
+        if not watch.is_open(x) or x["kind"] == "shares" or (x["kind"] == "put" and covered):
+            continue
+        amt, ticker = loss(x), x.get("t")
         total += amt
         if ticker == t:
             symbol += amt
         if group(snaps.get(ticker, {})) in (group_t, "Unknown") or group_t == "Unknown":
             sector += amt
-    if any(n < 0 for n in held.values()):
-        return 0, "Check covered call share count"
     caps = [
         ("Trade", "risk", 0),
         ("Account", "maxOpen", total),
@@ -165,16 +192,25 @@ def rebuild(t, d, today, room=200, view=None, ctx=None):
 def prepare(t, d, raw, today, snaps, state):
     def plan(room, view=None, ctx=None):
         if raw is None:
-            return rebuild(t, d, today, room, view, ctx)
-        return od.snapshot(dict(d, t=t), raw, today, view, budget=room, ctx=ctx)
+            old = (d.get("optSetup") or {}).get("earnPlan")
+            x = rebuild(t, d, today, room, view, ctx)
+            event = earn_trade.resize(old, room) if (old or {}).get("asof") == str(today) else None
+        else:
+            x = od.snapshot(dict(d, t=t), raw, today, view, budget=room, ctx=ctx)
+            try:
+                event = earn_trade.plan(d, (raw.get("options") or {}).get("board") or [], today, room, x)
+            except (KeyError, ValueError, TypeError, IndexError, ArithmeticError) as e:
+                print(t, "earnings plan unavailable", type(e).__name__)
+                event = None
+        return dict(x, earnPlan=event) if event else x
 
     public = plan(200)
     room, reason = budget(t, snaps, state, today)
-    ctx = selection.context(t, state, today)
+    ctx = dict(selection.context(t, state, today), hold=hold(state, today))
     private = plan(room, (state.get("dirView") or {}).get(t), ctx)
     private["prefs"] = (state.get("scanPrefs") or {}).get(t) or {}
     private["portfolio"] = {"room": room, "limit": reason, "cash": ctx["cash"]}
-    if private.get("main") and private["main"]["size"] == 0:
+    if private.get("main") and private["main"]["size"] == 0 and private["main"]["name"] not in selection.OWN:
         private["why"] = f"{reason} · ${room:,.2f} available"
     return public, private
 

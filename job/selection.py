@@ -13,6 +13,7 @@ CORE = (
     "Bull put spread",
     "Bear call spread",
     "Iron condor",
+    "Iron butterfly",
     "Call butterfly",
     "Long call",
     "Long put",
@@ -20,6 +21,8 @@ CORE = (
 LEAP, CSP, COVER, PUT, COLLAR = "LEAPS call", "Cash-secured put", "Covered call", "Protective put", "Collar"
 STRADDLE, STRANGLE, CAL, DIAG = "Long straddle", "Long strangle", "Calendar spread", "Diagonal spread"
 MOVES, SHARES, MIXED = (STRADDLE, STRANGLE), (PUT, COLLAR, COVER), (CAL, DIAG)
+# Limited by set-aside cash or by shares you own, not by the risk-per-trade percentage.
+OWN = (CSP, *SHARES)
 ALL = (*CORE, LEAP, CSP, *SHARES, *MOVES, *MIXED)
 
 
@@ -125,6 +128,9 @@ def exit_rule(name, cr, price, legs):
     """Net premium review levels per share and calendar days before first expiry."""
     if name in (CSP, COVER):
         return price / 2, price * 2, 10
+    if name == "Iron butterfly":  # large credit, so: keep a quarter, or stop at half of the most it can lose
+        width = abs(legs[0]["strike"] - legs[1]["strike"])
+        return price * 0.75, price + max(width - price, 0) / 2, 21
     if name == LEAP:
         return price * 1.75, price / 2, 90
     if name in MIXED:
@@ -142,6 +148,7 @@ def exit_rule(name, cr, price, legs):
 
 
 GUIDE = {
+    "Iron butterfly": "Both short options sit at the middle price. Take a quarter of the credit early and check assignment near expiry.",
     LEAP: "Recheck the long-term thesis and each report. Review the remaining premium 90 days before expiry.",
     CSP: "Keep cash reserved. Near the strike, confirm you still want 100 shares. Review assignment or buy back.",
     COVER: "Keep the shares available. Check dividends and whether selling them at the strike still fits.",
@@ -154,6 +161,17 @@ GUIDE = {
 }
 
 
+def expiry_weeks(rows):
+    """Open option trades per expiry week, so a new one does not pile onto the same Friday."""
+    from watch import day, legs
+
+    out = {}
+    for r in rows:
+        for wk in {day(q["exp"]).isocalendar()[:2] for q in legs(r)}:
+            out[wk] = out.get(wk, 0) + 1
+    return out
+
+
 def context(t, state, today):
     """Only approved nightly inputs. Lab sliders and unsaved scenarios are never read."""
     from watch import day, is_open, num
@@ -161,7 +179,7 @@ def context(t, state, today):
     pref = (state.get("scanPrefs") or {}).get(t) or {}
     rows = [r for r in state.get("journal") or [] if isinstance(r, dict) and is_open(r)]
     settings = state.get("optSettings") or {}
-    cash = min(num(settings.get("cash")) or 0, num(settings.get("account", 10000)) or 0)
+    pool = cash = min(num(settings.get("cash")) or 0, num(settings.get("account", 10000)) or 0)
     held = basis = 0
     for r in rows:
         n = num(r.get("qty")) or 0
@@ -182,6 +200,9 @@ def context(t, state, today):
         shares=max(0, held),
         basis=basis,
         cash=max(0, min(cash, 1e12)),
+        pool=max(0, min(pool, 1e12)),
+        weeks=expiry_weeks(rows),
+        account=num(settings.get("account", 10000)) or 0,
         allowBuy=pref.get("buy") is True,
         allowSell=pref.get("sell") is True,
         events=pref.get("events") is True,
@@ -193,12 +214,16 @@ def context(t, state, today):
 
 
 def limit_size(m, room, ctx):
-    size = math.floor((room + 1e-7) / m["maxLoss"]) if m["maxLoss"] > 0 else 0
-    if m["name"] in SHARES:
-        size = min(size, int(ctx.get("shares", 0) // 100))
-    if m["name"] == CSP:
-        size = min(size, math.floor(ctx.get("cash", 0) / m["cash"]))
-    return max(size, 0)
+    """Sold puts: cash set aside, at most a quarter of it in one stock (one contract is always allowed).
+    Covered calls, protective puts, collars: 100 shares each. Everything else: the risk limits."""
+    if m["name"] in OWN:
+        if ctx.get("hold"):
+            return 0
+        if m["name"] != CSP:
+            return max(0, int(ctx.get("shares", 0) // 100))
+        fits = math.floor(ctx.get("cash", 0) / m["cash"])
+        return max(0, min(fits, max(1, math.floor(0.25 * ctx.get("pool", 0) / m["cash"]))))
+    return max(0, math.floor((room + 1e-7) / m["maxLoss"])) if m["maxLoss"] > 0 else 0
 
 
 def evaluate(d, info, rank, choices, today, room, ctx, common):
@@ -218,12 +243,13 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
     fit = {
         "Bull call spread": ("Up", not high, 85, "Upside with a cap on cost and profit"),
         "Bear put spread": ("Down", not high, 85, "Downside with a cap on cost and profit"),
-        "Bull put spread": ("Up", high, 85, "Higher IV with support below the stock"),
-        "Bear call spread": ("Down", high, 85, "Higher IV with resistance above the stock"),
+        "Bull put spread": ("Up Range", high, 85, "Higher IV with support below the stock"),
+        "Bear call spread": ("Down Range", high, 85, "Higher IV with resistance above the stock"),
         "Long call": ("Up", low, 75, "Low IV and a bullish trend"),
         "Long put": ("Down", low, 75, "Low IV and a bearish trend"),
         "Call butterfly": ("Range", low, 83, "Low IV with a narrow price range"),
         "Iron condor": ("Range", high, 86, "Higher IV with both short strikes beyond the range"),
+        "Iron butterfly": ("Range", high, 80, "Higher IV and a tight range around the middle price"),
         LEAP: ("Up", not high, 96, "Long horizon and a deep in-the-money call"),
         CSP: ("Up Range", high, 88, "Higher IV with cash reserved to buy at support"),
         COVER: ("Up Range", high, 89, "Income on available shares above their cost"),
@@ -272,7 +298,7 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
         if not vol:
             return (
                 "Needs IV rank above 50"
-                if name in (COVER, CSP, "Bull put spread", "Bear call spread", "Iron condor")
+                if name in (COVER, CSP, "Bull put spread", "Bear call spread", "Iron condor", "Iron butterfly")
                 else "Needs IV rank below 25"
                 if name in (*MOVES, CAL, "Long call", "Long put", "Call butterfly")
                 else "IV rank above 50"
@@ -284,6 +310,8 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
             or (pref == "flat" and not info["lo"] <= target <= info["hi"])
         ):
             return "Target conflicts with the direction or range"
+        if bucket == "Range" and name in ("Bull put spread", "Bear call spread") and not od.at_edge(info, name):
+            return "Wait for the price to reach the " + ("bottom" if name.startswith("Bull") else "top") + " of the range"
         if not c:
             return "No qualifying strikes and expirations with usable quotes"
         if not od.liquid(c["legs"]):
@@ -329,6 +357,8 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
             return "Already inside the exit window"
         if horizon and name != DIAG and str(today + dt.timedelta(days=horizon)) > review:
             return "Target date is after the planned review"
+        if not c["size"] and name in OWN:
+            return ctx.get("hold") or "Check set-aside cash or available shares"
         if not c["size"]:
             return f"Needs ${c['maxLoss']:,.2f} per set within risk limits"
         return next((q["txt"] for q in common if not q["ok"]), None)
@@ -354,7 +384,7 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
             if name == STRANGLE and c["net"] < 0.65 * by_name.get(STRADDLE, c)["net"]:
                 score += 3
             score -= min(8, round(50 * max(q["gap"] for q in c["legs"])))
-            if room:
+            if room and name not in OWN:
                 score -= round(3 * c["maxLoss"] / room)
         results.append(
             {"name": name, "ok": not block, "why": block or why, "priority": score if not block else 0}

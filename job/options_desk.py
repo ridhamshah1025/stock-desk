@@ -7,6 +7,7 @@ not a tested edge: the paper log measures it. Option quotes stay in memory; only
 import datetime as dt
 import math
 
+import cautions
 import hour_chart
 
 RATE = 0.04
@@ -96,9 +97,26 @@ def facts(d, today):
     if d.get('e200') and d['e200'][-1]:
         add(f"{'Above' if px > d['e200'][-1] else 'Below'} its 200-day average (${d['e200'][-1]:,.2f})",
             1 if px > d['e200'][-1] else -1)
+    if n >= 221:
+        now200, was200 = sum(c[-200:]) / 200, sum(c[-220:-20]) / 200
+        if abs(now200 / was200 - 1) >= 0.005:
+            add(f"200-day average is {'rising' if now200 > was200 else 'falling'}", 1 if now200 > was200 else -1)
     sup, res = levels(d)
     if sup and min(l[-5:]) <= sup['hi'] * 1.02 and px > sup['hi']:
         add(f"Held support near ${sup['hi']:,.2f} this week", 1)
+    for wall, word in ((sup, 'Support'), (res, 'Resistance')):
+        if not wall:
+            continue
+        near = d.get('atr') or 0
+        lines = [name for name, v in (('200-day average', (d.get('e200') or [None])[-1]), ('200-week average', (d.get('w200') or [None])[-1]))
+                 if v and wall['lo'] - near <= v <= wall['hi'] + near]
+        if lines:
+            add(f"{word} ${wall['lo']:,.2f}–${wall['hi']:,.2f} sits with the {' and the '.join(lines)}: a stronger wall", 0)
+        if (wall.get('n') or 0) >= 5:
+            add(f"{word} near ${wall['hi' if word == 'Support' else 'lo']:,.2f} was tested {wall['n']} times: each test can weaken it", 0)
+    for p in d.get('peers') or []:
+        add(f"{p['t']} (same sector) " + (f"reported and moved {p['move']:+.0f}%" if p.get('move') is not None else f"reports {p['d']}")
+            + ': it can move this stock too', 0)
     if d.get('group') == 'breakout':
         add('Broke above its falling trendline', 1)
     if d.get('status') == 'failed':
@@ -363,29 +381,68 @@ def comparisons(board, spot):
     return rows
 
 
+def at_edge(info, name):
+    """In a range, sell puts only near the bottom and calls only near the top."""
+    lo, hi, px = info.get('lo'), info.get('hi'), info.get('px')
+    if not (lo and hi and px and hi > lo):
+        return False
+    place = (px - lo) / (hi - lo)
+    return place <= 0.4 if name.startswith('Bull') else place >= 0.6
+
+
+def credit_vertical(name, b, spot, wrong, budget, notes):
+    """Sell the 0.15-0.30 delta option past the level, buy a farther one for protection."""
+    call = name == 'Bear call spread'
+    width = spot * 0.025
+    iv = atm_iv(b, spot) or 0.3
+    qs = chain(b, spot, call)
+    band = in_band(qs, 0.15, 0.30, 0.25)
+    safe = [q for q in band if wrong is None or (q['strike'] >= wrong if call else q['strike'] <= wrong)]
+    if band and not safe:
+        notes.append(f"No short {'call' if call else 'put'} past ${wrong:,.2f} in the 0.15–0.30 delta range")
+    if not safe:
+        return None
+    short = safe[0]
+    far = sorted([q for q in qs if (q['strike'] > short['strike'] if call else q['strike'] < short['strike'])
+                  and abs(q['strike'] - short['strike']) <= 2 * width], key=lambda q: abs(q['strike'] - short['strike']))
+    made = [t for t in (vertical(name, w, short, True, spot, iv) for w in far) if t]
+    t = fit(made, lambda t: t['maxLoss'], budget)
+    return t and dict(t, earnings=bool(b.get('earnings')))
+
+
+def iron_butterfly(b, spot, info, budget):
+    """Sell the call and put at the middle price, buy equal wings; both break-evens must sit outside the range."""
+    calls, puts = ({q['strike']: q for q in chain(b, spot, c)} for c in (True, False))
+    both = [k for k in calls if k in puts and abs(k / spot - 1) <= 0.025]
+    iv = atm_iv(b, spot)
+    if not both or not iv:
+        return None
+    k = min(both, key=lambda s: abs(s - (info['lo'] + info['hi']) / 2))
+    found = []
+    for lp in sorted((q for x, q in puts.items() if x < k), key=lambda q: -q['strike']):
+        lc = calls.get(2 * k - lp['strike'])
+        if not lc:
+            continue
+        width, legs = k - lp['strike'], [dict(lp, side=1), dict(puts[k], side=-1), dict(calls[k], side=-1), dict(lc, side=1)]
+        net = round(-sum(q['side'] * q['mid'] for q in legs), 2)
+        if 0 < net < width and k - net <= info['lo'] and k + net >= info['hi'] and liquid(legs):
+            p = chance_above(spot, k - net, b['days'], iv) - chance_above(spot, k + net, b['days'], iv)
+            found.append({'name': 'Iron butterfly', 'legs': legs, 'credit': True, 'net': net, 'maxProfit': round(net * 100),
+                          'maxLoss': round((width - net) * 100), 'be': [round(k - net, 2), round(k + net, 2)],
+                          'chance': round(p, 2), 'cash': round((width - net) * 100), 'exp': b['exp'], 'days': b['days'],
+                          'earnings': bool(b.get('earnings'))})
+    return fit(found, lambda t: t['maxLoss'], budget)
+
+
 def trades(bucket, info, board, spot, earnings, budget=200):
     """Up to 3 choices for the idea, plus notes on anything that blocked a choice."""
     out, notes = [], []
     width = spot * 0.025
     sb, bb = expiry(board, SELL, earnings), expiry(board, BUY, earnings)
-    if bucket in ('Up', 'Down') and sb:
-        iv = atm_iv(sb, spot) or 0.3
-        call = bucket == 'Down'                     # bear call spread sells calls, bull put spread sells puts
-        qs = chain(sb, spot, call)
-        wrong = info.get('wrong')
-        band = in_band(qs, 0.15, 0.30, 0.25)
-        safe = [q for q in band if wrong is None or (q['strike'] >= wrong if call else q['strike'] <= wrong)]
-        if band and not safe:
-            notes.append(f"No short {'call' if call else 'put'} past ${wrong:,.2f} in the 0.15–0.30 delta range")
-        if safe:
-            short = safe[0]
-            name = 'Bear call spread' if call else 'Bull put spread'
-            far = sorted([q for q in qs if (q['strike'] > short['strike'] if call else q['strike'] < short['strike'])
-                          and abs(q['strike'] - short['strike']) <= 2 * width], key=lambda q: abs(q['strike'] - short['strike']))
-            made = [t for t in (vertical(name, w, short, True, spot, iv) for w in far) if t]
-            t = fit(made, lambda t: t['maxLoss'], budget)
-            if t:
-                out.append(dict(t, earnings=bool(sb.get('earnings'))))
+    if bucket in ('Up', 'Down') and sb:             # down: sell calls above the level; up: sell puts below it
+        t = credit_vertical('Bear call spread' if bucket == 'Down' else 'Bull put spread', sb, spot, info.get('wrong'), budget, notes)
+        if t:
+            out.append(t)
     if bucket in ('Up', 'Down') and bb:
         iv = atm_iv(bb, spot) or 0.3
         call = bucket == 'Up'
@@ -408,6 +465,13 @@ def trades(bucket, info, board, spot, earnings, budget=200):
         if fly:
             out.append(fly)
     if bucket == 'Range' and sb:
+        for name, level in (('Bull put spread', info['lo']), ('Bear call spread', info['hi'])):
+            t = at_edge(info, name) and credit_vertical(name, sb, spot, level, budget, [])
+            if t:
+                out.append(t)
+        t = iron_butterfly(sb, spot, info, budget)
+        if t:
+            out.append(t)
         iv = atm_iv(sb, spot) or 0.3
         em = spot * iv * math.sqrt(sb['days'] / 365)
         puts, calls = chain(sb, spot, False), chain(sb, spot, True)
@@ -488,7 +552,7 @@ def core_exits(t, today):
 
 
 EXAMPLES = {'Bull put spread': 'ch4', 'Bear call spread': 'ch4', 'Bull call spread': 'ch4', 'Bear put spread': 'ch4',
-            'Iron condor': 'ch4', 'Long call': 'ch2', 'Long put': 'ch2'}
+            'Iron condor': 'ch4', 'Iron butterfly': 'ch4', 'Long call': 'ch2', 'Long put': 'ch2'}
 
 
 # ---------- the whole routine ----------
@@ -526,7 +590,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None, ctx=
     if board:
         board = [dict(b, **{side:[r for r in b[side] if len(r)>6 and r[6]==str(today)]
                             for side in ('calls','puts')}) for b in board]
-    info = own_view(d, direction(d), view)
+    info = dict(own_view(d, direction(d), view), px=d['c'][-1])
     bucket = info['bucket']
     annual = d.get('annualIV') or {}
     iv_rank = annual.get('rank') if annual.get('asOf', d['d'][-1]) == d['d'][-1] else None
@@ -611,8 +675,11 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None, ctx=
             chk(k, False, notes[0] if notes else 'No contract to check')
     chk('Market and sector',market_ok,market_text)
     size = main['size'] if main else 0
-    chk('Size and exits', size >= 1, f"{size} contract{'s' * (size != 1)} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)"
-        if main else 'Nothing to size')
+    one = f"{size} contract{'s' * (size != 1)}"
+    chk('Size and exits', size >= 1, 'Nothing to size' if not main else
+        f"{one} (sets aside ${main['cash']:,.0f} each; could lose ${main['maxLoss']:,.0f} each if the stock went to zero)" if main['name'] == selection.CSP else
+        f"{one} (100 of your shares each; they can still lose up to ${main['maxLoss']:,.0f} per 100)" if main['name'] in selection.SHARES else
+        f"{one} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)")
     if bucket == "Don't know" or (main and not next(c for c in checks if c['k'] == 'Easy to trade')['ok']) or (main and size < 1):
         verdict = 'Skip'
     elif all(c['ok'] for c in checks):
@@ -626,7 +693,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None, ctx=
             'ivRank': iv_rank, 'strategy': want, 'main': main and dict(main, exits=exits(main, today), size=size,
                                                                         example=EXAMPLES.get(main['name'])),
             'choices': [dict(t, exits=exits(t, today)) for t in choices], 'checks': checks,
-            'timing': safe_timing(d, bucket),
+            'timing': safe_timing(d, bucket), 'warn': cautions.warnings(d, main, info, ctx, today),
             'studies': [example for example in (comparisons(board,spot) if saved is None else (d.get('optSetup') or {}).get('studies',[]))
                         if not any(c['name']==example['name'] for c in choices)],
             'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
@@ -637,6 +704,22 @@ def snapshot(d, y, today, view=None, budget=200, ctx=None):
         return build(d, (y.get('options') or {}).get('board') or [], today, account=budget, risk=1, view=view, ctx=ctx)
     except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError, ArithmeticError) as e:
         return {'asof': d.get('d', [''])[-1], 'verdict': 'Skip', 'why': f'Incomplete data ({type(e).__name__})', 'checks': []}
+
+
+def earnings_lines(out, old, today):
+    """Telegram lines for limited-loss earnings trades: the first night, and again on the last night to enter."""
+    from earn_trade import digest_line, following
+    lines = []
+    for t, d in out.items():
+        p = (d.get('optSetup') or {}).get('earnPlan') or {}
+        if p.get('verdict') != 'Earnings setup' or p['main']['size'] < 1:
+            continue
+        before = ((old.get(t) or {}).get('optSetup') or {}).get('earnPlan') or {}
+        told = before.get('report') == p['report'] and before.get('main') and before.get('asof') != p['asof'] and all(
+            c['ok'] for c in before['checks'] if c['k'] != 'Half size')
+        if not told or p['enterBy'] == following(today):
+            lines.append(digest_line(t, p))
+    return lines
 
 
 def digest_lines(out):
@@ -650,5 +733,6 @@ def digest_lines(out):
             strikes = ' / '.join(f"{'+' if q['side']>0 else '-'}{q['strike']:g}{q['type']} {q['exp']}" for q in m['legs'])
             lines.append(f"{t} · {m['name']} {strikes} · {money} · "
                          f"estimated risk ${m['maxLoss']:,} each · {m['size']} contract(s) · review {m['exits']['review']}\n  Why: {s['reason']}"
+                         + ''.join(f"\n  Watch out: {w['txt']}" for w in (s.get('warn') or [])[:2])
                          + (f"\n  Entry (1-hour chart): {s['timing']['tip']}" if (s.get('timing') or {}).get('tip') else ''))
     return lines

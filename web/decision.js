@@ -11,6 +11,7 @@ const COURSE_CASES = {
   "Bear call spread": ["air-bcs", "new-bcs"],
   "Naked call": ["!naked-call"],
   "Iron condor": ["utl-ic", "stp-ic", "idx-ic", "idx-ic-wide", "!ic-tight", "earn-ic", "bnk-earn-ic"],
+  "Iron butterfly": [],
   "Call butterfly": ["pin-fly", "min-fly", "stp-earn-fly"],
   "Calendar spread": ["cal-100", "idx-cal"],
   "Long straddle": ["drg-straddle", "coil-straddle", "!straddle-late"],
@@ -22,7 +23,7 @@ const COURSE_CASES = {
 function courseHelp(name,all=false){
   const cases=Object.hasOwn(COURSE_CASES,name)?COURSE_CASES[name]:[];
   const ch=['Long call','Long put','LEAPS call'].includes(name)?2:
-    ['Covered call','Cash-secured put','Collar'].includes(name)?3:cases.length?4:7;
+    ['Covered call','Cash-secured put','Collar'].includes(name)?3:cases.length||name==='Iron butterfly'?4:7;
   const link=(route,label)=>`<a href="${COURSE}/${route}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
   const matches=all?cases:[cases.find(c=>!c.startsWith('!')),cases.find(c=>c.startsWith('!'))].filter(Boolean);
   return `<span class="study-links">${matches.map((c,i)=>link('example/'+c.replace('!',''),(c.startsWith('!')?'Pitfall':'Example')+(all?' '+(i+1):''))).join('')}
@@ -79,7 +80,7 @@ function shortList(view,rank,moveRatio,horizon){
     up:[...(horizon>=180?['LEAPS call','Diagonal spread']:[]),...(rich?['Bull put spread','Cash-secured put']:[]),
       ...(big?['Long call','Bull call spread']:['Bull call spread','Long call']),'Bull put spread','Cash-secured put','Diagonal spread','LEAPS call'],
     down:[...(rich?['Bear call spread']:[]),...(big?['Long put','Bear put spread']:['Bear put spread','Long put']),'Bear call spread'],
-    flat:[...(rich?['Iron condor']:[]),'Calendar spread','Call butterfly','Iron condor','Bull put spread','Bear call spread'],
+    flat:[...(rich?['Iron condor','Iron butterfly']:[]),'Calendar spread','Call butterfly','Iron condor','Bull put spread','Bear call spread'],
     big:['Long straddle','Long strangle'],
     protect:rich?['Collar','Covered call','Protective put','Bear put spread']:['Protective put','Collar','Covered call','Bear put spread'],
     all:OPTION_LESSONS.filter(x=>x[1]!=='risk').map(x=>x[0])
@@ -102,7 +103,8 @@ function ideaResult(name,legs,basis,debit,spot,target,elapsed,future,source,room
   const at=scenarioValue(legs,target,elapsed,future,debit,basis);
   const lesson=OPTION_LESSONS.find(x=>x[0]===name);
   const limit=p.mixed?'Review both dates':p.loss>0&&isFinite(p.loss)?dollars(p.loss):'Verify inputs';
-  const fit=!basis&&!p.mixed&&p.loss>0&&isFinite(p.loss)?Math.floor((room+1e-8)/p.loss):null;
+  const cashPut=name==='Cash-secured put';
+  const fit=!basis&&!cashPut&&!p.mixed&&p.loss>0&&isFinite(p.loss)?Math.floor((room+1e-8)/p.loss):null;
   return `<details class="sim-option"><summary><span><b>${esc(name)}</b><small>${esc(source)}</small></span>
     <b class="${at==null?'mute':tone(at)}">${at==null?'Too late':gain(at)}</b></summary>
     <div class="mute">${basis!=null?'Includes 100 shares at '+dollars(basis)+' · ':''}${legs.map(l=>`${l.n>0?'Buy':'Sell'} ${Math.abs(l.n)} × ${dollars(l.strike)} ${l.put?'put':'call'} · ${l.days}d · ${dollars(l.premium)}`).join('<br>')}</div>
@@ -149,6 +151,13 @@ function updateLab(t,save=false){
     ${studies.slice(0,3).join('')}${studies.length>3?`<details class="study-fold"><summary>${studies.length-3} more comparisons</summary>${studies.slice(3).join('')}</details>`:''}`;
 }
 
+// A spread at one edge of a range has one wrong level; the other range trades have two.
+function rangePlanOk(name,x,price){
+  const lo=+x.wrongLo||0,hi=+x.wrongHi||Infinity,goal=+x.goal;
+  if(name==='Bull put spread')return lo>0&&lo<price&&goal>=lo;
+  if(name==='Bear call spread')return hi>price&&isFinite(hi)&&goal<=hi;
+  return lo>0&&lo<price&&hi>price&&isFinite(hi)&&goal>=lo&&goal<=hi;
+}
 // Validate the editable fill again. A saved preview is never permission to trade.
 function setupProblem(t,x){
   const s=setupView(t), m=s?.main, r=riskRoom(t);
@@ -161,7 +170,8 @@ function setupProblem(t,x){
     return 'Use today and the same contracts as the setup. Record a different fill separately in Journal.';
   const amount=overlayLoss(m,x);
   if(m.name==='Diagonal spread'&&x.entry>=m.legs[0].strike-m.legs[1].strike)return 'Review the actual diagonal debit against the strikes.';
-  if(!(amount>0&&amount<=r.room+1e-7&&x.qty<=m.size))return 'That quantity or fill exceeds your available risk of '+dollars(r.room)+'.';
+  if(ownLimit(m.name)&&!(amount>0&&x.qty<=m.size))return 'That is more than your set-aside cash or shares cover.';
+  if(!ownLimit(m.name)&&!(amount>0&&amount<=r.room+1e-7&&x.qty<=m.size))return 'That quantity or fill exceeds your available risk of '+dollars(r.room)+'.';
   if(!(x.goal>0&&validDay(x.by)&&x.by>=x.d&&x.by<=m.exp))return 'Add a stock target and a date from today through expiration.';
   if(!x.invalid||!x.exitPlan||!validDay(x.reviewDay)||x.reviewDay<x.d||x.reviewDay>m.exp||x.by>x.reviewDay)
     return 'Write the level that cancels your idea and your exit plan. Set a review date on or after the target date and by expiry.';
@@ -176,7 +186,7 @@ function setupProblem(t,x){
   }
   if(s.bucket==='Up'&&!(+x.wrongLo>0&&+x.wrongLo<price&&+x.goal>price)||
      s.bucket==='Down'&&!(+x.wrongHi>price&&+x.goal<price)||
-     s.bucket==='Range'&&!(+x.wrongLo>0&&+x.wrongLo<price&&+x.wrongHi>price&&+x.goal>=+x.wrongLo&&+x.goal<=+x.wrongHi))
+     s.bucket==='Range'&&!rangePlanOk(m.name,x,price))
     return 'Check that the target and invalidation levels agree with the setup direction.';
   return '';
 }

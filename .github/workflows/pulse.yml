@@ -1,5 +1,5 @@
 name: News pulse
-on:
+on:                                # Supabase starts this on time (supabase/005_timers.sql); the schedule is the backup
   schedule:
     - cron: "*/15 11-23 * * 1-5"   # every 15 min, about 6 AM - 7 PM New York (UTC times)
     - cron: "*/15 0 * * 2-6"       # 7 - 8 PM New York
@@ -22,9 +22,11 @@ jobs:
           cache: pip
           cache-dependency-path: job/requirements.txt
       - run: python -m pip install -q -r job/requirements.txt
-      - name: Save news, analyst calls, hourly prices and economy results
+      - name: Save news, analyst calls, prices and economy results, then check price levels
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.MORNING_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.MORNING_CHAT_ID }}
         run: python job/pulse.py

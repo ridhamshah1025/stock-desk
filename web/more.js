@@ -167,7 +167,7 @@ function findPage(){
 
 // ---------- trade journal ----------
 const KIND = {shares:'Shares', call:'Long call', longput:'Long put', put:'Sold put', cc:'Sold call', multi:'Spread / multi-leg'};
-const STRATS = ['Bull put spread','Bear call spread','Bull call spread','Bear put spread','Iron condor','Collar','Calendar','Calendar spread','Diagonal spread','Call butterfly','Long straddle','Long strangle','Other'];
+const STRATS = ['Bull put spread','Bear call spread','Bull call spread','Bear put spread','Iron condor','Iron butterfly','Collar','Calendar','Calendar spread','Diagonal spread','Call butterfly','Long straddle','Long strangle','Other'];
 const MISTAKES = ['No written plan','Too big for my risk','Chased a move','Moved or ignored my stop','Held past my exit or time stop',
   'Earnings inside the trade by surprise','Paid too much (IV high)','Hard-to-trade option (wide spread)','Revenge or boredom trade','Against the trend'];
 const MOODS = ['Calm','Confident','Excited','Anxious','Bored','Angry','Fear of missing out'];
@@ -209,7 +209,7 @@ function journalPage(){
   const legacy = !window.__user && window.CFG?.url && localStorage.getItem('sd4:journal') != null ?
     ' A previous journal is still stored on this browser. It is hidden because the original account is unknown.' : '';
   return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
-    ${pauseBanner()}${portfolioPanel()}${processCard(all)}${chainPanel(all)}${reviewSummary(all)}
+    ${pauseBanner()}${portfolioPanel()}${tiltPanel()}${processCard(all)}${chainPanel(all)}${reviewSummary(all)}
     <p class="mute">Record actual fills here. For a new plan, start in <button type="button" class="link" onclick="go('setups')">Options setups</button>.</p>
     <form class="card journal-form" onsubmit="addTrade(event)">
       ${inp('t','Stock','text','required maxlength="10" autocapitalize="characters"')}
@@ -280,6 +280,7 @@ function newTrade(){
   const form = $('.journal-form');
   form.reset();
   delete form.dataset.setup;
+  delete form.dataset.event;
   $('#j_verified').hidden=true;
   $('.journal-plan summary').textContent='My plan · optional';
   delete form.dataset.edit;
@@ -292,6 +293,7 @@ function editTrade(i){
   const x = trades()[i], form = $('.journal-form');
   if (!x || !openTrade(x)) return;
   delete form.dataset.setup;
+  delete form.dataset.event;
   $('#j_verified').hidden=true;
   form.dataset.edit = i;
   for (const [k,v] of Object.entries({t:x.t,k:x.kind,d:x.d,q:x.qty,e:x.entry,s:x.stop,g:x.target,
@@ -365,6 +367,7 @@ function addTrade(e){
     x.manageGuide=pick.exits.guide||'';
     x.checkedSetup={asof:barDate(x.t),risk:overlayLoss(pick,x),limit:riskRoom(x.t).room,checked:TODAY};
   }
+  if (!editing && form.dataset.event) x.event = JSON.parse(form.dataset.event);
   const all = [...trades()];
   if (x.kind === 'cc' && x.chain){
     const j = all.findIndex(y=>y.kind==='shares' && openTrade(y) && y.t===x.t);
@@ -439,7 +442,7 @@ function finishClose(e,i){
     if ((x.kind !== 'multi' && !(k > 0)) || !validDay(exp) || exp < TODAY || !(p > 0)) return alert('Enter the new strike, expiration and price.');
     if(exp<=TODAY||!f.get('reason')?.trim()||!f.get('exitPlan')?.trim())return alert('Add a future expiry, a fresh reason and exits for the replacement.');
     const next = {...x, note:f.get('reason').trim(),exitPlan:f.get('exitPlan').trim(),target:'',stop:'',wrongLo:'',wrongHi:'',goal:'',by:'',
-      invalid:'',reviewDay:'',catalyst:'',checkedSetup:undefined,boxes:false,moodIn:'',id:newId(), d:TODAY, entry:p, exit:'', reverseExit:false,mark:'', markDay:'', rollOf:x.id, closedOn:undefined, outcome:undefined,
+      invalid:'',reviewDay:'',catalyst:'',checkedSetup:undefined,event:undefined,boxes:false,moodIn:'',id:newId(), d:TODAY, entry:p, exit:'', reverseExit:false,mark:'', markDay:'', rollOf:x.id, closedOn:undefined, outcome:undefined,
       rule:undefined, mistake:undefined, mood:undefined, lesson:undefined, expiry:exp};
     if(x.kind==='multi'){
       next.legs=x.legs.map((q,i)=>({...q,exp,strike:tradeNumber(f.get('rk'+i))}));

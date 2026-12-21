@@ -373,6 +373,43 @@ def quotes(watch, now, prev, issues):
     return out
 
 
+def ideas(watch, now, prev, issues, screen=None):
+    """Large US stocks outside the list that are moving or busy today (Yahoo's free lists). A place to look, not a signal."""
+    prev = prev or {}
+    try:
+        if prev.get('at') and now - dt.datetime.fromisoformat(prev['at']) < dt.timedelta(hours=1):
+            return prev
+    except (TypeError, ValueError):
+        pass
+    if screen is None:
+        import yfinance as yf
+        screen = lambda name: yf.screen(name, count=100)['quotes']
+    rows = {}
+    try:
+        for name in ('most_actives', 'day_gainers', 'day_losers'):
+            for q in screen(name):
+                t, px, cap = q.get('symbol'), q.get('regularMarketPrice'), q.get('marketCap')
+                if (q.get('quoteType') != 'EQUITY' or t in watch or not re.fullmatch('[A-Z]{1,5}', t or '')
+                        or not px or px < 15 or not cap or cap < 1e10 or q.get('exchange') not in ('NMS', 'NYQ', 'NGM', 'ASE', 'BTS')):
+                    continue
+                pct = q.get('regularMarketChangePercent') or 0
+                usual = q.get('averageDailyVolume3Month') or 0
+                busy = (q.get('regularMarketVolume') or 0) / usual if usual else 0
+                hi, lo = q.get('fiftyTwoWeekHigh'), q.get('fiftyTwoWeekLow')
+                why = ([f"{'up' if pct > 0 else 'down'} {abs(pct):.0f}% today"] if abs(pct) >= 4 else []) + (
+                    [f'volume {busy:.1f}× normal'] if busy >= 1.5 else []) + (
+                    ['near its 1-year high'] if hi and px >= 0.98 * hi else ['near its 1-year low'] if lo and px <= 1.02 * lo else [])
+                if why:
+                    rows[t] = {'t': t, 'name': str(q.get('shortName') or t)[:40], 'p': round(px, 2), 'pct': round(pct, 1), 'why': why,
+                               'score': len(why) * 10 + min(abs(pct), 20) + min(busy, 5)}
+    except Exception as e:
+        issues.append('Ideas outside your list unavailable')
+        print('ideas', type(e).__name__, file=sys.stderr)
+        return prev
+    top = sorted(rows.values(), key=lambda r: -r.pop('score'))[:8]
+    return {'at': now.isoformat(timespec='minutes'), 'rows': top}
+
+
 def fmt(v, how):
     if how == 'K':
         return f'{round(v / 1000)}K'
@@ -535,10 +572,16 @@ def main():
         'context': awareness.context(now, prev.get('context', {}), issues),
         'earn': earnings_now(nexts, now, prev.get('earn'), issues),
         'quotes': quotes(watch, now, prev.get('quotes'), issues),
+        'ideas': ideas(watch, now, prev.get('ideas'), issues),
     }
     pulse['issues'] = sorted(set(issues))
     db('snapshot?on_conflict=ticker', [{'ticker': ROW, 'data': pulse, 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}],
        'resolution=merge-duplicates')
+    try:
+        import watch as trade_watch
+        trade_watch.live_levels(db, pulse['quotes'], now)
+    except Exception as e:                       # the news job must never fail because of an alert
+        print('Level alerts unavailable', type(e).__name__, file=sys.stderr)
     acts = sum(1 for e in pulse['econ'] if e.get('act'))
     print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
           f"{len(pulse['calls'])} analyst calls, {acts} economy results, "

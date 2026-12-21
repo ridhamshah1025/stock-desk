@@ -97,10 +97,11 @@ function planCard(t){
     <div class="note" style="margin:0 0 8px">Why this one: ${I.kind === 'leaps' ? 'the longest date with delta near 0.75, so it moves much like the stock' : I.kind === 'sellput' ? 'about 1–2 months, strike well under the price' : 'about 2–3 months gives the idea time, and delta near 0.6 is the middle choice'}.</div>`;
 
   // how many
-  const budget = riskRoom(t).room, n = maxLoss>0 ? Math.floor((budget+1e-8)/maxLoss) : 0;
+  const budget = I.kind === 'sellput' ? scanInventory(t).cash : riskRoom(t).room, each = I.kind === 'sellput' ? K.strike * 100 : maxLoss;
+  const n = each>0 ? Math.floor((budget+1e-8)/each) : 0;
   const size = `<div class="q"><span class="mute">4. Your account $</span><span><input class="field" style="width:120px" type="number" min="0" value="${esc(acc)}" onchange="saveOptSetting('account',this.value)"></span></div>
     <div class="q"><span class="mute">Most you accept losing</span><span><select class="field" style="width:120px" onchange="saveOptSetting('risk',this.value)">${[...new Set([0.5,1,2,3,5,risk])].map(x => `<option value="${x}" ${x === risk ? 'selected' : ''}>${x}%</option>`).join('')}</select></span></div>
-    <div class="q"><span class="mute">How many contracts</span><span class="v ${n === 0 ? 'bad' : ''}">${n == null ? 'type your account size' : n === 0 ? `0: one can lose $${maxLoss.toFixed(0)}, your limit is $${budget.toFixed(0)}` : `${n} (can lose $${(n * maxLoss).toFixed(0)})`}</span></div>
+    <div class="q"><span class="mute">How many contracts</span><span class="v ${n === 0 ? 'bad' : ''}">${n == null ? 'type your account size' : n === 0 ? I.kind === 'sellput' ? `0: one needs $${each.toLocaleString()} set aside, you have $${budget.toFixed(0)} (Options setups)` : `0: one can lose $${maxLoss.toFixed(0)}, your limit is $${budget.toFixed(0)}` : `${n} (can lose $${(n * maxLoss).toFixed(0)})`}</span></div>
     ${I.kind === 'sellput' ? `<div class="note" style="margin:0 0 8px">Keep $${(K.strike * 100).toLocaleString()} cash per contract in case you must buy the shares.</div>` : ''}`;
 
   // exits
@@ -393,6 +394,8 @@ const OPTION_LESSONS = [
    'You need a bigger move than with the straddle example. Both options can expire worthless.',[['1P',95,2],['1C',105,2]]],
   ['Iron condor','flat','You expect a range. Sell the inner put and call, then buy protection farther out.',
    'A large move either way hurts. Four bid–ask spreads and early assignment can change the outcome.',[['1P',90,1],['-1P',95,2],['-1C',105,2],['1C',110,1]]],
+  ['Iron butterfly','flat','You expect a finish close to $100 and options are expensive. Sell the middle put and call, then buy protection on both sides.',
+   'The credit is large but the best outcome needs a precise finish. Either short option can be assigned.',[['1P',90,1],['-1P',100,4],['-1C',100,4],['1C',110,1]]],
   ['Call butterfly','flat','You expect a finish close to $100. Sell two middle calls and buy one call on each side.',
    'The best outcome requires a very precise finish. Either short call can be assigned.',[['1C',90,12],['-2C',100,5],['1C',110,1]]],
   ['Calendar spread','flat','You expect little movement at first. Sell the near call and keep a later call at the same strike.',

@@ -458,7 +458,7 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 .pill.setting_up{background:rgba(220,160,40,.18);color:#d9a63a}
 body.light .pill.confirmed{color:#056437}
 body.light .pill.breakout{color:#174e9a}
-body.light .pill.setting_up{color:#775000}
+body.light .pill.setting_up,body.light .pill.mid{color:#775000}
 .fold-note summary{cursor:pointer;font-size:13px;margin-top:8px}
 .fold-note p{font-size:12px;opacity:.8}
 .focus .q{padding:9px 0;gap:12px}
@@ -670,7 +670,7 @@ body.light .pill.setting_up{color:#775000}
 @media(max-width:380px){.calendar-tabs button{font-size:13px;padding:6px}}
 
 /* Options setups */
-.pill.good{background:rgba(34,160,90,.18);color:var(--up)}.pill.mid{background:rgba(220,160,40,.18)}.pill.bad{background:rgba(220,60,60,.15);color:var(--dn)}
+.pill.good{background:rgba(34,160,90,.18);color:var(--up)}.pill.mid{background:rgba(220,160,40,.18);color:var(--gold)}.pill.bad{background:rgba(220,60,60,.15);color:var(--dn)}
 .opt-checks,.opt-facts{list-style:none;padding:0;margin:8px 0;font-size:14px}.opt-checks li,.opt-facts li{padding:3px 0}
 .opt-checks .good,.opt-facts .good{color:inherit}.opt-checks .good::first-letter{color:var(--up)}.opt-checks .bad{color:var(--dn)}
 .opt-exits{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0;font-size:14px}
@@ -708,6 +708,9 @@ body.light .pill.setting_up{color:#775000}
 .top-box .view-row .tools{margin-top:4px;flex-wrap:wrap}
 .top-trade{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px}
 .top-alerts{margin:6px 0 2px;padding-left:18px}
+.watch-out{border-left:3px solid var(--gold);padding:4px 0 4px 12px;margin:10px 0}.watch-out ul{margin:4px 0 0;padding-left:18px}
+.earn-plan{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}.move-big{fill:var(--gold)}.move-small{fill:var(--blue)}
+.stage meter{width:140px;vertical-align:middle;margin-left:8px}.stage p{margin:6px 0 0}
 .top-paper{width:100%;font-size:.85rem;margin-top:4px}
 .top-paper td,.top-paper th{padding:3px 6px;text-align:left}
 .payoff{margin:8px 0 4px;max-width:420px}

@@ -18,6 +18,7 @@ import put_finder
 import options_desk
 import planning
 import watch
+import cautions
 import smc
 from outcome import record, stop
 
@@ -61,6 +62,14 @@ def changes():
     old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data&ticker=neq._pulse')}
     failed = {r['ticker'] for r in rows if r['error']}
     return want, [t for t in want if t not in old and t not in failed], [t for t in old if t not in want], old
+
+
+def already_saved(old, want, close):
+    """True when the summary for this close went out and every stock has its setup and (mostly) its IV rank."""
+    have = [old[t] for t in want if t in old]
+    ranks = sum((d.get('annualIV') or {}).get('asOf') == str(close) for d in have)
+    return (bool(have) and (old.get('SPY') or {}).get('digestOn') == str(close)
+            and all(d.get('d') and planning.fresh_plan(d, close) for d in have) and ranks >= 0.9 * len(have))
 
 
 def mark(ticker, error):
@@ -122,6 +131,9 @@ def digest(new, old, extra=(), pause=None):
         lines.append(f'Options setups ready: {len(ready)}, hidden while paused ({pause}).')
     elif ready:
         lines.append('Options setups ready (the course routine, not a tested edge; check live quotes):\n' + '\n'.join(ready))
+    event = [] if pause else options_desk.earnings_lines(new, old, max((d['d'][-1] for d in new.values()), default=str(today)))
+    if event:
+        lines.append('Earnings trades (half size, limited loss, not a tested edge):\n' + '\n'.join(event))
     lines += list(extra)
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
@@ -156,6 +168,9 @@ def main():
         from sessions import completed_session, close_window, fresh
         expected = completed_session(dt.datetime.now(events.ET))
         want, new, gone, old = changes()
+        if '--auto' in sys.argv and not new and not gone and already_saved(old, want, expected):
+            record(f'Close {expected} is already saved. Nothing to do.')
+            return
         for t in gone:
             db(f'snapshot?ticker=eq.{t}', method='DELETE')
         todo = new if only_new else want
@@ -215,6 +230,15 @@ def main():
     plans = dict(state.get('optPlans') or {})
     from sessions import xc
     cal = xc.get_calendar("XNYS")
+    mood = {'events': []}
+    if not local and out:
+        try:
+            from fetch import closes
+            saved = db('snapshot?ticker=eq._pulse&select=data')
+            ahead = cal.sessions_window(str(expected), 4)[1:]
+            mood = cautions.market_mood(saved[0]['data'] if saved else {}, closes('^VIX'), [str(x.date()) for x in ahead])
+        except Exception as e:
+            print('Market warnings unavailable', type(e).__name__, file=sys.stderr)
     for t, d in out.items():
         d["closeWindow"] = close_window(d, raw[t]["info"])
         d['structure'] = structure.snapshot(d, raw[t]['info'])
@@ -236,6 +260,9 @@ def main():
         d['h1'] = planning.completed_bars(raw[t].get('hourly'),d['d'][-1])
         if not d['h1'] and previous.get('d', [])[-1:] == d['d'][-1:]:
             d['h1'] = previous.get('h1')
+        last = dt.date.fromisoformat(d['d'][-1])
+        d['mood'], d['exDiv'] = mood, cautions.ex_dividend(raw[t]['info'], last)
+        d['peers'] = cautions.peers(t, {**old, **out}, last)
         d['planAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
         d['optSetup'], plans[t] = planning.prepare(t,d,raw[t],dt.date.fromisoformat(d['d'][-1]),{**old,**out},state)
     if 'SPY' in out:                                    # the week's economy events travel with SPY
