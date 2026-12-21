@@ -16,6 +16,7 @@ import events
 import structure
 import put_finder
 import options_desk
+import watch
 import smc
 from outcome import record, stop
 
@@ -85,7 +86,7 @@ def iv_history90(previous, current):
     return dict(sorted(history.items())[-252:])
 
 
-def digest(new, old):
+def digest(new, old, extra=(), pause=None):
     """Plain-text list of what changed. Map, not a signal."""
     lines, today = [], dt.date.today()
     for status_key, label in (('confirmed', 'Confirmed'), ('breakout', 'Breakout'), ('setting_up', 'Setting up')):
@@ -116,8 +117,11 @@ def digest(new, old):
         if a and b and (a < 50) != (b < 50):
             lines.append(f'{t} 90-day IV crossed 50: {a} -> {b}')
     ready = options_desk.digest_lines(new)
-    if ready:
+    if ready and pause:
+        lines.append(f'Options setups ready: {len(ready)}, hidden while paused ({pause}).')
+    elif ready:
         lines.append('Options setups ready (the course routine, not a tested edge; check live quotes):\n' + '\n'.join(ready))
+    lines += list(extra)
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
 
@@ -258,8 +262,14 @@ def main():
         studies = sum(d['smc'].get('asof') == str(expected) for d in out.values())
         record(f'Close {expected}. Saved {len(out)}/{len(todo)} charts and {studies} SMC studies.')
     broken = [t for t in failed if t in old]
+    extra, pause = [], None
     if send:
-        telegram(digest(out, old) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
+        try:
+            boards = {t: (y.get('options') or {}).get('board') or [] for t, y in raw.items()}
+            extra, pause = watch.evening(db, {**old, **out}, boards, expected)
+        except Exception as exc:
+            print('Trade watcher failed', type(exc).__name__, exc, file=sys.stderr)
+        telegram(digest(out, old, extra, pause) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
     if broken:
         sys.exit(1)          # GitHub emails you when the job fails
 

@@ -679,3 +679,20 @@ body.light .pill.setting_up{color:#775000}
 .opt-settings{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
 .opt-settings input{width:7em;margin-left:4px}
 .opt-row .pill{margin-left:0}
+
+/* journal: legs, own boxes, close dialog, process, pause */
+.leg-row{display:grid;grid-template-columns:80px 80px 1fr 1fr;gap:6px;margin:4px 0}
+.multi-fields,.legs{grid-column:1/-1}
+.own-boxes{grid-column:1/-1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;display:grid;gap:6px}
+.own-boxes label{display:flex;gap:8px;align-items:center}
+#closeDlg{border:1px solid var(--line);border-radius:12px;max-width:440px;width:92vw;background:var(--card,#fff);color:inherit}
+#closeDlg::backdrop{background:rgba(0,0,0,.35)}
+.close-form{display:grid;gap:8px}
+.close-form label{display:grid;gap:2px}
+.close-form .for-roll{display:none}
+.close-form[data-how=rolled] .for-roll{display:grid;gap:6px}
+.close-form:not([data-how=closed]):not([data-how=rolled]) .for-price{display:none}
+.pause-banner{border-left:4px solid var(--red,#c0392b);margin:10px 0}
+.process-card,.chains,.paper-card{margin-top:14px}
+.chain-row{padding:6px 0;border-bottom:1px solid var(--line)}
+@media (max-width:600px){.leg-row{grid-template-columns:1fr 1fr}}

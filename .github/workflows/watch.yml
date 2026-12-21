@@ -1,0 +1,34 @@
+name: trade-watch
+on:
+  schedule:
+    - cron: "40 8 * * 1-5"   # before the open: open trades that need action today
+      timezone: America/New_York
+    - cron: "0 18 * * 0"     # Sunday evening: the week's list
+      timezone: America/New_York
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "morning or sunday"
+        type: choice
+        options: [sunday, morning]
+        default: sunday
+permissions:
+  contents: read
+concurrency:
+  group: trade-watch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r job/requirements.txt
+      - run: python job/watch.py --${{ inputs.mode || (github.event.schedule == '0 18 * * 0' && 'sunday' || 'morning') }}
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

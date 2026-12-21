@@ -1,0 +1,478 @@
+"""After the setup: watch open trades, keep a paper log, score the process (our own wording of the
+managing-to-the-finish and trading-mindset steps).
+
+Evening:  daily.py calls evening() after the close (paper log + new alerts, added to the summary).
+Morning:  python watch.py --morning    open trades that need action today (Telegram, once a day)
+Sunday:   python watch.py --sunday     the week's list: setups, earnings, events, open trades, process, paper
+Local:    python watch.py --demo       print the messages from ../web/data.json and a made-up journal
+
+The journal, settings and paper log live in the owner's private user_state rows; the service key reads them.
+"""
+import datetime as dt
+import json
+import os
+import sys
+from collections import Counter
+
+MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
+            'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
+            'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
+KEYS = ('journal', 'optSettings', 'paper', 'watchSent')
+REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
+
+
+def num(v):
+    try:
+        v = float(v)
+        return v if v == v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def day(s):
+    try:
+        return dt.date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return None
+
+
+def settings(s):
+    return {'account': 10000, 'risk': 2, 'maxOpen': 10, 'weeklyStop': 5, **(s or {})}
+
+
+# ---------- a journal trade as option legs ----------
+
+def is_open(x):
+    return x.get('exit') in ('', None)
+
+
+def credit(x):
+    return x.get('kind') in ('put', 'cc') or (x.get('kind') == 'multi' and x.get('net') == 'credit')
+
+
+def legs(x):
+    if x.get('kind') == 'multi':
+        out = []
+        for q in x.get('legs') or []:
+            k = num(q.get('strike'))
+            if k and q.get('type') in ('C', 'P') and day(q.get('exp') or x.get('expiry')):
+                out.append({'side': 1 if q.get('side') in (1, '1', 'buy') else -1, 'type': q['type'],
+                            'strike': k, 'exp': str(q.get('exp') or x.get('expiry'))[:10]})
+        return out
+    one = {'call': (1, 'C'), 'longput': (1, 'P'), 'put': (-1, 'P'), 'cc': (-1, 'C')}.get(x.get('kind'))
+    if one and num(x.get('strike')) and day(x.get('expiry')):
+        return [{'side': one[0], 'type': one[1], 'strike': num(x['strike']), 'exp': str(x['expiry'])[:10]}]
+    return []
+
+
+def size(x):
+    n = num(x.get('qty')) or 0
+    return n if x.get('kind') == 'shares' else 100 * n
+
+
+def pnl(x):
+    entry, out = num(x.get('entry')), num(x.get('exit'))
+    if entry is None or out is None:
+        return None
+    return ((entry - out) if credit(x) else (out - entry)) * size(x)
+
+
+def label(x):
+    ls = legs(x)
+    if x.get('kind') == 'shares':
+        return f"{x['t']} {num(x.get('qty')) or 0:g} shares"
+    name = x.get('strategy') or {'call': 'long call', 'longput': 'long put', 'put': 'sold put',
+                                 'cc': 'sold call', 'multi': 'spread'}.get(x.get('kind'), 'option')
+    strikes = '/'.join(format(q['strike'], 'g') for q in ls)
+    return f"{x['t']} {name} {strikes} {min((q['exp'] for q in ls), default='')}".strip()
+
+
+def key(x):
+    return str(x.get('id') or '|'.join(str(x.get(k, '')) for k in ('t', 'd', 'kind', 'strike', 'expiry')))
+
+
+# ---------- option prices ----------
+
+class Quotes:
+    """Bid and ask per leg: tonight's board when it has the expiry, else Yahoo (live=True)."""
+
+    def __init__(self, boards=None, live=True):
+        self.boards, self.live, self.cache = boards or {}, live, {}
+
+    def chain(self, t, exp):
+        if (t, exp) not in self.cache:
+            b = next((b for b in self.boards.get(t, []) if b.get('exp') == exp), None)
+            if b is None and self.live:
+                try:
+                    import yfinance as yf
+                    ch = yf.Ticker(t).option_chain(exp)
+                    rows = lambda df: [[float(r.strike), num(r.bid), num(r.ask)] for r in df.itertuples()]
+                    b = {'calls': rows(ch.calls), 'puts': rows(ch.puts)}
+                except Exception as e:
+                    print(t, exp, 'option prices unavailable', type(e).__name__, file=sys.stderr)
+            self.cache[(t, exp)] = b
+        return self.cache[(t, exp)]
+
+    def leg(self, t, q):
+        b = self.chain(t, q['exp']) or {}
+        row = next((r for r in b.get('calls' if q['type'] == 'C' else 'puts') or [] if abs(r[0] - q['strike']) < 1e-6), None)
+        if row and row[1] and row[2] and row[2] >= row[1] > 0:
+            return row[1], row[2]
+        return None
+
+
+def value(t, ls, quotes, fair=True):
+    """What the legs are worth per share (+ = you own value). fair: mid; else what closing would get you."""
+    total = 0.0
+    for q in ls:
+        p = quotes.leg(t, q)
+        if not p:
+            return None
+        total += q['side'] * ((p[0] + p[1]) / 2 if fair else p[0] if q['side'] > 0 else p[1])
+    return total
+
+
+def intrinsic(ls, px):
+    return sum(q['side'] * max(0.0, (px - q['strike']) if q['type'] == 'C' else (q['strike'] - px)) for q in ls)
+
+
+def rules(cr, entry, ls):
+    """Profit / loss exits (per share) and days-left time stop, as the options engine writes them."""
+    if cr:
+        return entry / 2, entry * 2, 21                      # buy-back prices
+    if len(ls) == 1:
+        return entry * 1.75, entry / 2, 30
+    width = abs(ls[0]['strike'] - ls[1]['strike']) if len(ls) >= 2 else 0
+    return (entry + (width - entry) * 0.5) if width > entry else entry * 1.5, entry / 2, 21
+
+
+# ---------- 1. open-trade alerts ----------
+
+def alerts(x, snap, today, quotes):
+    """[(key, urgent, text)] for one open journal trade."""
+    out = []
+    add = lambda k, urgent, text: out.append((f'{key(x)}:{k}', urgent, f'{label(x)}: {text}'))
+    snap = snap or {}
+    px = (snap.get('c') or [None])[-1]
+    entry, stop, target = num(x.get('entry')), num(x.get('stop')), num(x.get('target'))
+    lo, hi = num(x.get('wrongLo')), num(x.get('wrongHi'))
+    if px and ((lo and px < lo) or (hi and px > hi)):
+        add('level', True, f'closed ${px:,.2f}, past your level ${lo or hi:,.2f}. The idea is wrong: close it')
+    if x.get('kind') == 'shares':
+        if px and stop and px <= stop:
+            add('stop', True, f'closed ${px:,.2f}, at or below your stop ${stop:,.2f}')
+        if px and target and px >= target:
+            add('target', False, f'closed ${px:,.2f}, at or above your target ${target:,.2f}')
+        return out
+    ls = legs(x)
+    if not ls:
+        if is_open(x):
+            add('details', False, 'add the strike and expiry so it can be watched')
+        return out
+    exp = min(day(q['exp']) for q in ls)
+    left = (exp - today).days
+    cr = credit(x)
+    if left < 0:
+        add('expired', True, f'expired {exp}: record the result in the journal')
+        return out
+    if left <= 7:
+        add('expiry', True, f'expiry week ({left} days left): close or roll')
+    elif left <= (21 if cr or len(ls) > 1 else 30):
+        add('time', False, f'{left} days left: time to close ({"30" if not cr and len(ls) == 1 else "21"} days left is the time stop)')
+    nxt = ((snap.get('earn') or {}).get('next') or {}).get('d') or (snap.get('co') or {}).get('next')
+    if day(nxt) and today <= day(nxt) <= exp:
+        add('earnings', (day(nxt) - today).days <= 2, f'earnings {nxt} before expiry {exp}: close first, or hold through it on purpose')
+    v = value(x['t'], ls, quotes) if entry else None
+    if v is not None:
+        good, bad, _ = rules(cr, entry, ls)
+        good, bad = target or good, stop or bad
+        if cr:
+            cost = -v
+            if cost <= good:
+                add('profit', False, f'buy-back ${cost:,.2f} vs ${entry:,.2f} collected: take the profit')
+            elif cost >= bad:
+                add('loss', True, f'buy-back ${cost:,.2f} is {cost / entry:.1f}× what you collected: exit')
+        else:
+            if v >= good:
+                add('profit', False, f'worth ${v:,.2f} vs ${entry:,.2f} paid: profit target reached')
+            elif v <= bad:
+                add('loss', True, f'worth ${v:,.2f} vs ${entry:,.2f} paid: loss exit reached')
+    for q in ls:
+        if q['side'] < 0 and px and left <= 21:
+            if q['type'] == 'P' and px <= q['strike'] * 1.02:
+                add('roll', True, f"stock ${px:,.2f} near or below the ${q['strike']:g} put you sold: roll out (and down) for a credit, or close")
+            if q['type'] == 'C' and px >= q['strike'] * 0.98:
+                add('roll', True, f"stock ${px:,.2f} near or above the ${q['strike']:g} call you sold: roll up and out for a credit, or let the shares go")
+    return out
+
+
+def fresh(found, sent, today, urgent_only=False):
+    """Alerts not sent recently. Urgent ones repeat each day, calm ones every REPEAT days."""
+    keep = []
+    for k, urgent, text in found:
+        last = day(sent.get(k))
+        if urgent_only and not urgent:
+            continue
+        if last is None or (today - last).days >= (1 if urgent else REPEAT):
+            keep.append((k, urgent, text))
+    return keep
+
+
+# ---------- 2. process score and pause ----------
+
+def process(journal, today, s):
+    s = settings(s)
+    closed = sorted([x for x in journal if not is_open(x) and day(x.get('closedOn')) and pnl(x) is not None],
+                    key=lambda x: x['closedOn'])
+    week = [x for x in closed if 0 <= (today - day(x['closedOn'])).days < 7]
+    rated = [x for x in week if x.get('rule') in ('yes', 'no')]
+    opened = [x for x in journal if day(x.get('d')) and 0 <= (today - day(x['d'])).days < 7]
+    planned = [x for x in opened if x.get('boxes') and x.get('note') and (num(x.get('stop')) or x.get('exitPlan'))]
+    streak = 0
+    for x in reversed(closed):
+        if pnl(x) >= 0:
+            break
+        streak += 1
+    monday = today - dt.timedelta(days=today.weekday())
+    week_pl = sum(pnl(x) for x in closed if day(x['closedOn']) >= monday)
+    limit = s['account'] * s['weeklyStop'] / 100
+    pause = (f'{streak} losses in a row' if streak >= 3 else
+             f'down ${-week_pl:,.0f} this week (your limit is ${limit:,.0f})' if limit and week_pl <= -limit else None)
+    return {'closed': len(week), 'rated': len(rated), 'followed': sum(x['rule'] == 'yes' for x in rated),
+            'opened': len(opened), 'planned': len(planned), 'streak': streak, 'weekPL': round(week_pl, 2),
+            'mistakes': Counter(x['mistake'] for x in week if x.get('mistake')).most_common(3), 'pause': pause}
+
+
+def process_lines(p):
+    out = []
+    if p['rated']:
+        out.append(f"Followed your plan on {p['followed']} of {p['rated']} trades closed this week "
+                   f"({round(100 * p['followed'] / p['rated'])}%). This score counts, not the profit.")
+    elif p['closed']:
+        out.append(f"{p['closed']} trades closed this week: rate them (followed plan?) in the journal.")
+    if p['opened']:
+        out.append(f"Plan written before entry: {p['planned']} of {p['opened']} new trades.")
+    if p['mistakes']:
+        out.append('Most common mistake: ' + ', '.join(f'{m} ×{n}' for m, n in p['mistakes']))
+    if p['pause']:
+        out.append(f"PAUSE: {p['pause']}. No new setups until you review your last trades.")
+    return out
+
+
+# ---------- 3. paper log: every 'Setup ready', priced at the real bid / ask, closed by its own exits ----------
+
+def paper_open(t, s, today):
+    m = s['main']
+    ls = [{'side': q['side'], 'type': q['type'], 'strike': q['strike'], 'exp': q['exp']} for q in m['legs']]
+    paid = sum(q['side'] * (q['ask'] if q['side'] > 0 else q['bid']) for q in m['legs'])
+    entry = round(-paid if m['credit'] else paid, 2)
+    if entry <= 0:
+        return None
+    d = s.get('direction') or {}
+    lo, hi = {'Up': (d.get('wrong'), None), 'Down': (None, d.get('wrong')), 'Range': (d.get('lo'), d.get('hi'))}.get(s.get('bucket'), (None, None))
+    good, bad, days_left = rules(m['credit'], entry, ls)
+    return {'t': t, 'name': m['name'], 'opened': str(today), 'legs': ls, 'credit': m['credit'], 'entry': entry,
+            'target': round(good, 2), 'stop': round(bad, 2),
+            'timeStop': str(min(day(q['exp']) for q in ls) - dt.timedelta(days=days_left)),
+            'wrongLo': lo, 'wrongHi': hi, 'why': s.get('reason')}
+
+
+def paper_step(paper, snaps, today, quotes):
+    """Update the paper log once per close. Returns (paper, message lines)."""
+    paper = dict(paper or {})
+    if paper.get('asof') == str(today):
+        return paper, []
+    trades, lines = list(paper.get('trades') or []), []
+    for p in trades:
+        if p.get('closed'):
+            continue
+        px = ((snaps.get(p['t']) or {}).get('c') or [None])[-1]
+        exp = min(day(q['exp']) for q in p['legs'])
+        why, v = None, None
+        if today >= exp and px:
+            why, v = 'expiry', intrinsic(p['legs'], px)
+        else:
+            v = value(p['t'], p['legs'], quotes, fair=False)
+            mark = None if v is None else (-v if p['credit'] else v)
+            if px and ((p.get('wrongLo') and px < p['wrongLo']) or (p.get('wrongHi') and px > p['wrongHi'])):
+                why = 'level broke'
+            elif mark is not None and (mark >= p['stop'] if p['credit'] else mark <= p['stop']):
+                why = 'loss exit'
+            elif mark is not None and (mark <= p['target'] if p['credit'] else mark >= p['target']):
+                why = 'profit target'
+            elif today >= day(p['timeStop']):
+                why = 'time stop'
+            if mark is not None:
+                p['mark'], p['markOn'] = round(mark, 2), str(today)
+        if why and v is not None:
+            out = -v if p['credit'] else v
+            p.update(closed=str(today), exit=round(out, 2), exitWhy=why,
+                     pnl=round(((p['entry'] - out) if p['credit'] else (out - p['entry'])) * 100, 2))
+            lines.append(f"Paper closed {p['t']} {p['name']}: {'+' if p['pnl'] >= 0 else '−'}${abs(p['pnl']):,.0f} ({why})")
+    busy = {p['t'] for p in trades if not p.get('closed')}
+    for t, d in snaps.items():
+        s = d.get('optSetup') or {}
+        if s.get('verdict') == 'Setup ready' and s.get('main') and t not in busy:
+            p = paper_open(t, s, today)
+            if p:
+                trades.append(p)
+                lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f} ({'collect' if p['credit'] else 'pay'} ${p['entry'] * 100:,.0f}, 1 contract)")
+    paper.update(asof=str(today), trades=trades[-300:], stats=stats(trades))
+    return paper, lines
+
+
+def stats(trades):
+    done = [p['pnl'] for p in trades if p.get('closed')]
+    wins, losses = [x for x in done if x > 0], [x for x in done if x <= 0]
+    return {'n': len(done), 'open': sum(not p.get('closed') for p in trades), 'wins': len(wins),
+            'winRate': round(100 * len(wins) / len(done)) if done else None,
+            'avgWin': round(sum(wins) / len(wins), 2) if wins else None,
+            'avgLoss': round(sum(losses) / len(losses), 2) if losses else None,
+            'perTrade': round(sum(done) / len(done), 2) if done else None, 'total': round(sum(done), 2)}
+
+
+def stats_line(st):
+    if not st or not st.get('n'):
+        return f"Paper log: {st.get('open', 0) if st else 0} open, none closed yet (judge after 20-30)."
+    return (f"Paper log: {st['n']} closed, {st['open']} open · win {st['winRate']}% · avg win ${st['avgWin'] or 0:,.0f}, "
+            f"avg loss ${st['avgLoss'] or 0:,.0f} · ${st['perTrade']:,.0f} a trade" + (' (too few to judge yet)' if st['n'] < 20 else ''))
+
+
+# ---------- reading and writing the owner's rows ----------
+
+def owner_rows(db):
+    rows = db('user_state?select=user_id,key,value,updated_at&key=in.(' + ','.join(KEYS) + ')') or []
+    if rows:
+        by = {}
+        for r in rows:
+            by.setdefault(r['user_id'], {})[r['key']] = r
+        def score(u):
+            j = by[u].get('journal')
+            return (j is not None, (j or {}).get('updated_at') or '', max(r['updated_at'] for r in by[u].values()))
+        uid = max(by, key=score)
+        return uid, {k: r['value'] for k, r in by[uid].items()}
+    try:
+        from daily import http
+        base, k = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SECRET_KEY']
+        users = http(f'{base}/auth/v1/admin/users', headers={'apikey': k, 'Authorization': 'Bearer ' + k})
+        users = users.get('users', users) if isinstance(users, dict) else users
+        return (users[0]['id'] if users else None), {}
+    except Exception as e:
+        print('No account found for the paper log', type(e).__name__, file=sys.stderr)
+        return None, {}
+
+
+def save(db, uid, k, v):
+    if uid:
+        db('user_state?on_conflict=user_id,key', [{'user_id': uid, 'key': k, 'value': v,
+                                                   'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}],
+           'resolution=merge-duplicates')
+
+
+def open_alerts(journal, snaps, today, quotes):
+    found = []
+    for x in journal:
+        if is_open(x) and x.get('t'):
+            try:
+                found += alerts(x, snaps.get(x['t']), today, quotes)
+            except (KeyError, TypeError, ValueError) as e:
+                print('alert check failed', x.get('t'), type(e).__name__, file=sys.stderr)
+    return found
+
+
+def evening(db, snaps, boards, today):
+    """Called by daily.py after a full close. Returns (lines for the summary, paused?)."""
+    uid, st = owner_rows(db)
+    journal = st.get('journal') or []
+    lines = []
+    quotes = Quotes(boards)
+    paper, plines = paper_step(st.get('paper'), snaps, today, quotes)
+    if plines or paper != st.get('paper'):
+        save(db, uid, 'paper', paper)
+    sent = dict(st.get('watchSent') or {})
+    new = fresh(open_alerts(journal, snaps, today, quotes), sent, today)
+    if new:
+        lines.append('Open trades (course exits; check live prices):\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in new))
+        sent.update({k: str(today) for k, _, _ in new})
+        save(db, uid, 'watchSent', {k: v for k, v in sent.items() if (today - day(v)).days < 30})
+    lines += plines
+    p = process(journal, today, st.get('optSettings'))
+    if p['pause']:
+        lines.append(f"PAUSE: {p['pause']}. No new setups until you review your last trades.")
+    return lines, p['pause']
+
+
+def morning(db, snaps, today):
+    uid, st = owner_rows(db)
+    sent = dict(st.get('watchSent') or {})
+    if sent.get('_morning') == str(today):
+        return None
+    found = [a for a in open_alerts(st.get('journal') or [], snaps, today, Quotes()) if a[1]]
+    if not found:
+        return None
+    sent['_morning'] = str(today)
+    save(db, uid, 'watchSent', sent)
+    return '\n'.join([f'Before the open {today}: {len(found)} thing(s) to act on'] + ['⚠ ' + t for _, _, t in found])
+
+
+def sunday(snaps, st, today):
+    lines = [f'Stock Desk · trade this week ({today}) · the course routine, not a tested edge']
+    setups = {t: d.get('optSetup') or {} for t, d in snaps.items()}
+    ready = [t for t, s in setups.items() if s.get('verdict') == 'Setup ready']
+    p = process(st.get('journal') or [], today, st.get('optSettings'))
+    if p['pause']:
+        lines.append(f"PAUSE: {p['pause']}. Skip new trades this week until you review.")
+    elif ready:
+        lines.append('Setup ready: ' + '; '.join(f"{t} {setups[t]['main']['name']}" for t in ready))
+    else:
+        lines.append('Setup ready: none.')
+    near = sorted([(sum(not c['ok'] for c in s.get('checks') or []), t) for t, s in setups.items()
+                   if s.get('verdict') == 'Wait' and s.get('checks')])[:3]
+    if near:
+        lines.append('Closest (what is missing): ' + '; '.join(
+            f"{t} {next(c['k'] for c in setups[t]['checks'] if not c['ok']).lower()}" for _, t in near))
+    end = today + dt.timedelta(days=7)
+    earn = []
+    for t, d in snaps.items():
+        nxt = ((d.get('earn') or {}).get('next') or {}).get('d') or (d.get('co') or {}).get('next')
+        if day(nxt) and today <= day(nxt) <= end:
+            earn.append(f'{t} {nxt}')
+    lines.append('Earnings this week: ' + (', '.join(sorted(earn, key=lambda s: s.split()[1])) or 'none on your list'))
+    econ = [e for e in (snaps.get('SPY') or {}).get('econ') or [] if e.get('impact') == 'High' and day(e.get('d'))
+            and today <= day(e['d']) <= end]
+    if econ:
+        lines.append('Big economy days: ' + ', '.join(f"{day(e['d']):%a} {e['t']}" for e in econ[:6]))
+    journal = st.get('journal') or []
+    opened = [x for x in journal if is_open(x)]
+    found = open_alerts(journal, snaps, today, Quotes())
+    lines.append(f'Open trades: {len(opened)}' + (' · to act on:\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in found) if found else ''))
+    lines += process_lines(p)
+    lines.append(stats_line((st.get('paper') or {}).get('stats')))
+    return '\n'.join(lines)
+
+
+def main():
+    if '--demo' in sys.argv:
+        here = os.path.dirname(os.path.abspath(__file__))
+        snaps = json.load(open(os.path.join(here, '..', 'web', 'data.json')))
+        today = dt.date.today()
+        demo = [{'t': 'NVDA', 'kind': 'put', 'd': str(today - dt.timedelta(days=20)), 'qty': 1, 'entry': 2.1,
+                 'strike': 170, 'expiry': str(today + dt.timedelta(days=5)), 'exit': ''}]
+        print(sunday(snaps, {'journal': demo}, today))
+        return
+    from daily import db, telegram
+    import events
+    snaps = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data') if not r['ticker'].startswith('_')}
+    today = dt.datetime.now(events.ET).date()
+    if '--morning' in sys.argv:
+        text = morning(db, snaps, today)
+    else:
+        uid, st = owner_rows(db)
+        text = sunday(snaps, st, today)
+    print(text or 'Nothing to send.')
+    if text:
+        telegram(text)
+
+
+if __name__ == '__main__':
+    main()
