@@ -29,6 +29,17 @@ class Alerts(unittest.TestCase):
         out = watch.now_alerts([x, shut], {'NVDA': {'c': [174.0]}}, TODAY, self.q)
         self.assertEqual(out['asof'], str(TODAY))
         self.assertTrue(out['alerts'] and all(a['t'] == 'NVDA' and a['id'] == 'a1' for a in out['alerts']))
+        self.assertEqual(out['marks'], {'a1': {'mark': 1.0, 'on': str(TODAY)}})     # sold put: cost to buy it back
+
+    def test_marks_for_spreads_and_missing_quotes(self):
+        q = watch.Quotes({'NVDA': [board(self.exp, puts=[(170, 2.9, 3.1), (165, 0.9, 1.1)])]}, live=False)
+        legs = lambda a, b: [{'side': a, 'type': 'P', 'strike': 170, 'exp': self.exp}, {'side': b, 'type': 'P', 'strike': 165, 'exp': self.exp}]
+        base = {'t': 'NVDA', 'kind': 'multi', 'qty': 1, 'entry': 1.5, 'exit': ''}
+        rows = [dict(base, id='paid', net='debit', legs=legs(1, -1)), dict(base, id='sold', net='credit', legs=legs(-1, 1)),
+                {'id': 'gone', 't': 'NVDA', 'kind': 'call', 'qty': 1, 'entry': 2, 'strike': 999, 'expiry': self.exp, 'exit': ''},
+                {'id': 'stock', 't': 'NVDA', 'kind': 'shares', 'qty': 5, 'entry': 160, 'exit': ''}]
+        marks = watch.now_alerts(rows, {'NVDA': {'c': [168.0]}}, TODAY, q)['marks']
+        self.assertEqual({k: v['mark'] for k, v in marks.items()}, {'paid': 2.0, 'sold': 2.0})
 
     def test_spread_loss_and_roll(self):
         exp = str(TODAY + dt.timedelta(days=10))

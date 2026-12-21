@@ -55,6 +55,30 @@ def fixtures():
         yield name, d, quotes, x, room, view
 
 
+class PutPicks(unittest.TestCase):
+    """Set up asks once if the app may suggest sold puts. Then it picks funds and strong companies by itself."""
+
+    strong = {"co": {"q": [{"yoy": 20}], "om": 30, "fcf": 5, "ocf": 9, "ni": 8}, "flags": [{"ok": True}, {"ok": False}]}
+
+    def allowed(self, d, **settings):
+        st = {"optSettings": {"account": 20000, "cash": 18000, **settings}}
+        return sel.context("ABC", st, TODAY, d)["allowBuy"]
+
+    def test_only_after_a_yes(self):
+        self.assertFalse(self.allowed(self.strong))
+        self.assertTrue(self.allowed(self.strong, autoPuts=True))
+        self.assertTrue(self.allowed({"etf": True}, autoPuts=True))
+
+    def test_weak_or_unknown_companies_stay_out(self):
+        weak = {"co": {"q": [{"yoy": -5}], "om": 4, "fcf": -1, "ocf": 1, "ni": 3}, "flags": []}
+        for d in (weak, {}, None, {"co": None}, dict(self.strong, co=dict(self.strong["co"], fcf=-1, om=2))):
+            self.assertFalse(self.allowed(d, autoPuts=True))
+
+    def test_yearly_growth_when_no_quarter(self):
+        d = dict(self.strong, co=dict(self.strong["co"], q=[], years=[{"g": 12}], om=1))
+        self.assertTrue(sel.good_to_own(d))
+
+
 class Selection(unittest.TestCase):
     def test_every_strategy_can_win(self):
         seen = set()

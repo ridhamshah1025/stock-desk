@@ -475,16 +475,22 @@ def open_alerts(journal, snaps, today, quotes):
 
 
 def now_alerts(journal, snaps, today, quotes):
-    """Every alert on open trades tonight, by stock, for the stock pages (not only the new ones)."""
-    out = []
+    """Every alert on open trades tonight, by stock, for the stock pages (not only the new ones),
+    and what one share of each option trade is worth now, so nobody has to type it in."""
+    out, marks = [], {}
     for x in journal:
         if is_open(x) and x.get('t'):
             try:
                 out += [{'t': x['t'], 'id': key(x), 'urgent': u, 'text': txt}
                         for _, u, txt in alerts(x, snaps.get(x['t']), today, quotes)]
+                ls = legs(x) if x.get('kind') != 'shares' else []
+                v = value(x['t'], ls, quotes) if ls else None
+                v = -v if v is not None and credit(x) else v
+                if v is not None and v >= 0:
+                    marks[key(x)] = {'mark': round(v, 2), 'on': str(today)}
             except (KeyError, TypeError, ValueError):
                 pass
-    return {'asof': str(today), 'alerts': out}
+    return {'asof': str(today), 'alerts': out, 'marks': marks}
 
 
 def evening(db, snaps, boards, today):
@@ -538,7 +544,7 @@ def ready_now(snaps,st,close,today):
             continue
         if ((st.get('scanPrefs') or {}).get(t) or {})!=s.get('prefs',{}):
             continue
-        ctx=dict(selection.context(t,st,today),hold=planning.hold(st,today))
+        ctx=dict(selection.context(t,st,today,d),hold=planning.hold(st,today))
         if ctx['expired'] or ctx['basis']>m.get('basis',float('inf')) or m['exits']['review']<=str(today):
             continue
         if not selection.limit_size(m,planning.budget(t,snaps,st,today)[0],ctx):

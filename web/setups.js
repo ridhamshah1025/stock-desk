@@ -10,6 +10,8 @@ function optSettings(){
     const v=Object.hasOwn(saved,k)?+saved[k]:base[k];
     base[k]=Number.isFinite(v)&&v>=0&&v<=(['account','cash'].includes(k)?1e12:100)?v:0;
   }
+  base.autoPuts=saved.autoPuts===true;
+  base.easy=saved.easy||0;
   return base;
 }
 // Match job/planning.py. Do not assume a stop will fill or count a hedge twice.
@@ -119,40 +121,6 @@ function exitNums(m){
   const w = Math.abs(m.legs[0].strike - m.legs[1].strike);
   return [m.net + (w - m.net) * 0.5, m.net / 2];
 }
-// Fill the journal form from tonight's setup. The 3 boxes stay for the user to tick.
-function prefillTrade(t){
-  const x = setupView(t), m = x?.main;
-  if (!m || x.verdict!=='Setup ready' || !(m.size>=1)) return;
-  go('journal');
-  setTimeout(() => {
-    if(cur!=='journal'||!$('.journal-form'))return;
-    newTrade();
-    $('.journal-form').dataset.setup=t;
-    $('#j_verified').hidden=false;
-    $('#j_verification').checked=false;
-    $('.journal-plan summary').textContent='My plan · required for this setup';
-    const set = (k, v) => { const el = $('#j_' + k); if (el) el.value = v ?? ''; };
-    const one = m.legs.length === 1, q = m.legs[0];
-    const [good, bad] = exitNums(m), d = x.direction || {};
-    set('t', t); set('k',setupKind(m)); tradeFields();
-    set('q', m.size); set('e', m.net.toFixed(2)); set('g', good.toFixed(2)); set('s', bad.toFixed(2));
-    if (one){ set('strike', q.strike); set('expiry', q.exp); }
-    else { set('strategy', STRATS.includes(m.name) ? m.name : 'Other'); set('net', m.credit ? 'credit' : 'debit'); fillLegs(m.legs.map(l => ({side:l.side, type:l.type, strike:l.strike, exp:l.exp}))); }
-    set('n', x.reason);
-    const goal=x.prefs?.use?x.prefs:store.get('goal:'+t,{});
-    if(goal.date>=TODAY&&goal.date<=(m.exits.review||m.exp)){set('goal',goal.price);set('by',goal.date);}
-    const nxt = DATA[t]?.earn?.next?.d;
-    set('catalyst', nxt ? 'Earnings ' + nxt : '');
-    set('reviewDay', (m.exits.time.match(/\d{4}-\d\d-\d\d/) || [''])[0]);
-    set('exitPlan', [m.exits.profit, m.exits.loss, m.exits.time,m.exits.guide].filter(Boolean).join(' · '));
-    if(movePlans.includes(m.name))set('invalid','Move fails to cover the combined cost by review.');
-    else if(sharePlans.includes(m.name))set('invalid','Share coverage or my reason for holding changes.');
-    else if (x.bucket === 'Up') set('wrongLo', d.wrong); else if (x.bucket === 'Down') set('wrongHi', d.wrong);
-    else if (x.bucket === 'Range'){ if(m.name!=='Bear call spread')set('wrongLo', d.lo); if(m.name!=='Bull put spread')set('wrongHi', d.hi); }
-    if(![...movePlans,...sharePlans].includes(m.name))set('invalid', d.wrong ? 'A close past $' + f2(d.wrong) : x.bucket === 'Range' ? 'A close outside $' + f2(d.lo) + ' to $' + f2(d.hi) : '');
-    document.querySelector('.journal-plan')?.setAttribute('open', '');
-  }, 30);
-}
 function paperCard(){
   const p = store.get('paper', null), st = p?.stats;
   if (!p?.trades?.length) return `<div class="card"><h2>Paper log</h2><p class="mute">Signed-in paper log · One simulated position per stock when the bid and ask fit your risk. Nothing yet.</p></div>`;
@@ -211,7 +179,7 @@ function setupCard(t){
       <div class="opt-exits"><div><small>Take profit</small>${esc(m.exits.profit)}</div><div><small>Get out</small>${esc(m.exits.loss)}</div><div><small>Time stop</small>${esc(m.exits.time)}</div></div>
       ${x.direction?.wrong ? `<div class="mute">The idea is wrong on a close past $${f2(x.direction.wrong)}.</div>` : ''}
       ${ownLimit(m.name)?'':riskNote(t)}${orderTip(m)}
-      ${x.verdict==='Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : '<p class="mute">Journal transfer is locked until every check passes.</p>'}` : ''}
+      ${x.verdict==='Setup ready' ? `<button class="primary" onclick="placeTrade('${t}')">I placed this trade</button>` : '<p class="mute">Journal transfer is locked until every check passes.</p>'}` : ''}
     ${earnTradeCard(t)}
     ${x.timing ? hourBlock(t,x) : neutralHour(t)}
     ${x.choices?.length ? `<details class="study-fold"><summary>Compare ${x.choices.length} trades for this idea</summary>${x.choices.map(c => tradeChoice(c,x.verdict==='Setup ready'?m:null)).join('')}</details>` : ''}
@@ -234,7 +202,7 @@ function setupsPage(){
   const used=riskRoom('');
   return `<section class="put-finder">
     <div class="date-line">Watchlist · ${esc(barDate('SPY'))} close</div>
-    <h1>Options setups</h1>${pauseBanner()}${stageNote()}
+    <h1>All option setups</h1>${pauseBanner()}${stageNote()}
     <p class="mute">Each close, 18 strategies are checked per stock. Ready means all nine checks passed. Open a stock to see the ranking. Verify fresh quotes before acting.</p>
     <div class="card opt-settings"><b>Your sizing</b>
       <label>Cash for sold puts $ <input type="number" min="0" step="100" value="${s.cash}" onchange="saveOptSetting('cash',this.value)"></label>
@@ -369,27 +337,6 @@ function hourBlock(t, x){
     <small class="mute">The daily chart gives the idea; the 1-hour chart only helps pick a better entry price. Timing alone cannot clear a failed check. Confirm the current quote before acting.</small></div>`;
 }
 
-function myTradesHtml(t){
-  if (readJournal() === null) return '<p class="bad">Journal unavailable.</p>';
-  const all = trades(), mine = all.map((x, i) => [x, i]).filter(([x]) => x.t === t && openTrade(x));
-  const night = store.get('watchNow', null), seen = night?.alerts?.filter(a => a.t === t) || [];
-  if (!mine.length) return `<p class="mute">No open trade in ${esc(t)}.</p>`;
-  const px = DATA[t].c.at(-1);
-  return mine.map(([x, i]) => {
-    const r = position(x, i), legs = tradeLegs(x), net = tradeNumber(x.entry);
-    const id = String(x.id || ['t','d','kind','strike','expiry'].map(k => x[k] ?? '').join('|')), al = seen.filter(a => a.id === id);
-    const kind=x.strategy||KIND[x.kind];
-    return `<div class="top-trade">
-      <div><b>${esc(kind)}</b> · ${esc(x.qty)} × ${legs.map(q => (q.side > 0 ? 'buy ' : 'sell ') + '$' + q.strike + (q.type === 'C' ? 'C' : 'P')).join(' / ') || 'shares'}${x.expiry ? ' · ' + esc(x.expiry) : ''}
-        · <span class="${tone(r.profit)}">${r.profit == null ? (r.share ? 'No price yet' : 'P/L needs a premium update') : gain(r.profit)}</span>
-        <button type="button" class="link" onclick="go('journal');setTimeout(()=>editTrade(${i}),30)">Edit / close</button></div>
-      ${al.length ? `<ul class="top-alerts">${al.map(a => `<li class="${a.urgent ? 'bad' : 'risk-attention'}">${a.urgent ? '⚠ ' : ''}${esc(a.text)}</li>`).join('')}</ul><small class="mute">Trade watcher · ${esc(night.asof)} close</small>` :
-        r.flags.length ? `<div class="risk-attention">${esc(r.flags.join(' · '))}</div>` : '<div class="good">Check your latest broker quotes and fills.</div>'}
-      ${legs.length && net>0 && x.kind!=='cc'&&!sharePlans.includes(x.strategy) && new Set((x.legs||[]).map(q=>q.exp)).size<2 ? payoffSvg(legs,net,creditTrade(x),px,'t'+i):''}
-      ${manageTrade(t,x,i)}
-    </div>`;
-  }).join('');
-}
 function paperFor(t){
   const rows = (store.get('paper', null)?.trades || []).filter(r => r.t === t);
   if (!rows.length) return `<p class="mute">No pretend trades in ${esc(t)} yet. One position per stock when quotes and risk allow.</p>`;
@@ -398,36 +345,6 @@ function paperFor(t){
     <table class="top-paper"><tr><th>Opened</th><th>Trade</th><th>Result</th></tr>${[...rows].reverse().slice(0, 5).map(r =>
       `<tr><td>${esc(r.opened)}</td><td>${esc(r.name)}</td><td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) + ' · ' + esc(r.exitWhy) : r.unresolved?'unpriced':'open'}</td></tr>`).join('')}</table>`;
 }
-function topBox(t){
-  const x = setupView(t), v = myView(t), app = x?.direction?.app || x?.bucket;
-  const pending = v && x && v !== x.bucket;
-  const verdict = !x ? null : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict;
-  const m = x?.main, px = DATA[t].c.at(-1);
-  return `<section class="card top-box" id="top-box" data-t="${esc(t)}">
-    <div class="top-grid">
-      <div><h2>Options setup tonight</h2>
-        ${!x ? '<p class="mute">Waiting for the first nightly run.</p>' : `
-        <div class="opt-head"><span class="pill ${VERDICT_TONE[verdict]}">${esc(verdict)}</span> <b>${esc(v || x.bucket)}</b> · IV rank ${x.ivRank ?? '—'}</div>
-        <p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know": no trade.' : `Your view is ${v}. Tonight's run (after the close) builds a trade for it.`) : verdict === 'Setup ready' ? x.reason : x.why)}</p>
-        ${m && !pending && (!x.ranking||verdict==='Setup ready') ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · estimated risk ${money(m.maxLoss)} each</div>
-          ${m.basis||m.legs.some(q=>q.exp!==m.exp)?`<p class="mute">${esc(m.exits.guide)} See Test my idea for scenarios.</p>`:payoffSvg(m.legs, m.net, m.credit, px, 's')}
-          ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : ''}` : ''}
-        ${pending?'':warnList(x)}${scanSummary(t,x)}
-        ${earnPlanOf(t)?`<button class="link" onclick="jumpStockSection('opt-setup')">Earnings trade: ${earnState(t,earnPlanOf(t)).ready?'ready at half size':'wait'} ↓</button>`:''}
-        ${pending?'':x.timing ? hourBlock(t,x) : neutralHour(t)}
-        <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>
-        <button class="link" onclick="jumpStockSection('opt-setup');document.getElementById('strategy-lab').open=true;document.getElementById('strategy-lab').scrollIntoView()">Test my idea ↓</button>`}
-        <div class="view-row"><small>Direction: the app reads <b>${esc(app || '—')}</b>. Do you disagree?</small>
-          <div class="tools" role="group" aria-label="My direction for ${esc(t)}">${DIR_VIEWS.map(k =>
-            `<button aria-pressed="${v === k}" class="${v === k ? 'on' : ''}" onclick="setView('${t}', ${v === k ? 'null' : `'${k.replace("'", "\\'")}'`})">${esc(k)}</button>`).join('')}
-            ${v ? `<button onclick="setView('${t}', null)">Use the app's</button>` : ''}</div></div>
-      </div>
-      <div><h2>My trade in ${esc(t)}</h2>${myTradesHtml(t)}
-        <h2>Price alerts</h2>${alertsBox(t)}
-        <h2>Pretend trades (paper log)</h2>${paperFor(t)}</div>
-    </div></section>`;
-}
-
 // Positions are reserved once. A scenario in the lab changes the nightly scan only on explicit save.
 const sharePlans=['Covered call','Protective put','Collar'];
 const movePlans=['Long straddle','Long strangle'];
@@ -447,7 +364,7 @@ function scanSize(t,m,room){
   const pref=scanPrefs(t),inv=scanInventory(t);
   if(riskRoom(t).hold)return 0;
   // At most a quarter of the put cash in one stock; one contract is always allowed.
-  if(m.name==='Cash-secured put')return pref.buy?Math.min(Math.floor(inv.cash/m.cash),Math.max(1,Math.floor(.25*inv.pool/m.cash))):0;
+  if(m.name==='Cash-secured put')return mayBuy(t)?Math.min(Math.floor(inv.cash/m.cash),Math.max(1,Math.floor(.25*inv.pool/m.cash))):0;
   if((m.name!=='Protective put'&&!pref.sell)||inv.basis>m.basis)return 0;
   return Math.floor(inv.shares/100);
 }
@@ -462,7 +379,7 @@ function scanForm(t){
   const check=(k,label)=>`<label><input type="checkbox" id="scan_${k}" ${p[k]?'checked':''}>${label}</label>`;
   return `<details class="study-fold scan-edit"><summary>Nightly preferences · ${esc(t)}</summary>
     <small>${Math.floor(a.shares)} available shares · ${dollars(a.cash)} available for puts. Set your cash in Options setups.</small>
-    ${window.__user?`${check('buy','I would buy 100 shares if assigned.')}
+    ${window.__user?`${optSettings().autoPuts&&goodToOwn(t)?'<p class="good">✓ Sold puts are allowed here (from Set up).</p>':check('buy','I would buy 100 shares if assigned.')}
     ${check('sell','I would sell my shares at the selected strike.')}
     ${check('events','Allow long-term plans across reports. I’ll review each earnings date.')}
     ${check('use','Use the current view, price and date from Test my idea.')}
@@ -478,7 +395,7 @@ function saveScan(t,clear=false){
   if(clear)delete all[t];
   else{
     const pref={};
-    for(const k of ['buy','sell','events','use'])if($('#scan_'+k).checked)pref[k]=true;
+    for(const k of ['buy','sell','events','use'])if($('#scan_'+k)?.checked)pref[k]=true;
     if(pref.use){
       const view=$('#lab_view').value,price=+$('#lab_price').value,date=$('#lab_date').value;
       if(view==='all'||!(price>0&&price<1e10&&validDay(date)&&date>TODAY&&date<=addDays(TODAY,1095))){
@@ -529,15 +446,6 @@ function overlayLoss(m,x){
   if(!sharePlans.includes(m.name))return maxLossOf(x);
   return +x.qty*(m.maxLoss+100*(m.credit?m.net-x.entry:x.entry-m.net));
 }
-function scanSummary(t,x){
-  const ok=x.ranking?.filter(r=>r.ok)||[];
-  const ready=x.verdict==='Setup ready';
-  if(!x.ranking)return '';
-  const second=ready&&ok.slice(1).find(r=>x.choices.some(c=>c.name===r.name&&scanSize(t,c,riskRoom(t).room)>0&&earnFits(t,c,marketClock().date)&&c.exits.review>marketClock().date));
-  return `<button class="link scan-open" onclick="jumpStockSection('opt-setup');document.querySelector('.scan-list').open=true">${x.ranking.length} checked · ${ready?'See ranking':'See why none qualify'} ↓</button>
-    ${second?`<small>Alternative · ${esc(second.name)}</small>`:''}`;
-}
-
 function resultPanels(t){
   const h=DATA[t]?.annualIV?.replay;
   const closed=trades().filter(x=>x.t===t&&!openTrade(x)&&x.kind!=='shares'&&Number.isFinite(pnl(x)));

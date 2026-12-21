@@ -152,45 +152,6 @@ function updateLab(t,save=false){
 }
 
 // A spread at one edge of a range has one wrong level; the other range trades have two.
-function rangePlanOk(name,x,price){
-  const lo=+x.wrongLo||0,hi=+x.wrongHi||Infinity,goal=+x.goal;
-  if(name==='Bull put spread')return lo>0&&lo<price&&goal>=lo;
-  if(name==='Bear call spread')return hi>price&&isFinite(hi)&&goal<=hi;
-  return lo>0&&lo<price&&hi>price&&isFinite(hi)&&goal>=lo&&goal<=hi;
-}
-// Validate the editable fill again. A saved preview is never permission to trade.
-function setupProblem(t,x){
-  const s=setupView(t), m=s?.main, r=riskRoom(t);
-  if(!m||s.verdict!=='Setup ready'||!(m.size>0))return 'The setup no longer passes. Return to the stock to review it.';
-  const ls=x.kind==='multi'?x.legs:[{side:creditTrade(x)?-1:1,type:['call','cc'].includes(x.kind)?'C':'P',strike:+x.strike,exp:x.expiry}];
-  const one=m.legs.length===1;
-  if(x.t!==t||x.d!==marketClock().date||x.kind!==setupKind(m)||
-     (!one&&x.strategy!==m.name)||creditTrade(x)!==m.credit||ls.length!==m.legs.length||
-     ls.some((q,i)=>['type','exp','strike','side'].some(k=>q[k]!==m.legs[i][k])))
-    return 'Use today and the same contracts as the setup. Record a different fill separately in Journal.';
-  const amount=overlayLoss(m,x);
-  if(m.name==='Diagonal spread'&&x.entry>=m.legs[0].strike-m.legs[1].strike)return 'Review the actual diagonal debit against the strikes.';
-  if(ownLimit(m.name)&&!(amount>0&&x.qty<=m.size))return 'That is more than your set-aside cash or shares cover.';
-  if(!ownLimit(m.name)&&!(amount>0&&amount<=r.room+1e-7&&x.qty<=m.size))return 'That quantity or fill exceeds your available risk of '+dollars(r.room)+'.';
-  if(!(x.goal>0&&validDay(x.by)&&x.by>=x.d&&x.by<=m.exp))return 'Add a stock target and a date from today through expiration.';
-  if(!x.invalid||!x.exitPlan||!validDay(x.reviewDay)||x.reviewDay<x.d||x.reviewDay>m.exp||x.by>x.reviewDay)
-    return 'Write the level that cancels your idea and your exit plan. Set a review date on or after the target date and by expiry.';
-  if(!(x.target>0&&x.stop>0&&(m.credit?+x.target<x.entry&&+x.stop>x.entry:+x.target>x.entry&&+x.stop<x.entry)))
-    return 'Check your profit and loss prices against the actual fill.';
-  const price=DATA[t].c.at(-1);
-  if(sharePlans.includes(m.name))return '';
-  if(movePlans.includes(m.name)){
-    const bounds=ls.map(q=>Math.abs((q.type==='C'?q.strike+x.entry:q.strike-x.entry)-price));
-    if(Math.abs(x.goal-price)<=Math.max(...bounds))return 'Check the move against both break-evens at the actual fill.';
-    return '';
-  }
-  if(s.bucket==='Up'&&!(+x.wrongLo>0&&+x.wrongLo<price&&+x.goal>price)||
-     s.bucket==='Down'&&!(+x.wrongHi>price&&+x.goal<price)||
-     s.bucket==='Range'&&!rangePlanOk(m.name,x,price))
-    return 'Check that the target and invalidation levels agree with the setup direction.';
-  return '';
-}
-
 function manageTrade(t,x,i){
   const ls=x.kind==='multi'?x.legs:[{type:['call','cc'].includes(x.kind)?'C':'P',side:creditTrade(x)?-1:1,exp:x.expiry,strike:+x.strike}];
   if(!ls?.length||x.kind==='shares'||ls.some(q=>!(q.strike>0)||!validDay(q.exp)))return '';

@@ -304,17 +304,6 @@ function setupPanel(D, shortlist, aligned, old){
   </section>`;
 }
 
-function watchlist(D){
-  return `<details class="card fold" id="all-stocks"><summary>All stocks <small>${TICK.length} symbols</small></summary>
-    ${TICK.map(t => {
-      const S = DATA[t], m = move(t,1).p, stale = priceDateWarning(t);
-      return `<button class="watch-row" onclick="go('${t}')"><b>${t}</b>
-        <span class="watch-state">${stale ? esc(barDate(t)) : STATUS[S.status]} ${warnBadge(t)}</span>
-        <span>$${f2(S.c.at(-1))}</span><b class="${tone(m)}">${pct(m)}</b>
-        <span class="status-${D[t].word}">${stale ? 'Check date' : D[t].word}</span></button>`;
-    }).join('')}</details>`;
-}
-
 function analystPanel(){
   const changes = TICK.flatMap(t => (DATA[t].co?.updown || []).filter(u => days(u.date,TODAY) >= 0 &&
     days(u.date,TODAY) <= 45 && (u.Action !== 'main' || u.priceTargetAction)).map(u => ({...u,t})));
@@ -333,42 +322,6 @@ function morningReview(){
     ${b.review.map(line=>`<p>${esc(line)}</p>`).join('')}
     <small>Prior close and earnings checks. Personal checklists are separate.</small></details>`;
 }
-function today(){
-  const D = Object.fromEntries(TICK.map(t => [t, decision(t)]));
-  const saved = barDate('SPY');
-  const aligned = TICK.filter(t => barDate(t) === saved);
-  const ranked = {confirmed:0, breakout:1, setting_up:2};
-  const shortlist = aligned.filter(t => D[t].word !== 'Skip' && !DATA[t].knife &&
-    Object.hasOwn(ranked, DATA[t].status)).sort((a,b) =>
-      Number(D[b].word === 'Ready') - Number(D[a].word === 'Ready') ||
-      ranked[DATA[a].status] - ranked[DATA[b].status] ||
-      Math.abs(DATA[a].dist ?? Infinity) - Math.abs(DATA[b].dist ?? Infinity));
-  const count = aligned.filter(t => DATA[t].status === 'confirmed').length;
-  const trend = symbol => DATA[symbol]?.market?.find(m => m.k === symbol)?.t;
-  const same = barDate('QQQ') === saved && trend('SPY') === trend('QQQ');
-  const context = same && ['Up','Down'].includes(trend('SPY')) ?
-    `SPY and QQQ closed ${trend('SPY') === 'Up' ? 'above' : 'below'} their 50-day and 200-day averages.` :
-    'Daily changes compare the last two saved closes.';
-  const old = priceDateWarning('SPY');
-  const title = old ? 'Check the price date' : !count ? 'No confirmed breakouts' : `${count} confirmed breakout${count === 1 ? '' : 's'}`;
-  return `<div class="dashboard">
-    <div class="date-line">${dayName(TODAY)} · Eastern time</div>
-    <h1>${title}</h1>
-    <p class="lead">${old ? 'Setup review paused until prices refresh.' : context}</p>
-    ${marketCard()}
-    ${aligned.length !== TICK.length ? '<p class="bad">Some prices have different dates. See All stocks for details.</p>' : ''}
-    ${journalPanel()}
-    ${morningReview()}
-    <div class="dashboard-grid">${eventPanel()}
-      ${setupPanel(D, shortlist, aligned, old)}
-    </div>
-    ${newsPulse()}
-    ${callsCard()}
-    ${marketBrief()}
-    ${watchlist(D)}${analystPanel()}
-  </div>`;
-}
-
 // The verdict word plus one short reason, with the price to watch when the chart is the blocker.
 function verdictText(t){
   const S = DATA[t], D = decision(t), N = lastIdx(S);
@@ -399,7 +352,7 @@ function stockQuote(t){
 function stockRow(t, badge=''){
   return `<tr onclick="if(!event.target.closest('a'))go('${t}')"><td><a data-route href="#${t}"><b>${esc(t)}</b></a> ${badge}</td>`;
 }
-function stocksPage(){
+function compareTable(){
   const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
   const rows = TICK.map(t => { const S = DATA[t], q = stockQuote(t), x = q.ext, vol=stockIV(t);
     return stockRow(t,warnBadge(t)) + `<td title="${esc(q.at)}">${f2(q.price)}</td>${cell(q.change)}` + ivCell(vol.iv, vol.exp)
@@ -407,9 +360,7 @@ function stocksPage(){
       + `<td>${vol.rank??'—'}</td><td>${vol.percentile==null?'—':vol.percentile+'%'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(...leapsIV(t))
       + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
-  return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">${at ? 'Quotes checked ' + esc(newsTime(at)) + ' · Prices may be delayed.' : 'Saved close · '+esc(barDate('SPY'))}</div>
-    <div class="tools stock-tools"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('setups')">Options setups</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
-    ${rsiList()}
+  return `<p class="mute">${at ? 'Quotes checked ' + esc(newsTime(at)) + ' · Prices may be delayed.' : 'Saved close · '+esc(barDate('SPY'))}</p>
     <div class="card comparisons"><div class="table-hint">Tap a stock for its chart <span>Swipe for more →</span></div>
       <table aria-label="Compare stocks"><tr><th>Stock</th><th>Price</th><th>1 day</th><th>90d IV %</th><th>Pre / after hours</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>LEAPS IV %</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
     <div class="note">Daily changes use the previous session’s close. Pre-market and after-hours changes use the last close. Charts and verdicts use saved daily prices. IV uses the expiry closest to 90 days within 60–120 days. The 90-day move and one-year IV scores are estimates. Open Options IV for the history used.</div>`;

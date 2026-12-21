@@ -206,7 +206,7 @@ def prepare(t, d, raw, today, snaps, state):
 
     public = plan(200)
     room, reason = budget(t, snaps, state, today)
-    ctx = dict(selection.context(t, state, today), hold=hold(state, today))
+    ctx = dict(selection.context(t, state, today, d), hold=hold(state, today))
     private = plan(room, (state.get("dirView") or {}).get(t), ctx)
     private["prefs"] = (state.get("scanPrefs") or {}).get(t) or {}
     private["portfolio"] = {"room": room, "limit": reason, "cash": ctx["cash"]}

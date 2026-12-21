@@ -172,7 +172,28 @@ def expiry_weeks(rows):
     return out
 
 
-def context(t, state, today):
+def good_to_own(d):
+    """May the app pick this stock for a sold put by itself? A fund, or a company that passes at least
+    4 of 5 checks. The same rule as verdicts() in web/index.html."""
+    if not d:
+        return False
+    if d.get("etf"):
+        return True
+    c = d.get("co") or {}
+    quarters, years = c.get("q") or [], c.get("years") or []
+    growth = quarters[-1].get("yoy") if quarters and quarters[-1].get("yoy") is not None else years[-1].get("g") if years else None
+    flags = d.get("flags") or []
+    tests = [
+        growth is not None and growth >= 10,
+        c.get("om") is not None and c["om"] >= 15,
+        c.get("fcf") is not None and c["fcf"] > 0,
+        c.get("ocf") is not None and c.get("ni") is not None and c["ocf"] >= c["ni"],
+        bool(flags) and sum(not f.get("ok") for f in flags) <= 1,
+    ]
+    return sum(tests) >= 4
+
+
+def context(t, state, today, d=None):
     """Only approved nightly inputs. Lab sliders and unsaved scenarios are never read."""
     from watch import day, is_open, num
 
@@ -203,7 +224,7 @@ def context(t, state, today):
         pool=max(0, min(pool, 1e12)),
         weeks=expiry_weeks(rows),
         account=num(settings.get("account", 10000)) or 0,
-        allowBuy=pref.get("buy") is True,
+        allowBuy=pref.get("buy") is True or (settings.get("autoPuts") is True and good_to_own(d)),
         allowSell=pref.get("sell") is True,
         events=pref.get("events") is True,
         view=pref.get("view") if active else None,

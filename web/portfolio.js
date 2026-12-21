@@ -38,11 +38,12 @@ function position(x,i){
     else if (date < x.d) flag(3,'Awaiting first close');
     else mark = s.c.at(-1);
   } else {
-    const m = tradeNumber(x.mark);
+    const auto = autoMark(x), own = tradeNumber(x.mark), useAuto = auto && (own == null || auto.on >= x.markDay);
+    const m = useAuto ? auto.mark : own, markDay = useAuto ? auto.on : x.markDay;
     const earliest = DATA.SPY?.closeWindow?.until > now ? barDate('SPY') : TODAY;
     if (x.expiry && x.expiry < TODAY) flag(1,'Past expiry · verify trade');
-    else if (m == null || m < 0 || !validDay(x.markDay) || x.markDay < x.d || x.markDay > TODAY ||
-        x.markDay < earliest) flag(4,'Update premium');
+    else if (m == null || m < 0 || !validDay(markDay) || markDay < x.d || markDay > TODAY ||
+        markDay < earliest) flag(4,'Update premium');
     else mark = m;
     if (['put','cc'].includes(x.kind) && !(tradeNumber(x.strike) > 0)) flag(4,'Strike missing');
     const left = validDay(x.expiry) ? days(TODAY, x.expiry) : null;

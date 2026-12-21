@@ -34,9 +34,9 @@ function evidenceCard(S){
   const col = d => d > 0 ? 'good' : d < 0 ? 'bad' : 'mid';
   return `<div class="grid2" style="margin-bottom:14px">
     <div class="card"><h2>Recent candles</h2>${all.map(p => `<div class="q"><span class="mute">${S.d[p.i].slice(5)}</span><span class="v ${col(p.d)}">${p.d > 0 ? '▲ ' : p.d < 0 ? '▼ ' : ''}${p.k}</span></div>`).join('') || '<div class="mute">no named candle lately</div>'}
-      <div class="note"><button class="link" onclick="go('guide');learnGo('c')">What each candle looks like</button></div></div>
+      <div class="note"><button class="link" onclick="go('learn:candles')">What each candle looks like</button></div></div>
     <div class="card"><h2>Chart patterns</h2>${(S.patterns || []).map(p => `<div class="q"><span><b class="${p.bias === 'bull' ? 'good' : 'bad'}">${p.name}</b><br><span class="mute" style="font-size:12px">${p.note}</span></span><span class="v">${p.status}</span></div>`).join('') || '<div class="mute">none right now</div>'}
-      <div class="note"><button class="link" onclick="go('guide');learnGo('p')">What each pattern looks like</button></div></div></div>`;
+      <div class="note"><button class="link" onclick="go('learn:shapes')">What each pattern looks like</button></div></div></div>`;
 }
 
 // Daily closes from the break's confirmation window through the snapshot date.
@@ -208,8 +208,8 @@ function journalPage(){
     'Private to your account.' : 'Guest journal · Anyone using this browser can see these entries. Sign in for a separate private journal.';
   const legacy = !window.__user && window.CFG?.url && localStorage.getItem('sd4:journal') != null ?
     ' A previous journal is still stored on this browser. It is hidden because the original account is unknown.' : '';
-  return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
-    ${pauseBanner()}${portfolioPanel()}${tiltPanel()}${processCard(all)}${chainPanel(all)}${reviewSummary(all)}
+  return `<div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
+    ${portfolioPanel()}${tiltPanel()}${processCard(all)}${chainPanel(all)}${reviewSummary(all)}
     <p class="mute">Record actual fills here. For a new plan, start in <button type="button" class="link" onclick="go('setups')">Options setups</button>.</p>
     <form class="card journal-form" onsubmit="addTrade(event)">
       ${inp('t','Stock','text','required maxlength="10" autocapitalize="characters"')}
@@ -243,7 +243,6 @@ function journalPage(){
         <label><input type="checkbox" id="j_b1"> I can say my reason in one sentence (above)</label>
         <label><input type="checkbox" id="j_b2"> I'm OK losing the full amount this trade can lose</label>
         <label><input type="checkbox" id="j_b3"> I'm not chasing a move or trading to win back a loss</label>
-        <div id="j_verified" hidden><label><input type="checkbox" id="j_verification"> I checked the current bid and ask, IV and Greeks, calendar, assignment risk and actual fills with my broker.</label></div>
         <label>Mood right now<select class="field" id="j_moodIn"><option value="">Pick one</option>${opts(MOODS)}</select></label>
       </fieldset>
       <button class="primary">Add trade</button>
@@ -272,6 +271,7 @@ function tradeFields(){
   $('#j_q').step = option ? '1' : 'any';
 }
 function focusTrade(){
+  if ($('#full-journal')) $('#full-journal').open = true;
   const form = $('.journal-form');
   form.scrollIntoView({block:'start'});
   $('#j_t').focus({preventScroll:true});
@@ -279,9 +279,7 @@ function focusTrade(){
 function newTrade(){
   const form = $('.journal-form');
   form.reset();
-  delete form.dataset.setup;
   delete form.dataset.event;
-  $('#j_verified').hidden=true;
   $('.journal-plan summary').textContent='My plan · optional';
   delete form.dataset.edit;
   form.querySelector('.primary').textContent = 'Add trade';
@@ -292,9 +290,7 @@ function newTrade(){
 function editTrade(i){
   const x = trades()[i], form = $('.journal-form');
   if (!x || !openTrade(x)) return;
-  delete form.dataset.setup;
   delete form.dataset.event;
-  $('#j_verified').hidden=true;
   form.dataset.edit = i;
   for (const [k,v] of Object.entries({t:x.t,k:x.kind,d:x.d,q:x.qty,e:x.entry,s:x.stop,g:x.target,
     n:x.note,goal:x.goal,by:x.by,catalyst:x.catalyst,reviewDay:x.reviewDay,invalid:x.invalid,exitPlan:x.exitPlan,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay,
@@ -358,15 +354,6 @@ function addTrade(e){
     if (!!x.mark !== !!x.markDay || (x.markDay && x.markDay < x.d))
       return alert('Enter both the premium and its date on or after the trade, or leave both blank.');
   }
-  if (!editing && form.dataset.setup){
-    const problem=setupProblem(form.dataset.setup,x);
-    if(problem)return alert(problem);
-    if(!$('#j_verification').checked)return alert('Confirm your broker and event checks first.');
-    const pick=setupView(x.t).main;
-    x.strategy=pick.name;
-    x.manageGuide=pick.exits.guide||'';
-    x.checkedSetup={asof:barDate(x.t),risk:overlayLoss(pick,x),limit:riskRoom(x.t).room,checked:TODAY};
-  }
   if (!editing && form.dataset.event) x.event = JSON.parse(form.dataset.event);
   const all = [...trades()];
   if (x.kind === 'cc' && x.chain){
@@ -386,25 +373,27 @@ function closeTrade(i){
     ...(x.kind === 'put' ? [['assigned','Assigned: I got the shares']] : []), ...(x.kind === 'cc' ? [['called','Called away: shares sold at the strike']] : [])];
   let d = $('#closeDlg');
   if (!d){ d = document.createElement('dialog'); d.id = 'closeDlg'; document.body.append(d); }
+  const auto = autoMark(x), guess = tradeNumber(x.mark) != null && (!auto || x.markDay >= auto.on) ? tradeNumber(x.mark) : auto?.mark;
   d.innerHTML = `<form class="close-form" onsubmit="finishClose(event,${i})">
-    <h2>Close ${esc(x.t)} · ${esc(x.strategy || KIND[x.kind] || '')}</h2>
-    ${mixed?'<p>Different expirations. Enter the net closing price only if all legs closed. If one leg remains, reconcile that leg separately.</p>':''}
-    <label>What happened?<select class="field" name="how" onchange="this.form.dataset.how=this.value">${ways.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
-    <label class="for-price">Exit price per share${x.kind === 'multi' ? ' (net)' : ''}<input class="field" name="exit" type="number" step="any" min="0" inputmode="decimal"></label>
-    ${x.kind==='multi'?`<label class="for-price">Cash at close<select class="field" name="exitSide"><option value="normal">${creditTrade(x)?'Paid':'Received'}</option><option value="reverse">${creditTrade(x)?'Received':'Paid'}</option></select></label>`:''}
+    <h2>Close ${esc(x.t)}</h2>
+    ${mixed?'<p>Enter the price only if every part is closed. If one part is still open, close that part first.</p>':''}
+    <label class="for-price">${x.kind === 'shares' ? 'You sold at' : creditTrade(x) ? 'You paid to close, per share' : 'You got, per share'}<input class="field" name="exit" type="number" step="any" min="0" inputmode="decimal" value="${guess ?? ''}"></label>
+    ${guess != null ? '<small class="for-price">This is the last price the app saw. Change it to your real price.</small>' : ''}
     <div class="for-roll"><small>The new contract (same number of contracts)</small>
       ${x.kind === 'multi' ? (x.legs||[]).map((q,i)=>`<label>New ${q.side>0?'long':'short'} ${q.type==='C'?'call':'put'} strike<input class="field" name="rk${i}" type="number" step="any" min="0" value="${esc(q.strike)}"></label>`).join('') : '<label>New strike<input class="field" name="rk" type="number" step="any" min="0"></label>'}
       <label>New expiration<input class="field" name="re" type="date" min="${TODAY}"></label>
       <label>New ${x.kind === 'multi' ? 'net price' : 'premium'} per share<input class="field" name="rp" type="number" step="any" min="0"></label></div>
     <div class="for-roll"><label>New reason<input class="field" name="reason" maxlength="240"></label>
-    <label>New exit plan<input class="field" name="exitPlan" maxlength="240"></label>
-    <small>Record the actual close and replacement separately. Previous stops and targets will be cleared. Update the replacement in Journal.</small></div>
-    <label>Followed my plan?<select class="field" name="rule"><option value="">Not sure yet</option><option value="yes">Yes</option><option value="no">No</option></select></label>
-    <label>Mistake (if any)<select class="field" name="mistake"><option value="">None</option>${opts(MISTAKES)}</select></label>
-    <label>Mood now<select class="field" name="mood"><option value="">Pick one</option>${opts(MOODS)}</select></label>
-    <label>Lesson for next time<input class="field" name="lesson" maxlength="300"></label>
+    <label>New exit plan<input class="field" name="exitPlan" maxlength="240"></label></div>
+    <label>Did you follow your plan?<select class="field" name="rule"><option value="">Not sure</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+    <details class="study-fold"><summary>It expired, rolled, or I want to add a note</summary>
+      <label>What happened?<select class="field" name="how" onchange="this.form.dataset.how=this.value">${ways.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
+      ${x.kind==='multi'?`<label class="for-price">Cash at close<select class="field" name="exitSide"><option value="normal">${creditTrade(x)?'Paid':'Received'}</option><option value="reverse">${creditTrade(x)?'Received':'Paid'}</option></select></label>`:''}
+      <label>Mistake (if any)<select class="field" name="mistake"><option value="">None</option>${opts(MISTAKES)}</select></label>
+      <label>Mood now<select class="field" name="mood"><option value="">Pick one</option>${opts(MOODS)}</select></label>
+      <label>Lesson for next time<input class="field" name="lesson" maxlength="300"></label></details>
     <div><button class="primary">Save</button> <button type="button" onclick="this.closest('dialog').close()">Cancel</button></div>
-    <small>Judge the process, not the profit: a good trade can lose and a bad one can win.</small></form>`;
+    <small>A good trade can lose and a bad one can win. Judge if you followed the plan.</small></form>`;
   d.querySelector('form').dataset.how = 'closed';
   d.showModal();
 }
@@ -463,40 +452,6 @@ function delTrade(i){
   const all = [...trades()];
   all.splice(i,1);
   saveTrades(all);
-}
-
-// ---------- learn: candles and patterns ----------
-function learnMore(){
-  const c = (x, o, cl, h, l) => cd(x, o, cl, h, l);
-  const card = (title, text, svg) => `<div class="card">${svg}<h2>${title}</h2><div class="mute">${text}</div></div>`;
-  const CANDLES = [
-    ['▲ Hammer', 'After a fall. Long lower wick: sellers pushed down, buyers took it back.', pic(c(60,20,35,15,40) + c(95,35,52,30,57) + c(130,58,50,48,98))],
-    ['▲ Bullish engulfing', 'A green body covers the whole red body before it.', pic(c(90,40,62,35,68) + c(130,68,30,24,74))],
-    ['▲ Piercing line', 'Green opens low and closes above the middle of the red candle.', pic(c(90,25,75,20,80) + c(130,85,40,34,90))],
-    ['▲ Morning star', 'Big red, small pause, big green.', pic(c(75,20,70,15,75) + c(120,82,77,72,90) + c(165,72,28,22,78))],
-    ['▲ Bullish harami', 'A small green body inside a big red one: selling slows.', pic(c(90,20,85,15,90) + c(130,68,48,42,74))],
-    ['▲ Tweezer bottom', 'Two candles stop at the same low.', pic(c(90,30,70,25,92) + c(130,68,45,40,92))],
-    ['▲ Inverted hammer', 'After a fall. Long upper wick: buyers tried. Wait for the next candle.', pic(c(60,20,45,15,50) + c(95,45,65,40,70) + c(130,82,74,35,86))],
-    ['▼ Shooting star', 'After a rise. Long upper wick: buyers were pushed back.', pic(c(60,90,72,68,95) + c(95,72,50,45,76) + c(130,45,52,8,56))],
-    ['▼ Hanging man', 'Looks like a hammer, but after a rise: a warning.', pic(c(60,90,72,68,95) + c(95,72,45,40,76) + c(130,35,28,26,78))],
-    ['▼ Bearish engulfing', 'A red body covers the whole green body before it.', pic(c(90,65,42,36,70) + c(130,34,75,28,82))],
-    ['▼ Dark cloud', 'Red opens high and closes below the middle of the green candle.', pic(c(90,80,30,25,85) + c(130,22,62,16,68))],
-    ['▼ Evening star', 'Big green, small pause, big red.', pic(c(75,85,35,28,90) + c(120,28,22,15,35) + c(165,32,78,26,84))],
-    ['◆ Doji', 'Open and close almost the same: nobody won. Wait.', pic(c(120,55,56,18,92))],
-    ['Tails with big volume (BT / TT)', 'A very long wick, close at the other end, volume 1.5× normal.', pic(c(90,32,24,18,95) + c(150,78,86,15,92) + tx(90,108,'BT') + tx(150,108,'TT'))]];
-  const P = (pts, level) => pic((level ? lv(level, 'var(--blue)', 'break') : '') + ln(pts));
-  const PATS = [
-    ['Double bottom (bullish)', 'Two lows at the same place. Buy signal only after a close above the middle high.', P('10,15 60,90 115,40 170,90 225,12', 40)],
-    ['Double top (bearish)', 'Two highs at the same place. Weak only after a close under the middle low.', P('10,100 60,20 115,70 170,20 225,100', 70)],
-    ['Inverse head and shoulders (bullish)', 'Three lows, the middle one lowest.', P('10,15 45,70 70,42 115,98 160,42 185,70 228,10', 42)],
-    ['Head and shoulders (bearish)', 'Three highs, the middle one highest.', P('10,100 45,45 70,72 115,12 160,72 185,45 228,102', 72)],
-    ['Cup and handle (bullish)', 'A round dip, then a small dip, then a close above the rim.', P('10,30 40,70 80,92 125,88 160,55 180,30 195,48 207,46 228,12', 30)],
-    ['Bull flag (bullish)', 'A fast rise, a small drift down, then the next leg.', P('10,102 80,28 105,45 120,36 145,54 160,46 228,8', 28)],
-    ['Falling wedge (leans bullish)', 'Both lines fall and get closer. Wait for a close above the upper one.', pic(ln('10,20 60,75 95,45 130,85 155,66 175,88 228,30') + ln('10,20 190,82', 'var(--blue)', 'stroke-dasharray="4 3"') + ln('60,75 200,93', 'var(--blue)', 'stroke-dasharray="4 3"'))],
-    ['Rising wedge (leans bearish)', 'Both lines rise and get closer. Weak after a close under the lower one.', pic(ln('10,90 60,35 95,65 130,25 155,44 175,22 228,85') + ln('10,90 190,30', 'var(--blue)', 'stroke-dasharray="4 3"') + ln('60,35 200,17', 'var(--blue)', 'stroke-dasharray="4 3"'))],
-    ['Gap and Fibonacci', 'A price gap often acts as a floor. Fibonacci marks how deep a pullback went (38%, 50%, 62%).', pic(c(40,90,75,70,95) + c(70,45,30,25,50) + '<rect x="40" y="50" width="190" height="20" fill="var(--blue)" opacity=".18"/>' + tx(150,64,'gap'))]];
-  const sec = (id, title, list) => `<h2 class="sec" id="learn${id}">${title}</h2><div class="pics">${list.map(x => card(...x)).join('')}</div>`;
-  return sec('c', 'Candle types', CANDLES) + sec('p', 'Chart patterns', PATS) + `<div class="note">Patterns are read by a computer from daily swings, so check the chart yourself. None was tested with money.</div>`;
 }
 
 // Optional planning and review fields travel with the trade in the existing journal.
