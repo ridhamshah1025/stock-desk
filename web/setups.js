@@ -4,11 +4,11 @@ const COURSE = 'https://app.theartofoptionstrading.com/#';
 let setupFilter = 'all';
 
 function optSettings(){
-  const base={account:10000,risk:2,maxOpen:10,maxSymbol:2,maxSector:5,weeklyStop:5};
+  const base={account:10000,cash:0,risk:2,maxOpen:10,maxSymbol:2,maxSector:5,weeklyStop:5};
   const saved=store.get('optSettings',null)??{account:store.get('acc',base.account),risk:store.get('risk',base.risk)};
   for(const k of Object.keys(base)){
     const v=Object.hasOwn(saved,k)?+saved[k]:base[k];
-    base[k]=Number.isFinite(v)&&v>=0&&v<=(k==='account'?1e12:100)?v:0;
+    base[k]=Number.isFinite(v)&&v>=0&&v<=(['account','cash'].includes(k)?1e12:100)?v:0;
   }
   return base;
 }
@@ -24,7 +24,18 @@ function maxLossOf(x){
   const legs=x.legs||[];
   if(x.kind!=='multi'||!['debit','credit'].includes(x.net)||legs.length<2||
      legs.some(q=>!['C','P'].includes(q.type)||!(+q.strike>0)||![1,-1].includes(+q.side)||
-       !validDay(q.exp)||q.exp!==legs[0].exp))return null;
+       !validDay(q.exp)))return null;
+  if(legs.some(q=>q.exp!==legs[0].exp)){
+    if(legs.length!==2||x.net!=='debit'||!['Calendar spread','Diagonal spread'].includes(x.strategy))return null;
+    const [a,b]=[...legs].sort((a,b)=>a.exp.localeCompare(b.exp));
+    if(a.type!=='C'||b.type!=='C'||+a.side!==-1||+b.side!==1||
+       (x.strategy==='Calendar spread'?+a.strike!==+b.strike:+a.strike<=+b.strike))return null;
+    return n*e*100;
+  }
+  if(x.strategy==='Collar'){
+    const a=legs.find(q=>q.type==='C'&&+q.side===-1),b=legs.find(q=>q.type==='P'&&+q.side===1);
+    return legs.length===2&&+a?.strike>+b?.strike?(creditTrade(x)?0:n*e*100):null;
+  }
   if(legs.reduce((v,q)=>v+(q.type==='C'?+q.side:0),0)<0)return null;
   const low=Math.min(...[0,...legs.map(q=>+q.strike)].map(s=>payoffAt(legs,e,creditTrade(x),s)));
   return low<0?-low*n:null;
@@ -38,7 +49,7 @@ function riskRoom(t,rows=readJournal()){
   for(const x of rows.filter(openTrade)){
     const usd=maxLossOf(x);
     if(!Number.isFinite(usd)||!x.t)return block('Review unpriced risk in Journal');
-    if(['shares','cc'].includes(x.kind))held.set(x.t,(held.get(x.t)||0)+x.qty*(x.kind==='cc'?-100:1));
+    if(['shares','cc'].includes(x.kind)||['Collar','Protective put'].includes(x.strategy))held.set(x.t,(held.get(x.t)||0)+x.qty*(x.kind==='shares'?1:-100));
     total+=usd;
     if(x.t===t)symbol+=usd;
     if(group(t)===group(x.t)||[group(t),group(x.t)].includes('Unknown'))sector+=usd;
@@ -52,7 +63,7 @@ function riskRoom(t,rows=readJournal()){
 }
 function saveOptSetting(k,v){
   const s=optSettings();
-  if(!String(v).trim()||!Number.isFinite(+v)||+v<0||+v>(k==='account'?1e12:100))alert('Enter a valid limit. Percentages must be between 0 and 100.');
+  if(!String(v).trim()||!Number.isFinite(+v)||+v<0||+v>(['account','cash'].includes(k)?1e12:100))alert('Enter a valid limit. Percentages must be between 0 and 100.');
   else {s[k]=+v;store.set('optSettings',s);}
   render();
 }
@@ -61,23 +72,27 @@ function setupView(t){
   if(!shared)return null;
   const x=own?.revision && own.revision===shared.revision && own.asof===shared.asof ? own:shared;
   const v=myView(t), m=x.main;
+  const pref=scanPrefs(t), keys=['buy','sell','events','use','view','date','price'];
+  if(keys.some(k=>pref[k]!==x.prefs?.[k])||pref.date&&pref.date<=marketClock().date||(window.__user&&shared.ranking&&x===shared))
+    return {...x,verdict:'Wait',main:null,choices:[],timing:null,why:pref.date<=marketClock().date?'Update or clear your expired scan target.':'Waiting for a matching private scan at the next close.'};
   if((v&&v!==x.bucket)||(!v&&x.direction?.app))
     return {...x, verdict:v==="Don't know"?'Skip':'Wait',main:null,choices:[],timing:null,why:'Waiting for the nightly update to use your direction.'};
   if(!m || !x.checks?.length)return {...x,verdict:x.verdict==='Setup ready'?'Wait':x.verdict};
-  const r=riskRoom(t), size=m.maxLoss>0?Math.floor((r.room+1e-8)/m.maxLoss):0;
+  const r=riskRoom(t), size=scanSize(t,m,r.room);
   const clock=marketClock(), now=clock.date+'T'+clock.time, w=d.closeWindow;
   const current=x.asof===d.d.at(-1)&&d.d.at(-1)===barDate('SPY')&&w?.asOf?.slice(0,10)===x.asof&&w.asOf<=now&&now<w.until;
   const checks=x.checks.map(c=>{
     const fail=txt=>({...c,ok:false,txt});
     if(c.k==='Options price'&&(!current||d.annualIV?.asOf!==x.asof||x.ivRank==null||d.annualIV.rank!==x.ivRank))
       return fail('Waiting for matching close and IV rank');
-    if(c.k==='Earnings'&&!d.etf&&(!validDay(d.earn?.next?.d)||dateConflict(t)||d.earn.next.d<=m.exp||d.earn.next.d<clock.date))
+    if(c.k==='Earnings'&&!earnFits(t,m,clock.date))
       return fail('Verify earnings before expiry');
     if(c.k==='Market and sector'){
       const market=d.market||[], sector=market.find(q=>!['SPY','QQQ'].includes(q.k));
       if(!sector&&!d.etf||![market.find(q=>q.k==='SPY'),sector||market.find(q=>q.k==='QQQ')].every(q=>['Up','Down','Mixed'].includes(q?.t)))return fail('Verify market and sector trends');
     }
-    if(c.k==='Contract'&&m.exp<=clock.date)return fail('Expired contract');
+    if(c.k==='Contract'&&(m.exp<=clock.date||m.exits?.review<=clock.date))return fail('Inside the exit window');
+    if(c.k==='Strategy'&&x.ranking&&(!x.ranking[0]?.ok||x.ranking[0].name!==m.name))return fail(c.txt);
     if(c.k==='Size and exits')return {...c,ok:size>0,txt:`${size} contract${size===1?'':'s'} · ${r.limit} · ${dollars(r.room)} available · ${dollars(m.maxLoss)} risk each`};
     return c;
   });
@@ -91,6 +106,7 @@ function riskNote(t){
   return `<p class="${r.room?'mute':'bad'}">${esc(r.limit)} · ${dollars(r.room)} available${r.symbol!=null?' · '+dollars(r.symbol)+' on '+esc(t)+' · '+dollars(r.sector)+' in this group':''}</p>`;
 }
 function exitNums(m){
+  if(m.exits?.target>0)return [m.exits.target,m.exits.stop];
   if (m.credit) return [m.net / 2, m.net * 2];
   if (m.legs.length === 1) return [m.net * 1.75, m.net / 2];
   const w = Math.abs(m.legs[0].strike - m.legs[1].strike);
@@ -111,20 +127,22 @@ function prefillTrade(t){
     const set = (k, v) => { const el = $('#j_' + k); if (el) el.value = v ?? ''; };
     const one = m.legs.length === 1, q = m.legs[0];
     const [good, bad] = exitNums(m), d = x.direction || {};
-    set('t', t); set('k', one ? (q.type === 'C' ? 'call' : 'longput') : 'multi'); tradeFields();
+    set('t', t); set('k',setupKind(m)); tradeFields();
     set('q', m.size); set('e', m.net.toFixed(2)); set('g', good.toFixed(2)); set('s', bad.toFixed(2));
     if (one){ set('strike', q.strike); set('expiry', q.exp); }
     else { set('strategy', STRATS.includes(m.name) ? m.name : 'Other'); set('net', m.credit ? 'credit' : 'debit'); fillLegs(m.legs.map(l => ({side:l.side, type:l.type, strike:l.strike, exp:l.exp}))); }
     set('n', x.reason);
-    const goal=store.get('goal:'+t,{});
-    if(goal.date>=TODAY){set('goal',goal.price);set('by',goal.date);}
+    const goal=x.prefs?.use?x.prefs:store.get('goal:'+t,{});
+    if(goal.date>=TODAY&&goal.date<=(m.exits.review||m.exp)){set('goal',goal.price);set('by',goal.date);}
     const nxt = DATA[t]?.earn?.next?.d;
     set('catalyst', nxt ? 'Earnings ' + nxt : '');
     set('reviewDay', (m.exits.time.match(/\d{4}-\d\d-\d\d/) || [''])[0]);
-    set('exitPlan', [m.exits.profit, m.exits.loss, m.exits.time].join(' · '));
-    if (x.bucket === 'Up') set('wrongLo', d.wrong); else if (x.bucket === 'Down') set('wrongHi', d.wrong);
+    set('exitPlan', [m.exits.profit, m.exits.loss, m.exits.time,m.exits.guide].filter(Boolean).join(' · '));
+    if(movePlans.includes(m.name))set('invalid','Move fails to cover the combined cost by review.');
+    else if(sharePlans.includes(m.name))set('invalid','Share coverage or my reason for holding changes.');
+    else if (x.bucket === 'Up') set('wrongLo', d.wrong); else if (x.bucket === 'Down') set('wrongHi', d.wrong);
     else if (x.bucket === 'Range'){ set('wrongLo', d.lo); set('wrongHi', d.hi); }
-    set('invalid', d.wrong ? 'A close past $' + f2(d.wrong) : x.bucket === 'Range' ? 'A close outside $' + f2(d.lo) + ' to $' + f2(d.hi) : '');
+    if(![...movePlans,...sharePlans].includes(m.name))set('invalid', d.wrong ? 'A close past $' + f2(d.wrong) : x.bucket === 'Range' ? 'A close outside $' + f2(d.lo) + ' to $' + f2(d.hi) : '');
     document.querySelector('.journal-plan')?.setAttribute('open', '');
   }, 30);
 }
@@ -132,22 +150,24 @@ function paperCard(){
   const p = store.get('paper', null), st = p?.stats;
   if (!p?.trades?.length) return `<div class="card"><h2>Paper log</h2><p class="mute">Signed-in paper log · One simulated position per stock when the bid and ask fit your risk. Nothing yet.</p></div>`;
   const rows = [...p.trades].reverse().slice(0, 12);
-  return `<div class="card paper-card"><h2>Paper log · does the routine make money?</h2>
+  return `<div class="card paper-card"><h2>Paper results · options only</h2>
     <div class="put-stats">
       <div><small>Closed</small><strong>${st.n}</strong><small>${st.open} open</small></div>
       <div><small>Win rate</small><strong>${st.winRate == null ? '—' : st.winRate + '%'}</strong></div>
       <div><small>Avg win / loss</small><strong>${st.avgWin == null ? '—' : '$' + Math.round(st.avgWin)} / ${st.avgLoss == null ? '—' : '−$' + Math.round(-st.avgLoss)}</strong></div>
       <div><small>Per trade</small><strong class="${tone(st.perTrade)}">${st.perTrade == null ? '—' : gain(st.perTrade)}</strong></div></div>
+    ${p.byStrategy?`<details class="study-fold"><summary>Results by strategy</summary>${Object.entries(p.byStrategy).map(([name,s])=>`<div class="scan-row"><b>${s.n}</b><div>${esc(name)}<small>${s.n} closed · ${s.open} open · ${s.unresolved||0} unpriced</small></div><b>${s.n?gain(s.total):'—'}</b></div>`).join('')}</details>`:''}
     <table><tr><th>Opened</th><th>Stock</th><th>Trade</th><th>Entry</th><th>Now / exit</th><th>Result</th></tr>
     ${rows.map(r => `<tr><td>${esc(r.opened)}</td><td><b>${esc(r.t)}</b></td><td>${esc(r.name)}</td><td>$${f2(r.entry)}</td>
       <td>${r.closed ? '$' + f2(r.exit) + ' · ' + esc(r.exitWhy) : r.mark != null ? '$' + f2(r.mark) : '—'}</td>
-      <td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) : 'open'}</td></tr>`).join('')}</table>
-    <small>1 contract each, real closing bid and ask. ${st.n < 20 ? 'Too few trades to judge: wait for 20-30.' : 'Judge the routine on these numbers, not on one trade.'}</small></div>`;
+      <td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) : r.unresolved?'unpriced':'open'}</td></tr>`).join('')}</table>
+    <small>One set at saved bids and asks. Excludes stock P/L, fees, early assignment and unpriced exits. ${st.n < 20 ? 'Too few trades to judge: wait for 20-30.' : 'Judge the routine on these numbers, not on one trade.'}</small></div>`;
 }
 const VERDICT_TONE = {'Setup ready': 'good', 'Wait': 'mid', 'Skip': 'bad'};
 const money = v => v == null ? 'No limit' : '$' + Math.round(v).toLocaleString();
 function legText(m){
-  return [...m.legs].sort((a, b) => a.side - b.side).map(q => `${q.side > 0 ? 'Buy' : 'Sell'} $${q.strike} ${q.type === 'C' ? 'call' : 'put'}`).join(' · ');
+  const mixed=m.legs.some(q=>q.exp!==m.exp);
+  return [...m.legs].sort((a, b) => a.side - b.side).map(q => `${q.side > 0 ? 'Buy' : 'Sell'} $${q.strike} ${q.type === 'C' ? 'call' : 'put'}${mixed?' '+q.exp:''}`).join(' · ');
 }
 
 function tradeChoice(c, main){
@@ -157,12 +177,14 @@ function tradeChoice(c, main){
     <div class="mute">${esc(legText(c))} · ${esc(c.exp)} (${c.days} days)</div>
     <div class="put-stats">
       <div><small>${c.credit ? 'You collect' : 'You pay'}</small><strong>$${Math.round(c.net * 100).toLocaleString()}</strong></div>
-      <div><small>Most you can make</small><strong>${money(c.maxProfit)}</strong></div>
-      <div><small>Most you can lose</small><strong>${money(c.maxLoss)}</strong></div>
-      <div><small>Break-even</small><strong>${c.be.map(b => '$' + f2(b)).join(' / ')}</strong></div>
-      <div><small>Rough chance of profit</small><strong>${Math.round(c.chance * 100)}%</strong></div>
+      <div><small>Most you can make</small><strong>${c.legs.some(q=>q.exp!==c.exp)?'Varies':money(c.maxProfit)}</strong></div>
+      <div><small>Estimated risk</small><strong>${money(c.maxLoss)}</strong></div>
+      <div><small>Break-even</small><strong>${c.be.map(b => '$' + f2(b)).join(' / ')||'Varies'}</strong></div>
+      <div><small>Rough chance of profit</small><strong>${c.chance==null?'—':Math.round(c.chance * 100)+'%'}</strong></div>
       <div><small>Cash tied up</small><strong>${money(c.cash)}</strong></div>
-    </div>${courseHelp(c.name)}${c.earnings ? '<div class="bad">Earnings come before this expiry.</div>' : ''}</div>`;
+    </div>${c.basis?`<small>Includes 100 shares at ${dollars(c.basis)}, the higher of the close and recorded cost. Verify actual coverage.</small>`:''}
+    ${c.legs.some(q=>q.exp!==c.exp)?'<small>First expiry shown. Debit at risk assumes both calls are managed together. Check assignment and later time value.</small>':''}
+    ${courseHelp(c.name)}${c.earnings ? '<div class="bad">Earnings come before this expiry.</div>' : ''}</div>`;
 }
 
 function setupCard(t){
@@ -174,16 +196,19 @@ function setupCard(t){
     <div class="opt-head"><span class="pill ${VERDICT_TONE[x.verdict]}">${esc(x.verdict)}</span> <b>${esc(x.bucket)}</b> · IV rank ${x.ivRank ?? '—'} · ${esc(x.asof)} close</div>
     <p><b>Why:</b> ${esc(x.reason)}</p>
     ${x.verdict !== 'Setup ready' ? `<p class="mute">Not ready: ${esc(x.why)}</p>` : ''}
+    ${rankPanel(t,x)}
     <ol class="opt-checks">${x.checks.map(c => `<li class="${c.ok ? 'good' : 'bad'}">${c.ok ? '✓' : '✗'} <b>${esc(c.k)}</b> · ${esc(c.txt)}</li>`).join('')}</ol>
-    ${m ? `<h3>The trade: ${esc(m.name)}</h3>
+    ${m ? `<h3>${x.verdict==='Setup ready'?'First choice':'Preview only'} · ${esc(m.name)}</h3>
+      ${m.exits.guide?`<p>${esc(m.exits.guide)}</p>`:''}
       <div>${esc(legText(m))} · ${esc(m.exp)} · <b>${m.size} contract${m.size === 1 ? '' : 's'}</b></div>
       <div class="opt-exits"><div><small>Take profit</small>${esc(m.exits.profit)}</div><div><small>Get out</small>${esc(m.exits.loss)}</div><div><small>Time stop</small>${esc(m.exits.time)}</div></div>
       ${x.direction?.wrong ? `<div class="mute">The idea is wrong on a close past $${f2(x.direction.wrong)}.</div>` : ''}
       ${riskNote(t)}
       ${x.verdict==='Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : '<p class="mute">Journal transfer is locked until every check passes.</p>'}` : ''}
     ${x.timing ? hourBlock(t,x) : neutralHour(t)}
-    ${x.choices?.length ? `<details class="study-fold"><summary>Compare ${x.choices.length} trades for this idea</summary>${x.choices.map(c => tradeChoice(c, m)).join('')}</details>` : ''}
+    ${x.choices?.length ? `<details class="study-fold"><summary>Compare ${x.choices.length} trades for this idea</summary>${x.choices.map(c => tradeChoice(c,x.verdict==='Setup ready'?m:null)).join('')}</details>` : ''}
     ${strategyLab(t,x)}
+    ${resultPanels(t)}
     ${facts ? `<details class="study-fold"><summary>All facts the app found (${x.facts.length})</summary><ul class="opt-facts">${facts}</ul></details>` : ''}
     <p class="note">Before you trade, answer yourself: Is the reason mine? Am I OK losing the full amount? Am I reacting to a move? ${courseHelp(m?.name||x.strategy)}</p>
     <p class="note">${esc(x.note || '')} Prices are from the close. Strikes and chances are estimates.</p>
@@ -202,8 +227,9 @@ function setupsPage(){
   return `<section class="put-finder">
     <div class="date-line">Watchlist · ${esc(barDate('SPY'))} close</div>
     <h1>Options setups</h1>${pauseBanner()}
-    <p class="mute">Every night the app runs the options routine on each stock: idea and reason → options cheap or expensive → strategy → contract → earnings → easy to trade → market → size and exits. Ready means all 9 checks pass. It is a process, not a tested edge.</p>
+    <p class="mute">Each close, 17 strategies are checked per stock. Ready means all nine checks passed. Open a stock to see the ranking. Verify fresh quotes before acting.</p>
     <div class="card opt-settings"><b>Your sizing</b>
+      <label>Put cash pool $ <input type="number" min="0" step="100" value="${s.cash}" onchange="saveOptSetting('cash',this.value)"></label>
       <label>Account $ <input type="number" min="0" step="500" value="${s.account}" onchange="saveOptSetting('account',this.value)"></label>
       <label>Risk per trade % <input type="number" min="0" step="0.5" value="${s.risk}" onchange="saveOptSetting('risk',this.value)"></label>
       <span class="mute">= $${Math.round(s.account * s.risk / 100).toLocaleString()} most you can lose per trade</span>
@@ -212,10 +238,10 @@ function setupsPage(){
       <label>Per sector % <input type="number" min="0" max="100" step="0.5" value="${s.maxSector}" onchange="saveOptSetting('maxSector',this.value)"></label>
       <label>Weekly stop % <input type="number" min="0" step="1" value="${s.weeklyStop}" onchange="saveOptSetting('weeklyStop',this.value)"></label>
       <span class="mute">Open now ${used.total==null?esc(used.limit):dollars(used.total)} of $${Math.round(s.account * s.maxOpen / 100).toLocaleString()} · pause after 3 losses in a row or a $${Math.round(s.account * s.weeklyStop / 100).toLocaleString()} losing week</span>
-      <small>Uses full share cost and put assignment loss. Funds share one group. Unknown risk pauses new setups. ${window.__user?'Changes update sizes here now and contract selection after the close.':'Sign in to sync settings with nightly alerts.'}</small></div>
+      <small>Set aside cash for puts here, including open put obligations. Uses full share cost and put assignment loss. Funds share one group. Unknown risk pauses new setups. ${window.__user?'Changes update sizes here now and contract selection after the close.':'Sign in to sync settings with nightly alerts.'}</small></div>
     <div class="tools">${filters.map(([id, label]) => `<button aria-pressed="${setupFilter === id}" class="${setupFilter === id ? 'on' : ''}" onclick="setupFilter='${id}';render()">${label}</button>`).join('')}</div>
     ${rows.length ? shown.map(({t, x}) => `<div class="put-row opt-row"><button class="link" onclick="go('${t}');setTimeout(()=>jumpStockSection('opt-setup'),50)">${esc(t)}</button>
-      <span><span class="pill ${VERDICT_TONE[x.verdict]}">${esc(x.verdict)}</span> <b>${esc(x.bucket)}</b>${x.main ? ` · ${esc(x.main.name)} · ${esc(x.main.exp)} · lose at most ${money(x.main.maxLoss)} · ${x.main.size} contract${x.main.size === 1 ? '' : 's'}` : ''}
+      <span><span class="pill ${VERDICT_TONE[x.verdict]}">${esc(x.verdict)}</span> <b>${esc(x.bucket)}</b>${x.main&&(!x.ranking||x.verdict==='Setup ready') ? ` · ${esc(x.main.name)} · ${esc(x.main.exp)} · risk ${money(x.main.maxLoss)} each · ${x.main.size} contract${x.main.size === 1 ? '' : 's'}` : ''}
       <small>${esc(x.verdict === 'Setup ready' ? x.reason : x.why)}</small></span></div>`).join('')
       : '<p>Waiting for the first nightly run.</p>'}
     ${paperCard()}
@@ -342,14 +368,14 @@ function myTradesHtml(t){
   return mine.map(([x, i]) => {
     const r = position(x, i), legs = tradeLegs(x), net = tradeNumber(x.entry);
     const id = String(x.id || ['t','d','kind','strike','expiry'].map(k => x[k] ?? '').join('|')), al = seen.filter(a => a.id === id);
-    const kind = x.kind === 'multi' ? (x.strategy || 'Spread') : KIND[x.kind];
+    const kind=x.strategy||KIND[x.kind];
     return `<div class="top-trade">
       <div><b>${esc(kind)}</b> · ${esc(x.qty)} × ${legs.map(q => (q.side > 0 ? 'buy ' : 'sell ') + '$' + q.strike + (q.type === 'C' ? 'C' : 'P')).join(' / ') || 'shares'}${x.expiry ? ' · ' + esc(x.expiry) : ''}
         · <span class="${tone(r.profit)}">${r.profit == null ? (r.share ? 'No price yet' : 'P/L needs a premium update') : gain(r.profit)}</span>
         <button type="button" class="link" onclick="go('journal');setTimeout(()=>editTrade(${i}),30)">Edit / close</button></div>
       ${al.length ? `<ul class="top-alerts">${al.map(a => `<li class="${a.urgent ? 'bad' : 'risk-attention'}">${a.urgent ? '⚠ ' : ''}${esc(a.text)}</li>`).join('')}</ul><small class="mute">Trade watcher · ${esc(night.asof)} close</small>` :
         r.flags.length ? `<div class="risk-attention">${esc(r.flags.join(' · '))}</div>` : '<div class="good">Check your latest broker quotes and fills.</div>'}
-      ${legs.length && net>0 && !['cc'].includes(x.kind) && new Set((x.legs||[]).map(q=>q.exp)).size<2 ? payoffSvg(legs,net,creditTrade(x),px,'t'+i):''}
+      ${legs.length && net>0 && x.kind!=='cc'&&!sharePlans.includes(x.strategy) && new Set((x.legs||[]).map(q=>q.exp)).size<2 ? payoffSvg(legs,net,creditTrade(x),px,'t'+i):''}
       ${manageTrade(t,x,i)}
     </div>`;
   }).join('');
@@ -358,9 +384,9 @@ function paperFor(t){
   const rows = (store.get('paper', null)?.trades || []).filter(r => r.t === t);
   if (!rows.length) return `<p class="mute">No pretend trades in ${esc(t)} yet. One position per stock when quotes and risk allow.</p>`;
   const done = rows.filter(r => r.closed), sum = done.reduce((a, r) => a + (r.pnl || 0), 0), wins = done.filter(r => r.pnl > 0).length;
-  return `<div class="mute">${done.length} closed (${wins} won) · ${gain(sum)} total · ${rows.length - done.length} open</div>
+  return `<div class="mute">${done.length} closed (${wins} won) · ${gain(sum)} total · ${rows.filter(r=>!r.closed&&!r.unresolved).length} open · ${rows.filter(r=>r.unresolved).length} unpriced</div>
     <table class="top-paper"><tr><th>Opened</th><th>Trade</th><th>Result</th></tr>${[...rows].reverse().slice(0, 5).map(r =>
-      `<tr><td>${esc(r.opened)}</td><td>${esc(r.name)}</td><td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) + ' · ' + esc(r.exitWhy) : 'open'}</td></tr>`).join('')}</table>`;
+      `<tr><td>${esc(r.opened)}</td><td>${esc(r.name)}</td><td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) + ' · ' + esc(r.exitWhy) : r.unresolved?'unpriced':'open'}</td></tr>`).join('')}</table>`;
 }
 function topBox(t){
   const x = setupView(t), v = myView(t), app = x?.direction?.app || x?.bucket;
@@ -373,9 +399,10 @@ function topBox(t){
         ${!x ? '<p class="mute">Waiting for the first nightly run.</p>' : `
         <div class="opt-head"><span class="pill ${VERDICT_TONE[verdict]}">${esc(verdict)}</span> <b>${esc(v || x.bucket)}</b> · IV rank ${x.ivRank ?? '—'}</div>
         <p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know": no trade.' : `Your view is ${v}. Tonight's run (after the close) builds a trade for it.`) : verdict === 'Setup ready' ? x.reason : x.why)}</p>
-        ${m && !pending ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · most you can lose ${money(m.maxLoss)}</div>
-          ${payoffSvg(m.legs, m.net, m.credit, px, 's')}
+        ${m && !pending && (!x.ranking||verdict==='Setup ready') ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · estimated risk ${money(m.maxLoss)} each</div>
+          ${m.basis||m.legs.some(q=>q.exp!==m.exp)?`<p class="mute">${esc(m.exits.guide)} See Test my idea for scenarios.</p>`:payoffSvg(m.legs, m.net, m.credit, px, 's')}
           ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : ''}` : ''}
+        ${scanSummary(t,x)}
         ${pending?'':x.timing ? hourBlock(t,x) : neutralHour(t)}
         <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>
         <button class="link" onclick="jumpStockSection('opt-setup');document.getElementById('strategy-lab').open=true;document.getElementById('strategy-lab').scrollIntoView()">Test my idea ↓</button>`}
@@ -387,4 +414,130 @@ function topBox(t){
       <div><h2>My trade in ${esc(t)}</h2>${myTradesHtml(t)}
         <h2>Pretend trades (paper log)</h2>${paperFor(t)}</div>
     </div></section>`;
+}
+
+// Positions are reserved once. A scenario in the lab changes the nightly scan only on explicit save.
+const sharePlans=['Covered call','Protective put','Collar'];
+const movePlans=['Long straddle','Long strangle'];
+function scanPrefs(t){return store.get('scanPrefs',{})?.[t]||{};}
+function scanInventory(t){
+  let shares=0,basis=0,cash=Math.min(optSettings().cash,optSettings().account);
+  for(const x of (readJournal()||[]).filter(openTrade)){
+    if(x.kind==='put')cash-=+x.qty*100*(+x.strike||0);
+    if(x.t!==t)continue;
+    if(x.kind==='shares'){shares+=+x.qty;basis=Math.max(basis,+x.entry);}
+    if(x.kind==='cc'||['Collar','Protective put'].includes(x.strategy))shares-=+x.qty*100;
+  }
+  return {shares:Math.max(0,shares),basis,cash:Math.max(0,cash)};
+}
+function scanSize(t,m,room){
+  const pref=scanPrefs(t),inv=scanInventory(t);
+  let n=m.maxLoss>0?Math.floor((room+1e-8)/m.maxLoss):0;
+  if(m.name==='Cash-secured put')n=pref.buy?Math.min(n,Math.floor(inv.cash/m.cash)):0;
+  if(sharePlans.includes(m.name)){
+    if((m.name!=='Protective put'&&!pref.sell)||inv.basis>m.basis)return 0;
+    n=Math.min(n,Math.floor(inv.shares/100));
+  }
+  return n;
+}
+function scanForm(t){
+  const p=scanPrefs(t), a=scanInventory(t);
+  const check=(k,label)=>`<label><input type="checkbox" id="scan_${k}" ${p[k]?'checked':''}>${label}</label>`;
+  return `<details class="study-fold scan-edit"><summary>Nightly preferences · ${esc(t)}</summary>
+    <small>${Math.floor(a.shares)} available shares · ${dollars(a.cash)} available for puts. Set your cash in Options setups.</small>
+    ${window.__user?`${check('buy','I would buy 100 shares if assigned.')}
+    ${check('sell','I would sell my shares at the selected strike.')}
+    ${check('events','Allow long-term plans across reports. I’ll review each earnings date.')}
+    ${check('use','Use the current view, price and date from Test my idea.')}
+    <div class="tools"><button onclick="saveScan('${t}')">Save for tonight</button>
+    <button onclick="saveScan('${t}',true)">Clear</button></div>
+    <div role="status" id="scan_note">${p.date?esc(labViews[p.view])+' · '+dollars(p.price)+' by '+esc(p.date):'Uses the chart unless you save a target.'}</div>`:
+      '<p>Sign in to save preferences. Guest comparisons use example settings.</p>'}
+    <small>Leave these off to keep simulations separate. To screen both directions, select Big move either way and set a target the expected distance from the close. For LEAPS or a diagonal, use an upside target 180 days or more away.</small></details>`;
+}
+function saveScan(t,clear=false){
+  if(!window.__user)return;
+  const all={...store.get('scanPrefs',{})}, note=$('#scan_note');
+  if(clear)delete all[t];
+  else{
+    const pref={};
+    for(const k of ['buy','sell','events','use'])if($('#scan_'+k).checked)pref[k]=true;
+    if(pref.use){
+      const view=$('#lab_view').value,price=+$('#lab_price').value,date=$('#lab_date').value;
+      if(view==='all'||!(price>0&&price<1e10&&validDay(date)&&date>TODAY&&date<=addDays(TODAY,1095))){
+        note.textContent='Set a specific view, a positive target and a future date in Test my idea.';return;
+      }
+      Object.assign(pref,{view,price,date});
+    }
+    all[t]=pref;
+  }
+  store.set('scanPrefs',all);
+  render();jumpStockSection('opt-setup');
+  $('.scan-edit').open=true;
+  $('#scan_note').textContent='Updated for the next nightly scan.';
+}
+function rankPanel(t,x){
+  if(!x?.ranking?.length)return `<p class="mute">All 17 decisions will appear after the next scan.</p>${scanForm(t)}`;
+  const ready=x.verdict==='Setup ready';
+  const ranks=x.ranking.map(r=>{
+    if(!r.ok)return r;
+    const m=x.choices.find(q=>q.name===r.name);
+    if(!ready||!m)return {...r,ok:false,why:x.why||'Review the latest close'};
+    if(!scanSize(t,m,riskRoom(t).room))return {...r,ok:false,why:'Check current limits, shares or cash'};
+    if(m.exits?.review<=marketClock().date||!earnFits(t,m,marketClock().date))return {...r,ok:false,why:'Review dates or earnings'};
+    return r;
+  });
+  const ok=ranks.filter(r=>r.ok), bad=ranks.filter(r=>!r.ok);
+  return `<details class="study-fold scan-list">
+    <summary>${ranks.length} strategies checked · ${ok.length} eligible</summary>
+    ${x.savedOnly?'<p class="mute">Using the previous close’s saved contracts. The next full scan can check more strikes and expirations.</p>':''}
+    <p class="mute">Ranked by fit with your view, IV, time, quote spread and risk. Rank is not a probability.</p>
+    ${[...ok,...bad].map((r,i)=>`<div class="scan-row"><div class="${r.ok?'good':'mute'}">${r.ok?i+1:'–'}</div>
+      <div><b>${esc(r.name)}</b><small>${esc(r.why)}</small></div>
+      <details><summary>Learn</summary>${courseHelp(r.name,true)}</details></div>`).join('')}
+    </details>${scanForm(t)}`;
+}
+function earnFits(t,m,date){
+  const d=DATA[t], next=d.earn?.next?.d;
+  if(!d.etf&&(!validDay(next)||dateConflict(t)||next<date))return false;
+  if(!next||m.legs.every(q=>q.exp<next))return true;
+  return !!(m.acrossReports&&scanPrefs(t).events&&next>addDays(date,7)&&(m.name==='LEAPS call'||(m.name==='Diagonal spread'&&next>m.exp)));
+}
+function setupKind(m){
+  if(m.legs.length!==1)return 'multi';
+  if(m.credit)return m.legs[0].type==='C'?'cc':'put';
+  return m.legs[0].type==='C'?'call':'longput';
+}
+function overlayLoss(m,x){
+  if(!sharePlans.includes(m.name))return maxLossOf(x);
+  return +x.qty*(m.maxLoss+100*(m.credit?m.net-x.entry:x.entry-m.net));
+}
+function scanSummary(t,x){
+  const ok=x.ranking?.filter(r=>r.ok)||[];
+  const ready=x.verdict==='Setup ready';
+  if(!x.ranking)return '';
+  const second=ready&&ok.slice(1).find(r=>x.choices.some(c=>c.name===r.name&&scanSize(t,c,riskRoom(t).room)>0&&earnFits(t,c,marketClock().date)&&c.exits.review>marketClock().date));
+  return `<button class="link scan-open" onclick="jumpStockSection('opt-setup');document.querySelector('.scan-list').open=true">${x.ranking.length} checked · ${ready?'See ranking':'See why none qualify'} ↓</button>
+    ${second?`<small>Alternative · ${esc(second.name)}</small>`:''}`;
+}
+
+function resultPanels(t){
+  const h=DATA[t]?.annualIV?.replay;
+  const closed=trades().filter(x=>x.t===t&&!openTrade(x)&&x.kind!=='shares'&&Number.isFinite(pnl(x)));
+  const totals=new Map();
+  for(const x of closed){
+    const name=x.strategy||KIND[x.kind]||'Option';
+    const a=totals.get(name)||{n:0,usd:0};
+    a.n++;a.usd+=pnl(x);totals.set(name,a);
+  }
+  return `<details class="study-fold scan-history"><summary>History &amp; my results</summary>
+    <b>My closed options · ${closed.length}</b>
+    ${[...totals].map(([name,a])=>`<div class="scan-row"><span>${a.n}</span><span>${esc(name)}</span><b>${gain(a.usd)}</b></div>`).join('')||'<p class="mute">No closed option entries for this stock.</p>'}
+    <small>Uses the fills you logged. Share gains and losses are separate.</small>
+    <h3>Historical expiration check</h3>
+    ${h?`<p class="mute">${h.n} overlapping observations · ${h.expiries} expirations · ${esc(h.start)} to ${esc(h.through)}</p>
+      ${Object.entries(h.strategies).map(([name,a])=>`<div class="scan-row"><span>·</span><div>${esc(name)}<small>${a.above} of ${h.n} above cost · average per set</small></div><b>${gain(a.avg)}</b></div>`).join('')}
+      <small>Near-the-money call and put last sales, 60–90 days out, valued at expiry. The same dates overlap. This excludes spreads, fees and early exits. These observations do not test the selection rules. Other strategies need more historical quotes.</small>`:
+      '<p class="mute">Waiting for matching historical premiums and expiration prices.</p>'}
+  </details>`;
 }

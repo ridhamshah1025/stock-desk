@@ -78,7 +78,7 @@
     for (const r of mine.data) {
       if (r.key === 'journal') window.__journal = r.value;
       else if (r.key === 'optPlans') window.__optPlans = r.value || {};
-      else if (/^(optSettings|acc|risk|paper|dirView|watchNow|watchSent|goal:.*)$/.test(r.key)) window.__private[r.key]=r.value;
+      else if (/^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|goal:.*)$/.test(r.key)) window.__private[r.key]=r.value;
       else localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
     }
     window.__writeJournal = async value => {

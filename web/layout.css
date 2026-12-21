@@ -756,3 +756,15 @@ body.light .pill.setting_up{color:#775000}
  #closeDlg{box-sizing:border-box;max-height:88dvh}
  .opt-row{overflow-wrap:anywhere}
 }
+
+.scan-list,.scan-edit{min-width:0;scroll-margin-top:100px}
+.scan-row{display:grid;grid-template-columns:1.4rem minmax(0,1fr) auto;align-items:start;gap:8px;border-top:1px solid var(--line);padding:12px 0;font-size:.91rem;overflow-wrap:anywhere}
+.scan-row small,.scan-edit small,.scan-open+small{display:block;color:var(--mute);font-weight:400;line-height:1.45;margin-top:3px}
+.scan-row details>summary{color:var(--blue);cursor:pointer;min-height:32px;font-size:.85rem}
+.scan-row details[open]{grid-column:2/-1}
+.scan-row:has(details[open])>div:nth-child(2){grid-column:2/-1}
+.scan-edit label{display:flex;align-items:center;gap:10px;min-height:44px;line-height:1.36;font-size:.94rem}
+.scan-edit input{width:18px;height:18px;flex:none;accent-color:var(--blue)}
+.scan-edit .tools,.scan-edit [role=status]{margin:9px 0}
+.top-box button.scan-open{display:flex;min-height:38px}
+.scan-list .study-links{font-size:.86rem}

@@ -44,11 +44,11 @@ def bs_delta(S, K, T, iv, call=True, r=0.04):
 
 
 def board(exp, days, calls, puts, spot):
-    """Strikes within 30% of the stock: [strike, bid, ask, iv, open interest, volume]. Memory only."""
+    """Strikes within 30% of the stock: [strike, bid, ask, iv, open interest, volume, last trade date]. Memory only."""
     side = {}
     for key, rows in (("calls", calls), ("puts", puts)):
         side[key] = [[float(r.strike), clean(r.bid), clean(r.ask), clean(r.impliedVolatility),
-                      clean(r.openInterest), clean(r.volume)]
+                      clean(r.openInterest), clean(r.volume), clean(getattr(r,'lastTradeDate',None))]
                      for _, r in rows.iterrows() if spot and abs(r.strike / spot - 1) <= 0.3]
     return {"exp": exp, "days": days, **side}
 

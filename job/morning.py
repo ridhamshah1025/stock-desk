@@ -444,6 +444,21 @@ def deliver(text, now):
     record(f"Telegram accepted the private brief at {current:%Y-%m-%d %H:%M} ET.")
 
 
+def options_line(data,previous,today):
+    """Only the private destination can receive an owner's approved scan."""
+    import planning
+    import watch
+    uid,st = watch.owner_rows(db)
+    if not uid:
+        return ''
+    snaps = planning.personal_rows(data,st.get('optPlans') or {})
+    ready = watch.ready_now(snaps,st,previous,today)
+    if not ready:
+        return 'Options • No confirmed setups at the last close.'
+    picks = [f"{t} {m['name']} · first expiry {m['exp']}" for t,m in sorted(ready.items())[:3]]
+    return f"Options • {len(ready)} to review at the last close. Verify live quotes.\n"+'\n'.join(picks)+'\nhttps://stock-desk-smoky.vercel.app/#setups'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", type=Path)
@@ -527,6 +542,13 @@ def main():
         record("Preview only. No Telegram message sent.")
         print(text)
         return
+    if all(fresh(data.get(t),previous) for t in BENCH):
+        try:
+            extra = options_line(data,previous,now.date())
+            if extra:
+                text += "\n"+extra
+        except Exception as exc:
+            record("Options review unavailable · "+type(exc).__name__)
     deliver(text, now)
 
 

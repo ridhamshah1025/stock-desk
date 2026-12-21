@@ -12,12 +12,13 @@ import datetime as dt
 import json
 import os
 import sys
+import selection
 from collections import Counter
 
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
-KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans','acc','risk')
+KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans','scanPrefs','acc','risk')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -102,7 +103,8 @@ def key(x):
 class Quotes:
     """Bid and ask per leg: tonight's board when it has the expiry, else Yahoo (live=True)."""
 
-    def __init__(self, boards=None, live=True):
+    def __init__(self, boards=None, live=True, session=None):
+        self.session=session
         self.boards, self.live, self.cache = boards or {}, live, {}
 
     def chain(self, t, exp):
@@ -112,7 +114,7 @@ class Quotes:
                 try:
                     import yfinance as yf
                     ch = yf.Ticker(t).option_chain(exp)
-                    rows = lambda df: [[float(r.strike), num(r.bid), num(r.ask)] for r in df.itertuples()]
+                    rows = lambda df: [[float(r.strike), num(r.bid), num(r.ask),None,None,None,str(getattr(r,'lastTradeDate',''))[:10]] for r in df.itertuples()]
                     b = {'calls': rows(ch.calls), 'puts': rows(ch.puts)}
                 except Exception as e:
                     print(t, exp, 'option prices unavailable', type(e).__name__, file=sys.stderr)
@@ -122,6 +124,8 @@ class Quotes:
     def leg(self, t, q):
         b = self.chain(t, q['exp']) or {}
         row = next((r for r in b.get('calls' if q['type'] == 'C' else 'puts') or [] if abs(r[0] - q['strike']) < 1e-6), None)
+        if row and self.session and (len(row)<7 or row[6]!=str(self.session)):
+            return None
         if row and row[1] and row[2] and row[2] >= row[1] > 0:
             return row[1], row[2]
         return None
@@ -140,16 +144,6 @@ def value(t, ls, quotes, fair=True):
 
 def intrinsic(ls, px):
     return sum(q['side'] * max(0.0, (px - q['strike']) if q['type'] == 'C' else (q['strike'] - px)) for q in ls)
-
-
-def rules(cr, entry, ls):
-    """Profit / loss exits (per share) and days-left time stop, as the options engine writes them."""
-    if cr:
-        return entry / 2, entry * 2, 21                      # buy-back prices
-    if len(ls) == 1:
-        return entry * 1.75, entry / 2, 30
-    width = abs(ls[0]['strike'] - ls[1]['strike']) if len(ls) >= 2 else 0
-    return (entry + (width - entry) * 0.5) if width > entry else entry * 1.5, entry / 2, 21
 
 
 # ---------- 1. open-trade alerts ----------
@@ -180,6 +174,8 @@ def alerts(x, snap, today, quotes):
         if is_open(x):
             add('details', False, 'add the strike and expiry so it can be watched')
         return out
+    name = x.get('strategy') or {'put':selection.CSP,'cc':selection.COVER}.get(x.get('kind'))
+    _,_,review_left = selection.exit_rule(name,credit(x),entry or 0,ls)
     exp = min(day(q['exp']) for q in ls)
     left = (exp - today).days
     cr = credit(x)
@@ -191,24 +187,26 @@ def alerts(x, snap, today, quotes):
         return out
     if left <= 7:
         add('expiry', True, f'expiry week ({left} days left): close or roll')
-    elif left <= (21 if cr or len(ls) > 1 else 30):
-        add('time', False, f'{left} days left: time to close ({"30" if not cr and len(ls) == 1 else "21"} days left is the time stop)')
+    elif left <= review_left:
+        add('time', False, f'{left} days left. Review the {review_left}-day time stop. '+selection.GUIDE.get(name,'Check closing prices.'))
     nxt = ((snap.get('earn') or {}).get('next') or {}).get('d') or (snap.get('co') or {}).get('next')
-    if day(nxt) and today <= day(nxt) <= exp:
-        add('earnings', (day(nxt) - today).days <= 2, f'earnings {nxt} before expiry {exp}: close first, or hold through it on purpose')
+    if day(nxt) and today <= day(nxt) <= max(day(q['exp']) for q in ls):
+        add('earnings', (day(nxt) - today).days <= 2, f'earnings {nxt} inside the trade. Recheck every leg and your event plan.')
     v = value(x['t'], ls, quotes) if entry else None
     if v is None:
         add('quote', left<=7, 'Missing leg quote. Check the full net price with your broker.')
     elif (cr and v>0) or (not cr and v<0):
         add('quote', True, 'The net value changed sign. Check legs, assignment and net closing cost.')
     else:
-        good, bad, _ = rules(cr, entry, ls)
-        if mixed or (len(ls)>1 and not cr and x.get('strategy') in ('Long straddle','Long strangle','Other','Collar')):
+        good, bad, _ = selection.exit_rule(name,cr,entry,ls)
+        if mixed or name in (*selection.MOVES,selection.PUT,selection.COLLAR,'Other'):
             good,bad=None,None
             if not target or not stop:
                 add('limits',False,'Enter both net exit prices for this strategy in Journal.')
         good, bad = target or good, stop or bad
-        if cr:
+        if name in selection.SHARES and ((good and (abs(v)<=good if cr else v>=good)) or (bad and (abs(v)>=bad if cr else v<=bad))):
+            add('overlay',True,f'Option value ${abs(v):,.2f} crossed a review level. '+selection.GUIDE[name])
+        elif cr:
             cost = -v
             if good and cost <= good:
                 add('profit', False, f'buy-back ${cost:,.2f} vs ${entry:,.2f} collected: take the profit')
@@ -220,15 +218,16 @@ def alerts(x, snap, today, quotes):
             elif bad and v <= bad:
                 add('loss', True, f'worth ${v:,.2f} vs ${entry:,.2f} paid: loss exit reached')
     for q in ls:
-        if q['side'] < 0 and px and (day(q['exp'])-today).days <= 21:
+        if q['side'] < 0 and px and ((day(q['exp'])-today).days <= 21 or
+                (px >= q['strike'] if q['type']=='C' else px <= q['strike'])):
             if len(ls)>1:
                 if (q['type']=='P' and px<=q['strike']*1.02) or (q['type']=='C' and px>=q['strike']*.98):
                     add('roll',True,f"Check assignment near ${q['strike']:g}. Compare the full closing quote with a replacement. Verify the remaining legs.")
                 continue
             if q['type'] == 'P' and px <= q['strike'] * 1.02:
-                add('roll', True, f"stock ${px:,.2f} near or below the ${q['strike']:g} put you sold: roll out (and down) for a credit, or close")
+                add('roll', True, f"stock ${px:,.2f} near or below the ${q['strike']:g} put you sold: check reserved cash and assignment before rolling or closing")
             if q['type'] == 'C' and px >= q['strike'] * 0.98:
-                add('roll', True, f"stock ${px:,.2f} near or above the ${q['strike']:g} call you sold: roll up and out for a credit, or let the shares go")
+                add('roll', True, f"stock ${px:,.2f} near or above the ${q['strike']:g} call you sold: check share coverage, dividends and assignment before rolling or closing")
     return out
 
 
@@ -294,18 +293,28 @@ def paper_open(t, s, today):
     entry = round(-paid if m['credit'] else paid, 2)
     if entry <= 0:
         return None
+    if m['name']==selection.DIAG and entry>=ls[0]['strike']-ls[1]['strike']:
+        return None
+    name = m['name']
     if 'portfolio' in s:
         import planning
-        trade = {'kind':'multi' if len(ls)>1 else 'call', 'qty':1, 'entry':entry, 'legs':ls,
+        kind = ('multi' if len(ls)>1 else 'put' if name==selection.CSP else
+                'cc' if name==selection.COVER else 'call' if ls[0]['type']=='C' else 'longput')
+        trade = {'kind':kind,'strategy':name,'qty':1,'entry':entry,'legs':ls,'strike':ls[0]['strike'],
                  'net':'credit' if m['credit'] else 'debit'}
         actual = planning.loss(trade)
-        if actual is None or actual > s['portfolio']['room']+1e-7:
+        if name in selection.SHARES:
+            actual = m['maxLoss'] + 100*((m['net']-entry) if m['credit'] else (entry-m['net']))
+        if actual is None or actual<=0 or actual>s['portfolio']['room']+1e-7:
             return None
     d = s.get('direction') or {}
     lo, hi = {'Up': (d.get('wrong'), None), 'Down': (None, d.get('wrong')), 'Range': (d.get('lo'), d.get('hi'))}.get(s.get('bucket'), (None, None))
-    good, bad, days_left = rules(m['credit'], entry, ls)
+    if name in (*selection.MOVES,*selection.SHARES):
+        lo=hi=None
+    good,bad,days_left=selection.exit_rule(name,m['credit'],entry,ls)
     return {'t': t, 'name': m['name'], 'opened': str(today), 'legs': ls, 'credit': m['credit'], 'entry': entry,
             'target': round(good, 2), 'stop': round(bad, 2),
+            'overlay': name in selection.SHARES, 'reserve': m.get('cash') if name==selection.CSP else 0,
             'timeStop': str(min(day(q['exp']) for q in ls) - dt.timedelta(days=days_left)),
             'wrongLo': lo, 'wrongHi': hi, 'why': s.get('reason')}
 
@@ -317,12 +326,20 @@ def paper_step(paper, snaps, today, quotes):
         return paper, []
     trades, lines = list(paper.get('trades') or []), []
     for p in trades:
-        if p.get('closed'):
+        if p.get('closed') or p.get('unresolved'):
             continue
         px = ((snaps.get(p['t']) or {}).get('c') or [None])[-1]
         exp = min(day(q['exp']) for q in p['legs'])
         why, v = None, None
-        if today >= exp and px:
+        if today==exp and ((snaps.get(p['t']) or {}).get('d') or [str(today)])[-1]!=str(today):
+            px=None
+        if today>=exp and (len({q['exp'] for q in p['legs']})>1 or today>exp or not px):
+            # Never settle an earlier expiration using today's price, or erase later time value.
+            if not p.get('unresolved'):
+                lines.append(f"Paper {p['t']} {p['name']} needs a verified exit. Excluded from returns.")
+            p['unresolved']=True
+            continue
+        if today == exp and px:
             why, v = 'expiry', intrinsic(p['legs'], px)
         else:
             v = value(p['t'], p['legs'], quotes, fair=False)
@@ -342,24 +359,31 @@ def paper_step(paper, snaps, today, quotes):
             p.update(closed=str(today), exit=round(out, 2), exitWhy=why,
                      pnl=round(((p['entry'] - out) if p['credit'] else (out - p['entry'])) * 100, 2))
             lines.append(f"Paper closed {p['t']} {p['name']}: {'+' if p['pnl'] >= 0 else '−'}${abs(p['pnl']):,.0f} ({why})")
-    busy = {p['t'] for p in trades if not p.get('closed')}
+    busy = {p['t'] for p in trades if not p.get('closed') and not p.get('unresolved')}
+    reserved = sum(p.get('reserve') or 0 for p in trades if not p.get('closed') and not p.get('unresolved'))
     for t, d in snaps.items():
         s = d.get('optSetup') or {}
         if s.get('verdict') == 'Setup ready' and s.get('main') and s['main'].get('size',1) >= 1 and t not in busy:
             p = paper_open(t, s, today)
+            if p and p.get('reserve') and p['reserve']+reserved>(s.get('portfolio') or {}).get('cash',0):
+                p=None
             if not p:
                 lines.append(f"Paper skipped {t}: verify bid/ask cost and risk limit.")
             else:
+                reserved+=p.get('reserve') or 0
                 trades.append(p)
                 lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f} ({'collect' if p['credit'] else 'pay'} ${p['entry'] * 100:,.0f}, 1 contract)")
-    paper.update(asof=str(today), trades=trades[-300:], stats=stats(trades))
+    closed = [p for p in trades if p.get('closed')][-300:]
+    trades = closed+[p for p in trades if not p.get('closed')]
+    paper.update(asof=str(today), trades=trades, stats=stats(trades),
+                 byStrategy={n:stats([p for p in trades if p['name']==n]) for n in sorted({p['name'] for p in trades})})
     return paper, lines
 
 
 def stats(trades):
     done = [p['pnl'] for p in trades if p.get('closed')]
     wins, losses = [x for x in done if x > 0], [x for x in done if x <= 0]
-    return {'n': len(done), 'open': sum(not p.get('closed') for p in trades), 'wins': len(wins),
+    return {'n': len(done), 'unresolved': sum(bool(p.get('unresolved')) for p in trades), 'open': sum(not p.get('closed') and not p.get('unresolved') for p in trades), 'wins': len(wins),
             'winRate': round(100 * len(wins) / len(done)) if done else None,
             'avgWin': round(sum(wins) / len(wins), 2) if wins else None,
             'avgLoss': round(sum(losses) / len(losses), 2) if losses else None,
@@ -436,7 +460,7 @@ def evening(db, snaps, boards, today):
     uid, st = owner_rows(db)
     journal = st.get('journal') or []
     lines = []
-    quotes = Quotes(boards)
+    quotes = Quotes(boards,session=today)
     paper, plines = paper_step(st.get('paper'), snaps, today, quotes)
     if plines or paper != st.get('paper'):
         save(db, uid, 'paper', paper)
@@ -467,6 +491,36 @@ def morning(db, snaps, today):
     return '\n'.join([f'Before the open {today}: {len(found)} thing(s) to act on'] + ['⚠ ' + t for _, _, t in found])
 
 
+def ready_now(snaps,st,close,today):
+    import planning
+    out = {}
+    for t,d in snaps.items():
+        s = d.get('optSetup') or {}
+        m = s.get('main')
+        if not m or s.get('verdict')!='Setup ready' or len(s.get('ranking') or [])!=17:
+            continue
+        if (d.get('annualIV') or {}).get('asOf')!=str(close) or not planning.fresh_plan(d,close) or s['ranking'][0]['name']!=m['name'] or not s['ranking'][0]['ok']:
+            continue
+        v = (st.get('dirView') or {}).get(t)
+        if (v and v!=s['bucket']) or (not v and s['direction'].get('app')):
+            continue
+        if ((st.get('scanPrefs') or {}).get(t) or {})!=s.get('prefs',{}):
+            continue
+        ctx=selection.context(t,st,today)
+        if ctx['expired'] or ctx['basis']>m.get('basis',float('inf')) or m['exits']['review']<=str(today):
+            continue
+        if not selection.limit_size(m,planning.budget(t,snaps,st,today)[0],ctx):
+            continue
+        nxt = ((d.get('earn') or {}).get('next') or {}).get('d')
+        if not d.get('etf') and (not day(nxt) or day(nxt)<today or (d.get('co') or {}).get('next') not in (None,'',nxt)):
+            continue
+        if nxt and nxt<=max(q['exp'] for q in m['legs']) and (not m.get('acrossReports') or day(nxt)<=today+dt.timedelta(days=7)
+                or (m['name']==selection.DIAG and nxt<=m['exp'])):
+            continue
+        out[t] = m
+    return out
+
+
 def sunday(snaps, st, today):
     lines = [f'Stock Desk · trade this week ({today}) · the course routine, not a tested edge']
     import planning
@@ -475,10 +529,7 @@ def sunday(snaps, st, today):
     close = completed_session(dt.datetime.combine(today, dt.time(18), ET))
     snaps = planning.personal_rows(snaps, st.get('optPlans') or {})
     setups = {t: d.get('optSetup') or {} for t, d in snaps.items()}
-    ready = [t for t, s in setups.items() if s.get('verdict') == 'Setup ready'
-             and planning.fresh_plan(snaps[t],close) and s.get('main')
-             and s['main']['maxLoss'] <= planning.budget(t,snaps,st,today)[0]
-             and (st.get('dirView') or {}).get(t, s['bucket']) == s['bucket']]
+    ready = list(ready_now(snaps,st,close,today))
     p = process(st.get('journal') or [], today, st.get('optSettings'))
     if p['pause']:
         lines.append(f"PAUSE: {p['pause']}. Skip new trades this week until you review.")

@@ -27,7 +27,7 @@ def board(spot=100, iv=0.35, oi=2000):
                 p = price(spot, k, days, iv, call)
                 if p < 0.05:
                     continue
-                side[key].append([float(k), round(p * 0.98, 2), round(p * 1.02, 2), iv, oi, 100])
+                side[key].append([float(k), round(p * 0.98, 2), round(p * 1.02, 2), iv, oi, 100, str(TODAY)])
         out.append({'exp': exp, 'days': days, **side})
     return out
 

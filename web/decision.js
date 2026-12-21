@@ -122,7 +122,7 @@ function updateLab(t,save=false){
   const choices=x?.choices||[], names=shortList(view,rank,ratio,elapsed);
   const actual=choices.map(c=>{
     const legs=c.legs.map(q=>({n:q.side,put:q.type==='P',strike:q.strike,days:days(TODAY,q.exp),premium:q.mid}));
-    return ideaResult(c.name,legs,null,c.net*(c.credit?-1:1),spot,price,elapsed,future,'Saved midpoint · '+c.exp,room);
+    return ideaResult(c.name,legs,c.basis??null,c.net*(c.credit?-1:1),spot,price,elapsed,future,'Saved midpoint · '+[...new Set(c.legs.map(l=>l.exp))].join(' / '),room);
   }).join('');
   const studies=names.filter(name=>!choices.some(c=>c.name===name)).map(name=>{
     const matched=x?.studies?.find(y=>y.name===name && y.legs.every(q=>q.exp>TODAY));
@@ -153,13 +153,14 @@ function updateLab(t,save=false){
 function setupProblem(t,x){
   const s=setupView(t), m=s?.main, r=riskRoom(t);
   if(!m||s.verdict!=='Setup ready'||!(m.size>0))return 'The setup no longer passes. Return to the stock to review it.';
-  const ls=x.kind==='multi'?x.legs:[{side:1,type:x.kind==='call'?'C':'P',strike:+x.strike,exp:x.expiry}];
+  const ls=x.kind==='multi'?x.legs:[{side:creditTrade(x)?-1:1,type:['call','cc'].includes(x.kind)?'C':'P',strike:+x.strike,exp:x.expiry}];
   const one=m.legs.length===1;
-  if(x.t!==t||x.d!==marketClock().date||x.kind!==(one?(m.legs[0].type==='C'?'call':'longput'):'multi')||
+  if(x.t!==t||x.d!==marketClock().date||x.kind!==setupKind(m)||
      (!one&&x.strategy!==m.name)||creditTrade(x)!==m.credit||ls.length!==m.legs.length||
      ls.some((q,i)=>['type','exp','strike','side'].some(k=>q[k]!==m.legs[i][k])))
     return 'Use today and the same contracts as the setup. Record a different fill separately in Journal.';
-  const amount=maxLossOf(x);
+  const amount=overlayLoss(m,x);
+  if(m.name==='Diagonal spread'&&x.entry>=m.legs[0].strike-m.legs[1].strike)return 'Review the actual diagonal debit against the strikes.';
   if(!(amount>0&&amount<=r.room+1e-7&&x.qty<=m.size))return 'That quantity or fill exceeds your available risk of '+dollars(r.room)+'.';
   if(!(x.goal>0&&validDay(x.by)&&x.by>=x.d&&x.by<=m.exp))return 'Add a stock target and a date from today through expiration.';
   if(!x.invalid||!x.exitPlan||!validDay(x.reviewDay)||x.reviewDay<x.d||x.reviewDay>m.exp||x.by>x.reviewDay)
@@ -167,6 +168,12 @@ function setupProblem(t,x){
   if(!(x.target>0&&x.stop>0&&(m.credit?+x.target<x.entry&&+x.stop>x.entry:+x.target>x.entry&&+x.stop<x.entry)))
     return 'Check your profit and loss prices against the actual fill.';
   const price=DATA[t].c.at(-1);
+  if(sharePlans.includes(m.name))return '';
+  if(movePlans.includes(m.name)){
+    const bounds=ls.map(q=>Math.abs((q.type==='C'?q.strike+x.entry:q.strike-x.entry)-price));
+    if(Math.abs(x.goal-price)<=Math.max(...bounds))return 'Check the move against both break-evens at the actual fill.';
+    return '';
+  }
   if(s.bucket==='Up'&&!(+x.wrongLo>0&&+x.wrongLo<price&&+x.goal>price)||
      s.bucket==='Down'&&!(+x.wrongHi>price&&+x.goal<price)||
      s.bucket==='Range'&&!(+x.wrongLo>0&&+x.wrongLo<price&&+x.wrongHi>price&&+x.goal>=+x.wrongLo&&+x.goal<=+x.wrongHi))
@@ -182,6 +189,7 @@ function manageTrade(t,x,i){
   const iv=stockIV(t).iv;
   return `<details class="study-fold manage" data-row="${i}" ontoggle="if(this.open)runManagement(this)">
     <summary>What if I hold, adjust or close?</summary>
+    ${x.manageGuide?`<p>${esc(x.manageGuide)}</p>`:''}
     <p>First expiry ${esc(first)} · ${esc(x.exitPlan||'Review your target, loss limit and time stop.')}</p>
     ${first<TODAY?'<p class="bad">Verify settlement and assignments before updating your journal.</p>':`
     <div class="checker-fields" oninput="runManagement(this.closest('details'))">
@@ -189,7 +197,7 @@ function manageTrade(t,x,i){
       <label>Review date<input class="field" name="day" type="date" value="${day}" min="${TODAY}" max="${first}"></label>
       <label>IV % then<input class="field" name="vol" type="number" step="any" value="${iv||''}"></label>
     </div><div class="manage-result" aria-live="polite"></div>`}
-    <p class="mute">Model for ${esc(x.qty)} set(s) from entry. Options only. Uses one IV for all legs, 4% interest, no dividends, fees or early exercise.</p>
+    <p class="mute">Model for ${esc(x.qty)} set(s) from entry. Options only. ${sharePlans.includes(x.strategy)?'Review the shares separately.':''} Uses one IV for all legs, 4% interest, no dividends, fees or early exercise.</p>
     ${mixed?'<p>Review the short expiry first. The later option still has time value. Check its price separately before deciding whether to keep it.</p>':''}
     ${short.length?`<p>Check assignment on ${short.map(q=>dollars(+q.strike)+(q.type==='C'?' call':' put')).join(' and ')}. Check ex-dividend dates and buying power. If assigned, verify shares and remaining legs with your broker.</p>`:''}
     <p>Hold only while your idea and limits still fit. To close, verify the net quote for the entire position and confirm each fill. Before rolling, review the replacement as a new trade.</p>

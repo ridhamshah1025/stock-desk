@@ -252,7 +252,7 @@ function journalPage(){
     <div class="grid3" style="margin-top:14px"><div class="card"><h2>Closed trades</h2><div class="big">${done.length}</div></div><div class="card"><h2>Winners</h2><div class="big">${done.length ? Math.round(wins / done.length * 100) + '%' : '—'}</div></div>
       <div class="card"><h2>Closed P/L</h2><div class="big ${total >= 0 ? 'good' : 'bad'}">${total >= 0 ? '+' : '−'}$${f2(Math.abs(total))}</div></div></div>
     <div class="card journal-log" style="margin-top:14px"><table><tr><th>Date</th><th>Stock</th><th>Type</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th></th></tr>
-    ${all.map((x, i) => { const p = pnl(x), detail=[x.note,x.goal?'Target '+dollars(+x.goal)+' by '+(x.by||'—'):'',x.catalyst,x.reviewDay?'Review by '+x.reviewDay:'',x.invalid,x.exitPlan].filter(Boolean).join(' · '); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(x.kind === 'multi' ? x.strategy || 'Spread' : KIND[x.kind] || '')}${x.rollOf ? ' · rolled' : ''}${x.outcome && x.outcome !== 'closed' ? ' · '+esc(x.outcome) : ''}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' || x.stop == null ? '—' : +x.stop}</td><td>${x.target === '' || x.target == null ? '—' : +x.target}</td>
+    ${all.map((x, i) => { const p = pnl(x), detail=[x.note,x.goal?'Target '+dollars(+x.goal)+' by '+(x.by||'—'):'',x.catalyst,x.reviewDay?'Review by '+x.reviewDay:'',x.invalid,x.exitPlan].filter(Boolean).join(' · '); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(x.strategy || KIND[x.kind] || '')}${x.rollOf ? ' · rolled' : ''}${x.outcome && x.outcome !== 'closed' ? ' · '+esc(x.outcome) : ''}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' || x.stop == null ? '—' : +x.stop}</td><td>${x.target === '' || x.target == null ? '—' : +x.target}</td>
       <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : (x.reverseExit?'Reversed · ':'')+(+x.exit)}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${detail ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(detail)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
 }
 function tradeFields(){
@@ -338,7 +338,10 @@ function addTrade(e){
     const legs = readLegs();
     if (!legs || legs.length<2) return alert('Enter at least two legs, each with a side, strike and expiration.');
     Object.assign(x,{legs, net:v('net'), strategy:v('strategy'), expiry:legs.map(q=>q.exp).sort()[0], strike:''});
-  } else { delete x.legs; delete x.net; delete x.strategy; }
+  } else {
+    delete x.legs; delete x.net;
+    if(!editing||x.kind!==old.kind){delete x.strategy;delete x.manageGuide;}
+  }
   if (x.kind === 'cc'){
     const sh = trades().find(y=>y.kind==='shares' && openTrade(y) && y.t===x.t);
     if (sh) x.chain = x.chain || sh.chain || sh.id;
@@ -357,7 +360,10 @@ function addTrade(e){
     const problem=setupProblem(form.dataset.setup,x);
     if(problem)return alert(problem);
     if(!$('#j_verification').checked)return alert('Confirm your broker and event checks first.');
-    x.checkedSetup={asof:barDate(x.t),risk:maxLossOf(x),limit:riskRoom(x.t).room,checked:TODAY};
+    const pick=setupView(x.t).main;
+    x.strategy=pick.name;
+    x.manageGuide=pick.exits.guide||'';
+    x.checkedSetup={asof:barDate(x.t),risk:overlayLoss(pick,x),limit:riskRoom(x.t).room,checked:TODAY};
   }
   const all = [...trades()];
   if (x.kind === 'cc' && x.chain){
