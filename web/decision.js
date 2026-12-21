@@ -29,11 +29,11 @@ function courseHelp(name,all=false){
     ${link('chapter/'+ch+'/sheet','Ch. '+ch+' sheet')}${!cases.length?link('bonus/3','Checklist'):''}</span>`;
 }
 
-function neutralHour(t){
+function neutralHour(t,tm=null){
   const b=DATA[t].h1;
   if(!b?.c?.length)return '<p class="mute">Hourly candles unavailable for this close.</p>';
   const lo=Math.min(...b.l),hi=Math.max(...b.h);
-  return `<details class="study-fold"><summary>1-hour chart · no entry signal</summary>${hourSvg(t,{sup:[lo,lo],res:[hi,hi],asof:b.t.at(-1)},stockQuote(t).price)}</details>`;
+  return `<details class="study-fold"><summary>1-hour chart · no entry signal</summary>${hourSvg(t,tm||{sup:[lo,lo],res:[hi,hi],asof:b.t.at(-1)},stockQuote(t).price)}</details>`;
 }
 
 const labViews={up:'Up',down:'Down',flat:'In a range',big:'Big move either way',protect:'I own shares',all:'Compare all'};

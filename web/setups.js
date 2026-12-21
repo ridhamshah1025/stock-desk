@@ -293,9 +293,9 @@ function hourTip(tm, px){
   const sn = tm.supN ? '1-hour support' : 'the 2-week low', rn = tm.resN ? '1-hour resistance' : 'the 2-week high';
   let t;
   if (tm.bucket === 'Up') t = px < s[0] - near ? `Fell below ${sn} ${m(s)}: wait for it to settle, then check the daily level`
-    : px <= s[1] + near ? `At ${sn} ${m(s)}: a good spot to enter` : `Better entry on a dip to ${sn} ${m(s)} (${((px / s[1] - 1) * 100).toFixed(1)}% below now)`;
+    : px <= s[1] + near ? `At ${sn} ${m(s)}: watch for confirmation` : `Better entry on a dip to ${sn} ${m(s)} (${((px / s[1] - 1) * 100).toFixed(1)}% below now)`;
   else if (tm.bucket === 'Down') t = px > r[1] + near ? `Broke above ${rn} ${m(r)}: wait for it to settle, then check the daily level`
-    : px >= r[0] - near ? `At ${rn} ${m(r)}: a good spot to enter` : `Better entry on a bounce to ${rn} ${m(r)} (${((r[0] / px - 1) * 100).toFixed(1)}% above now)`;
+    : px >= r[0] - near ? `At ${rn} ${m(r)}: watch for confirmation` : `Better entry on a bounce to ${rn} ${m(r)} (${((r[0] / px - 1) * 100).toFixed(1)}% above now)`;
   else if (tm.bucket === 'Range') t = `1-hour support ${m(s)}, resistance ${m(r)}`;
   else return '';
   return t + (tm.clash ? '. ' + tm.clash : '');
@@ -326,11 +326,11 @@ function hourSvg(t, tm, px){
 }
 function hourBlock(t, x){
   const tm = x?.timing;
-  if (!tm || x.bucket !== tm.bucket || !['Up', 'Down', 'Range'].includes(tm.bucket)) return '';
+  if (!tm || x.bucket !== tm.bucket || !['Up', 'Down', 'Range'].includes(tm.bucket)) return neutralHour(t,tm);
   const px = stockQuote(t).price;
   return `<div class="hour-block"><h3>Entry timing · 1-hour chart</h3>
     <p>${esc(hourTip(tm, px))}</p>${hourSvg(t, tm, px)}
-    <small class="mute">The daily chart gives the idea; the 1-hour chart only helps pick a better entry price. Use a limit order at the mid price and skip the first 15 minutes after the open.</small></div>`;
+    <small class="mute">The daily chart gives the idea; the 1-hour chart only helps pick a better entry price. Timing alone cannot clear a failed check. Confirm the current quote before acting.</small></div>`;
 }
 
 function myTradesHtml(t){
