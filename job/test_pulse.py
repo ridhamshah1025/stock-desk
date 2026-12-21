@@ -101,3 +101,14 @@ class CheckerQuoteTests(unittest.TestCase):
         result = pulse.checker_quotes(chain, 101, '2027-03-19', dt.datetime(2026,12,18,16,tzinfo=ET))
         self.assertEqual(result['call'], {'strike':100,'ask':4,'iv':30})
         self.assertNotIn('put', result)
+
+    def test_skew_needs_two_comparable_markets(self):
+        from types import SimpleNamespace
+        import pandas as pd
+        rows = pd.DataFrame({'strike':[95,100,105], 'bid':[3,3,3], 'ask':[3.1,3.1,3.1], 'impliedVolatility':[.4,.3,.28]})
+        now = dt.datetime(2026,12,18,16,tzinfo=ET)
+        q = pulse.checker_quotes(SimpleNamespace(calls=rows,puts=rows),100,'2027-03-19',now)
+        self.assertEqual(q['skew']['put']['iv'],40)
+        self.assertEqual(q['skew']['call']['iv'],28)
+        rows.loc[0,'bid']=.1
+        self.assertNotIn('skew',pulse.checker_quotes(SimpleNamespace(calls=rows,puts=rows),100,'2027-03-19',now))

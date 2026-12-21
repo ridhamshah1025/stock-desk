@@ -314,6 +314,19 @@ def checker_quotes(chain, spot, expiry, now):
         if (all(math.isfinite(v) for v in (strike, bid, ask, iv)) and 0 < bid <= ask
                 and .01 < iv < 5 and abs(strike / spot - 1) <= .05):
             result[side] = {'strike': strike, 'ask': ask, 'iv': round(100 * iv, 2)}
+    # Same expiration, approximately 5% out of the money on each side.
+    wings = {}
+    for side, table, target in [('put', chain.puts, .95), ('call', chain.calls, 1.05)]:
+        if table is None or not len(table):
+            continue
+        r = table.iloc[(table.strike - target * spot).abs().argmin()]
+        strike, bid, ask, iv = (float(r.get(k, 0) or 0) for k in ('strike', 'bid', 'ask', 'impliedVolatility'))
+        if (abs(strike / spot - target) <= .015 and 0 < bid <= ask <= 1.25 * bid
+                and .01 < iv < 5 and math.isfinite(ask)):
+            wings[side] = {'strike': strike, 'iv': round(100 * iv, 2)}
+    if len(wings) == 2 and abs(wings['put']['strike'] + wings['call']['strike'] - 2 * spot) <= .015 * spot:
+        result['skew'] = wings
+    result['version'] = 2
     return result
 
 
@@ -335,7 +348,7 @@ def quotes(watch, now, prev, issues):
                    'state': I.get('marketState'), 'ext': extended(I), 'at': now.isoformat(timespec='minutes')}
             for k in ('iv90', 'iv90Exp', 'ivL', 'ivLExp', 'iv90At', 'ivLAt', 'checker'):
                 if k in old: row[k] = old[k]
-            if (trading or 'iv90At' not in old or 'checker' not in old) and row['p']:
+            if (trading or 'iv90At' not in old or old.get('checker', {}).get('version') != 2) and row['p']:
                 quarter, leaps = pick_expiries(tk.options, now.date())
                 for key, e in (('iv90', quarter), ('ivL', leaps)):
                     if not e: continue
