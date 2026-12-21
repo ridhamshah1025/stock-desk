@@ -167,7 +167,7 @@ def alerts(x, snap, today, quotes):
         add('review', False, 'scheduled review due. Check all legs against the original plan.')
     event = x.get('event') if isinstance(x.get('event'), dict) else {}
     if day(event.get('exitOn')) and day(event['exitOn']) <= today:
-        add('event', True, 'the report is out. Your plan: close this trade this morning, win or lose.')
+        add('event', True, 'the report is out. Your plan: close this trade now, win or lose.')
     if day(x.get('by')) and day(x['by']) <= today:
         add('goal', False, 'your target date arrived. Recheck the reason for holding.')
     if x.get('kind') == 'shares':
