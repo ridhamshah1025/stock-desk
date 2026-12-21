@@ -162,7 +162,7 @@ function findPage(){
 }
 
 // ---------- trade journal ----------
-const KIND = {shares:'Shares', call:'Long call', put:'Sold put'};
+const KIND = {shares:'Shares', call:'Long call', longput:'Long put', put:'Sold put'};
 const journalKey = () => window.CFG?.url ? 'guest-journal' : 'sd4:journal';
 function readJournal(){
   try {
@@ -199,7 +199,7 @@ function journalPage(){
   const legacy = !window.__user && window.CFG?.url && localStorage.getItem('sd4:journal') != null ?
     ' A previous journal is still stored on this browser. It is hidden because the original account is unknown.' : '';
   return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
-    ${portfolioPanel()}
+    ${portfolioPanel()}${reviewSummary(all)}
     <form class="card journal-form" onsubmit="addTrade(event)">
       ${inp('t','Stock','text','required maxlength="10" autocapitalize="characters"')}
       <label>Trade type<select class="field" id="j_k" onchange="tradeFields()">
@@ -213,14 +213,18 @@ function journalPage(){
         ${inp('mark','Latest premium')}${inp('markDay','Premium date','date',`max="${TODAY}"`)}
       </div>
       ${inp('n','Why this trade?', 'text')}
+      <details class="study-fold journal-plan"><summary>My plan · optional</summary><div class="checker-fields">
+        ${inp('catalyst','Catalyst or event','text')}${inp('reviewDay','Review by','date')}
+        ${inp('invalid','What would change my mind?','text')}${inp('exitPlan','Exit or adjustment plan','text')}
+      </div></details>
       <button class="primary">Add trade</button>
       <button type="button" onclick="newTrade()" hidden>Cancel edit</button>
     </form>
     <div class="grid3" style="margin-top:14px"><div class="card"><h2>Closed trades</h2><div class="big">${done.length}</div></div><div class="card"><h2>Winners</h2><div class="big">${done.length ? Math.round(wins / done.length * 100) + '%' : '—'}</div></div>
       <div class="card"><h2>Closed P/L</h2><div class="big ${total >= 0 ? 'good' : 'bad'}">${total >= 0 ? '+' : '−'}$${f2(Math.abs(total))}</div></div></div>
     <div class="card journal-log" style="margin-top:14px"><table><tr><th>Date</th><th>Stock</th><th>Type</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th></th></tr>
-    ${all.map((x, i) => { const p = pnl(x); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(KIND[x.kind] || '')}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' ? '—' : +x.stop}</td><td>${x.target === '' ? '—' : +x.target}</td>
-      <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : +x.exit}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${x.note ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(x.note)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
+    ${all.map((x, i) => { const p = pnl(x), detail=[x.note,x.catalyst,x.reviewDay?'Review by '+x.reviewDay:'',x.invalid,x.exitPlan].filter(Boolean).join(' · '); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(KIND[x.kind] || '')}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' ? '—' : +x.stop}</td><td>${x.target === '' ? '—' : +x.target}</td>
+      <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : +x.exit}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${detail ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(detail)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
 }
 function tradeFields(){
   const option = $('#j_k').value !== 'shares';
@@ -252,7 +256,7 @@ function editTrade(i){
   if (!x || !openTrade(x)) return;
   form.dataset.edit = i;
   for (const [k,v] of Object.entries({t:x.t,k:x.kind,d:x.d,q:x.qty,e:x.entry,s:x.stop,g:x.target,
-    n:x.note,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay})) $('#j_'+k).value = v ?? '';
+    n:x.note,catalyst:x.catalyst,reviewDay:x.reviewDay,invalid:x.invalid,exitPlan:x.exitPlan,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay})) $('#j_'+k).value = v ?? '';
   form.querySelector('.primary').textContent = 'Save changes';
   form.querySelector('[type=button]').hidden = false;
   tradeFields();
@@ -262,7 +266,9 @@ function addTrade(e){
   e.preventDefault();
   const form = e.currentTarget, v = id => $('#j_'+id).value.trim();
   const x = {t:v('t').toUpperCase(),kind:v('k'),d:v('d'),qty:+v('q'),entry:+v('e'),
-    stop:v('s'),target:v('g'),note:v('n'),exit:''};
+    stop:v('s'),target:v('g'),note:v('n'),catalyst:v('catalyst'),reviewDay:v('reviewDay'),invalid:v('invalid'),exitPlan:v('exitPlan'),exit:''};
+  if (x.reviewDay && (x.reviewDay<x.d || (x.kind!=='shares' && v('expiry') && x.reviewDay>v('expiry'))))
+    return alert('Pick a review date between entry and expiration.');
   if (!x.t || !units(x) || !(x.entry > 0)) return alert('Enter a symbol, positive quantity and positive entry price.');
   if (x.kind !== 'shares'){
     Object.assign(x,{strike:v('strike'),expiry:v('expiry'),mark:v('mark'),markDay:v('markDay')});
@@ -280,7 +286,7 @@ function closeTrade(i){
   const x = prompt('Exit price per share (0 if it expired worthless):');
   if (tradeNumber(x) == null || +x < 0) return;
   const all = [...trades()];
-  all[i] = {...all[i],exit:+x};
+  all[i] = {...all[i],exit:+x,closedOn:TODAY};
   saveTrades(all);
 }
 function delTrade(i){
@@ -322,4 +328,31 @@ function learnMore(){
     ['Gap and Fibonacci', 'A price gap often acts as a floor. Fibonacci marks how deep a pullback went (38%, 50%, 62%).', pic(c(40,90,75,70,95) + c(70,45,30,25,50) + '<rect x="40" y="50" width="190" height="20" fill="var(--blue)" opacity=".18"/>' + tx(150,64,'gap'))]];
   const sec = (id, title, list) => `<h2 class="sec" id="learn${id}">${title}</h2><div class="pics">${list.map(x => card(...x)).join('')}</div>`;
   return sec('c', 'Candle types', CANDLES) + sec('p', 'Chart patterns', PATS) + `<div class="note">Patterns are read by a computer from daily swings, so check the chart yourself. None was tested with money.</div>`;
+}
+
+// Optional planning and review fields travel with the trade in the existing journal.
+function reviewSummary(all){
+  const closed=all.map((x,i)=>({x,i})).filter(r=>!openTrade(r.x));
+  if(!closed.length)return '';
+  const rated=closed.filter(r=>r.x.rule);
+  const week=closed.filter(r=>r.x.closedOn && days(r.x.closedOn,TODAY)>=0 && days(r.x.closedOn,TODAY)<7);
+  const followed=rated.filter(r=>r.x.rule==='yes').length;
+  return `<details class="card fold" id="review-trades"><summary>Trade review <small>${week.length} closed in 7 days</small></summary>
+    <p class="mute">All time · Followed the plan on ${followed} of ${rated.length} reviewed trades. Older entries without a close date are excluded from the weekly count.</p>
+    ${closed.map(({x,i})=>`<details class="study-fold"><summary>${esc(x.t)} · ${esc(KIND[x.kind]||'Trade')} · ${esc(x.closedOn||x.d)} · ${gain(pnl(x))}</summary>
+      <p>${esc([x.note,x.catalyst,x.invalid].filter(Boolean).join(' · '))}</p>
+      <form onsubmit="saveReview(event,${i})"><div class="checker-fields">
+        <label>Followed plan?<select name="rule" class="field"><option value="">Unrated</option><option value="yes" ${x.rule==='yes'?'selected':''}>Yes</option><option value="no" ${x.rule==='no'?'selected':''}>No</option></select></label>
+        <label>Mood at exit<input name="mood" class="field" maxlength="60" value="${esc(x.mood||'')}"></label>
+        <label>Next time<input name="lesson" class="field" maxlength="300" value="${esc(x.lesson||'')}"></label>
+      </div><button class="primary">Save review</button></form></details>`).join('')}
+  </details>`;
+}
+function saveReview(event,i){
+  event.preventDefault();
+  const rows=[...trades()], x=rows[i];
+  if(!x || openTrade(x))return;
+  const data=new FormData(event.currentTarget);
+  rows[i]={...x,rule:data.get('rule'),mood:data.get('mood'),lesson:data.get('lesson')};
+  saveTrades(rows);
 }

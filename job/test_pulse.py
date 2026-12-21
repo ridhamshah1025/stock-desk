@@ -105,7 +105,7 @@ class CheckerQuoteTests(unittest.TestCase):
     def test_skew_needs_two_comparable_markets(self):
         from types import SimpleNamespace
         import pandas as pd
-        rows = pd.DataFrame({'strike':[95,100,105], 'bid':[3,3,3], 'ask':[3.1,3.1,3.1], 'impliedVolatility':[.4,.3,.28]})
+        rows = pd.DataFrame({'strike':[95,100,105], 'bid':[3.,3.,3.], 'ask':[3.1,3.1,3.1], 'impliedVolatility':[.4,.3,.28]})
         now = dt.datetime(2026,12,18,16,tzinfo=ET)
         q = pulse.checker_quotes(SimpleNamespace(calls=rows,puts=rows),100,'2027-03-19',now)
         self.assertEqual(q['skew']['put']['iv'],40)

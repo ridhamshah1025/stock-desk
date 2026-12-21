@@ -458,9 +458,9 @@ function tOptions(t){
   const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
   const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
   return `<button class="put-link" onclick="go('puts')">Cash-secured put finder <span>Watchlist →</span></button>
-    ${optionChecker(t,vol)}
+    ${optionChecker(t,vol)}${payoffForm()}
     <div class="grid2"><div class="card"><h2>IV now</h2>
-      <div class="q"><span class="mute">90 days</span><span class="v">${vol.iv==null?"—":num(vol.iv)+"%"}</span></div>${g(vol.iv)}${ivDetails(vol)}
+      <div class="q"><span class="mute">90 days</span><span class="v">${vol.iv==null?"—":num(vol.iv)+"%"}</span></div>${g(vol.iv)}${ivDetails(vol)}${skewNote(t)}
       <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
       <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
       </div>
@@ -606,10 +606,10 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
     confirm:'A touch is not a break. Wait for a daily close past the level, then a close past the breakout candle\'s high (Discord, DDI).', knife:'Falling knife = keeps making lower lows. Wait for a higher low or treat it as a small long-term buy only (Discord).',
     stretch:'Far above the 21 EMA = late. The owner takes some profit there instead of buying (Discord).', levels:'Write the stop (support) and target (resistance) before you buy, not after (DDI R framework).',
     hold:'LEAPS are leverage on a stock. Only use them on a company you would hold as shares (DDI).', ivok:'High IV = you pay more for the same option. Under 50 is the line you asked for.',
-    earn:'IV rises before earnings and falls right after, so a LEAPS bought just before can lose value even if the stock is flat.', be:'Break-even = strike + premium at expiry. Know how far the stock must go.',
+    earn:'IV can fall after earnings. An option can lose value even if the stock is flat.', be:'Break-even = strike + premium at expiry. Know how far the stock must go.',
     spread:'A wide bid–ask spread is a cost you pay twice: in and out.', risk:'Risk 0.5–1% of the account a trade, so 10 losses in a row still leave you in the game (DDI).',
     job:'Money you need within a year should not be in stocks (Leo).', r2:'A 2× target means you can be wrong more than half the time and still be fine (DDI).'};
-  return `<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
+  return `${studyGuide()}<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
     <div class="steps">${BEFORE.map(([g], i) => `<button class="card step" onclick="learnGo(${i})"><span class="num">${i + 1}</span><b>${LEARN[g][0]}</b><span class="mute">${g}</span></button>`).join('')}</div>
     ${BEFORE.map(([g, items], i) => `<h2 class="sec" id="learn${i}"><span class="num" style="margin:0">${i + 1}</span>${LEARN[g][0]}</h2>
       <div class="pics">${LEARN[g][1].map(([h, p, svg]) => `<div class="card">${svg}<h2>${h}</h2><div class="mute">${p}</div></div>`).join('')}</div>
@@ -717,6 +717,7 @@ function render(){
   ({date:TODAY, time:etTime} = marketClock());
   const y = scrollY, main = $('#main');
   const draft = main.dataset.page === cur ? [...main.querySelectorAll('#nt, input[id^="ps_"], .checker-fields[data-edited] :is(input,select)')].map(el=>[el.id,el.value]) : [];
+  const payoffDraft=main.dataset.page===cur?[...main.querySelectorAll('#payoff input,#payoff select')].map(el=>[el.id,el.value]):[];
   const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
   const samePage = main.dataset.page === cur;
   if (!samePage) { chartOffset = 0; range = defaultRange(); }
@@ -743,6 +744,12 @@ function render(){
   for (const id of open) {
     const panel = document.getElementById(id);
     if (panel) panel.open = true;
+  }
+  if ($('#pf_type')){
+    if(payoffDraft.length)$('#pf_type').value=payoffDraft[0][1];
+    payoffFields();
+    for(const [id,v] of payoffDraft)if(document.getElementById(id))document.getElementById(id).value=v;
+    payoffRefresh();
   }
   if (DATA[cur]) { checkOption(); chart(cur); if ($('#ps_acc')) psize(false); }
   scrollTo(0, y);

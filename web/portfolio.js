@@ -9,7 +9,7 @@ function units(x){
   const n = tradeNumber(x.qty);
   if (!(n > 0)) return null;
   if (x.kind === 'shares') return n;
-  return ['call','put'].includes(x.kind) && Number.isInteger(n) ? 100 * n : null;
+  return ['call','longput','put'].includes(x.kind) && Number.isInteger(n) ? 100 * n : null;
 }
 function pnl(x, price=tradeNumber(x.exit)){
   const entry = tradeNumber(x.entry), size = units(x);
@@ -44,6 +44,7 @@ function position(x,i){
     else mark = m;
     if (sold && !(tradeNumber(x.strike) > 0)) flag(4,'Strike missing');
   }
+  if(x.reviewDay && x.reviewDay<=TODAY)flag(2,'Plan review due');
   if (!(stop > 0)) flag(4,'No stop');
   else if (mark != null){
     const gap = sold ? stop - mark : mark - stop;
@@ -135,7 +136,7 @@ function positionRow(r){
   const {x,share,profit,stop,mark,loss,distance} = r;
   const price = share ? 'Close' : 'Premium'+(mark != null ? ' '+dayName(x.markDay) : '');
   return `<div class="position">
-    <div class="position-info"><b>${esc(r.t)}</b> · ${esc(x.qty)} ${share ? 'share' : r.sold ? 'sold put' : 'long call'}${+x.qty===1?'':'s'}${!share && x.strike ? ' · '+dollars(tradeNumber(x.strike)) : ''}${!share && x.expiry ? ' · '+esc(x.expiry) : ''}
+    <div class="position-info"><b>${esc(r.t)}</b> · ${esc(x.qty)} ${share ? 'share' : r.sold ? 'sold put' : x.kind==='longput'?'long put':'long call'}${+x.qty===1?'':'s'}${!share && x.strike ? ' · '+dollars(tradeNumber(x.strike)) : ''}${!share && x.expiry ? ' · '+esc(x.expiry) : ''}
       <small>${price} ${dollars(mark)} · Entry ${dollars(tradeNumber(x.entry))}</small></div>
     <div class="position-pl ${tone(profit)}">${gain(profit)}<small>${share ? 'Value '+dollars(r.value) : 'Open P/L'}</small></div>
     <div class="position-stop">${stop > 0 ? 'Stop '+dollars(stop) : ''}
@@ -148,7 +149,7 @@ function portfolioPanel(){
   const rows = portfolio();
   if (!rows.length) return '';
   const shares = rows.filter(r=>r.share), options = rows.filter(r=>!r.share);
-  const calls = options.filter(r=>!r.sold), puts = options.filter(r=>r.sold);
+  const calls = options.filter(r=>r.x.kind==='call'), longs=options.filter(r=>r.x.kind==='longput'), puts = options.filter(r=>r.sold);
   return `<section class="card portfolio">
     <div class="section-head"><h2>Open positions · ${rows.length}</h2><button class="link" onclick="newTrade()">+ Add trade</button></div>
     ${shares.length ? `<h3>Shares · USD · Saved close ${esc(barDate('SPY'))}</h3>
@@ -156,6 +157,7 @@ function portfolioPanel(){
       ${shares.map(positionRow).join('')}` : ''}
     ${options.length ? `<h3>Options · USD · Manual premiums</h3>
       <div class="risk-totals">${calls.length ? riskMetric(calls,'premium','Calls paid') : ''}
+      ${longs.length ? riskMetric(longs,'premium','Long puts paid') : ''}
       ${puts.length ? riskMetric(puts,'premium','Puts received')+riskMetric(puts,'assignment','If assigned') : ''}
       ${riskMetric(options,'profit','Open P/L')}</div>
       ${options.map(positionRow).join('')}
