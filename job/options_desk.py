@@ -36,6 +36,9 @@ def chance_above(spot, level, days, iv):
     return ncdf(d2)
 
 
+NOT_STOCKS = {'TLT', 'GLD', 'IEF', 'SHY', 'SLV', 'BND', 'AGG'}
+
+
 # ---------- 1. direction and the level that proves the idea wrong ----------
 
 def daily_trend(c):
@@ -109,6 +112,35 @@ def facts(d, today):
         if 0 <= n - 1 - (x['b'] + 5) < 20:
             add(f"RSI {'bullish' if x['kind'] == 'Bull' else 'bearish'} divergence", 1 if x['kind'] == 'Bull' else -1)
             break
+    # A few candles worth knowing: a turn candle counts only at a level (support for bullish, resistance for bearish)
+    for x in reversed(d.get('candles') or []):
+        ago = n - 1 - x['i']
+        if ago > 2 or not x.get('d'):
+            continue
+        when = 'today' if ago == 0 else f'{ago} day{"s" * (ago > 1)} ago'
+        near_sup = sup and x['d'] > 0 and l[x['i']] <= sup['hi'] * 1.02
+        near_res = res and x['d'] < 0 and d['h'][x['i']] >= res['lo'] * 0.98
+        if near_sup or near_res:
+            lvl = sup['hi'] if near_sup else res['lo']
+            add(f"{x['k']} at {'support' if near_sup else 'resistance'} ${lvl:,.2f} ({when})", x['d'])
+        else:
+            add(f"{x['k']} ({when}), not at a level", 0)
+        break
+    # Popular chart formations: a finished break counts, a forming one is information only
+    for p in d.get('patterns') or []:
+        lean = 1 if p.get('bias') == 'bull' else -1 if p.get('bias') == 'bear' else 0
+        if p.get('status') == 'broke out':
+            add(f"{p['name']} broke out (level ${p['level']:,.2f})", lean)
+        else:
+            add(f"{p['name']} forming: {p.get('note') or 'no break yet'}", 0)
+    # RSI basics: above 50 buyers lead, below 50 sellers; 70+ / 30- = stretched, don't chase
+    rs = [x for x in d.get('rsi') or [] if x is not None]
+    if rs:
+        r = rs[-1]
+        if r >= 70 or r <= 30:
+            add(f"RSI {r:.0f}: stretched {'up' if r >= 70 else 'down'}, wait for a pullback instead of chasing", 0)
+        else:
+            add(f"RSI {r:.0f} ({'above' if r > 50 else 'below'} 50)", 1 if r > 50 else -1)
     if d.get('e8') and d.get('e21'):
         add('8-day average above the 21-day' if d['e8'][-1] > d['e21'][-1] else '8-day average below the 21-day',
             1 if d['e8'][-1] > d['e21'][-1] else -1)
@@ -425,9 +457,10 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
     mk = {m['k']: m.get('t') for m in d.get('market') or []}
     etf = next((k for k in mk if k not in ('SPY', 'QQQ')), None)
     other = 'Down' if lean == 'Up' else 'Up'
-    against = lean and mk.get('SPY') == other and mk.get(etf or 'QQQ') == other
-    chk('Market and sector', not against, 'Market and sector both against the idea' if against else
-        ' · '.join(f'{k} {v or "?"}' for k, v in mk.items()))
+    own = d.get('t') in NOT_STOCKS                     # bonds and gold do not follow the stock market
+    against = not own and lean and mk.get('SPY') == other and mk.get(etf or 'QQQ') == other
+    chk('Market and sector', not against, 'Bond / gold fund: the stock market is not its driver' if own else
+        'Market and sector both against the idea' if against else ' · '.join(f'{k} {v or "?"}' for k, v in mk.items()))
     size = int(account * risk // main['maxLoss']) if main and main['maxLoss'] > 0 else 0
     chk('Size and exits', size >= 1, f"{size} contract{'s' * (size != 1)} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)"
         if main else 'Nothing to size')

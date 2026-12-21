@@ -76,6 +76,30 @@ class DirectionTest(unittest.TestCase):
         self.assertTrue(sentence.startswith('Up: Weekly and daily trend up'))
 
 
+    def test_candles_patterns_rsi_feed_the_reason(self):
+        n = 300
+        low = stock()['l'][:]
+        low[n - 2] = 95.5                                               # yesterday's hammer dipped to support
+        d = stock(l=low, rsi=[55] * n,
+                  candles=[{'i': n - 2, 'k': 'Hammer', 'd': 1}],
+                  patterns=[{'name': 'Double bottom', 'bias': 'bull', 'status': 'broke out', 'level': 97.0, 'note': ''},
+                            {'name': 'Rising wedge', 'bias': 'bear', 'status': 'forming', 'level': 99.0, 'note': 'Break = close below 99'}])
+        fs = {f['t']: f['lean'] for f in od.facts(d, TODAY)}
+        self.assertEqual(fs['Hammer at support $95.00 (1 day ago)'], 1)
+        self.assertEqual(fs['Double bottom broke out (level $97.00)'], 1)
+        self.assertEqual(fs['Rising wedge forming: Break = close below 99'], 0)
+        self.assertEqual(fs['RSI 55 (above 50)'], 1)
+        hot = {f['t']: f['lean'] for f in od.facts(stock(rsi=[75] * n, candles=[{'i': n - 1, 'k': 'Shooting star', 'd': -1}]), TODAY)}
+        self.assertEqual(hot['RSI 75: stretched up, wait for a pullback instead of chasing'], 0)
+        self.assertEqual(hot['Shooting star (today), not at a level'], 0)
+
+    def test_bond_fund_skips_the_stock_market_check(self):
+        d = stock(market=[{'k': 'SPY', 't': 'Down'}, {'k': 'QQQ', 't': 'Down'}])
+        chk = lambda x: next(c for c in od.build(x, board(), TODAY)['checks'] if c['k'] == 'Market and sector')
+        self.assertFalse(chk(d)['ok'])
+        self.assertTrue(chk(dict(d, t='TLT'))['ok'])
+
+
 class ContractTest(unittest.TestCase):
     def test_strategy_map(self):
         names = [{'name': n} for n in ('Bull put spread', 'Bull call spread', 'Bear call spread', 'Bear put spread')]

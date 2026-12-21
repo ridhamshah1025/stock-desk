@@ -134,6 +134,13 @@ def telegram(text):
 def main():
     local = sys.argv[sys.argv.index('--from') + 1] if '--from' in sys.argv else None
     only_new = '--new' in sys.argv
+    if '--add' in sys.argv:                             # put several stocks on the site's list at once
+        add = [t.strip().upper() for t in sys.argv[sys.argv.index('--add') + 1].replace(',', ' ').split() if t.strip()]
+        have = {r['ticker'] for r in db('tickers?select=ticker')}
+        for t in add:
+            if t not in have:
+                db('tickers', {'ticker': t}, method='POST')
+        print('Added', [t for t in add if t not in have] or 'none', '| already listed', [t for t in add if t in have] or 'none')
     if '--check' in sys.argv:
         _, new, gone, _ = changes()
         print(len(new) + len(gone))
@@ -225,7 +232,7 @@ def main():
         if annual and annual.get('asOf') == d['d'][-1]:
             d['annualIV'] = annual
         # The annual IV job runs after this one: yesterday's rank stands in (it moves slowly).
-        d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual), raw[t],
+        d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual, t=t), raw[t],
                                               dt.datetime.now(events.ET).date(), views.get(t))
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):

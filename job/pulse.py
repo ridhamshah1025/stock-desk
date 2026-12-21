@@ -69,6 +69,9 @@ NAMES = {
     'GOOG': 'alphabet|google', 'META': 'meta platforms|meta|facebook', 'TSLA': 'tesla', 'AMD': r'\bamd\b|advanced micro',
     'MU': 'micron', 'INTC': 'intel', 'ORCL': 'oracle', 'AVGO': 'broadcom', 'NFLX': 'netflix', 'CRM': 'salesforce',
     'SPY': r's&p 500|s&p500', 'QQQ': 'nasdaq',
+    'JPM': 'jpmorgan', 'BAC': 'bank of america', 'XOM': 'exxon', 'COST': 'costco', 'WMT': 'walmart',
+    'DIS': 'disney', 'BA': 'boeing', 'UBER': r'\buber\b', 'PLTR': 'palantir', 'COIN': 'coinbase', 'KO': 'coca-cola',
+    'IWM': r'russell 2000|small[- ]caps?', 'DIA': r'dow jones|\bthe dow\b',
 }
 
 # Forex Factory title -> (FRED series, how to read it, how to show it)

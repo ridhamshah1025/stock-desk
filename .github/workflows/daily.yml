@@ -14,6 +14,10 @@ on:
         description: "Only stocks just added or removed"
         type: boolean
         default: false
+      add:
+        description: "Add these stocks to the list first (comma or space separated), then load only them"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -40,8 +44,11 @@ jobs:
       - if: github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0'
         run: pip install -r job/requirements.txt
       - if: ${{ !inputs.iv_only && (github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0') }}
-        run: python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}
+        run: |
+          if [ -n "$ADD" ]; then python job/daily.py --add "$ADD" --new
+          else python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}; fi
         env:
+          ADD: ${{ inputs.add }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.MORNING_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.MORNING_CHAT_ID }}
 
