@@ -720,3 +720,8 @@ body.light .pill.setting_up{color:#775000}
 .payoff .pay-cross{stroke:currentColor;stroke-width:1;opacity:.5}
 .payoff .pay-txt{font-size:10px;fill:var(--mute)}
 .payoff figcaption{font-size:.8rem;min-height:1.2em}
+.hour-block{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.hour-block h3{font-size:.95rem;margin:0 0 4px}.hour-block p{margin:4px 0}
+.hour-chart .h1-up{stroke:var(--up);fill:var(--up)}.hour-chart .h1-dn{stroke:var(--dn,#e0565b);fill:var(--dn,#e0565b)}
+.hour-chart .h1-sup{fill:color-mix(in srgb,var(--up) 25%,transparent)}.hour-chart .h1-res{fill:color-mix(in srgb,var(--dn,#e0565b) 25%,transparent)}
+.hour-chart .h1-day{stroke:var(--line);stroke-width:1}.hour-chart .h1-now{fill:currentColor}

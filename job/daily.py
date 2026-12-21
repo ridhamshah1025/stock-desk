@@ -16,6 +16,7 @@ import events
 import structure
 import put_finder
 import options_desk
+import hour_chart
 import watch
 import smc
 from outcome import record, stop
@@ -232,6 +233,7 @@ def main():
         if annual and annual.get('asOf') == d['d'][-1]:
             d['annualIV'] = annual
         # The annual IV job runs after this one: yesterday's rank stands in (it moves slowly).
+        d['h1'] = hour_chart.bars(raw[t].get('hourly') if isinstance(raw[t].get('hourly'), list) else None)
         d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual, t=t), raw[t],
                                               dt.datetime.now(events.ET).date(), views.get(t))
     if 'SPY' in out:                                    # the week's economy events travel with SPY

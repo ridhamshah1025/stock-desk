@@ -7,6 +7,8 @@ not a tested edge: the paper log measures it. Option quotes stay in memory; only
 import datetime as dt
 import math
 
+import hour_chart
+
 RATE = 0.04
 SELL = (30, 45, 38, 21)        # selling premium: days min, max, aim, shortest allowed when dodging earnings
 BUY = (60, 90, 75, 45)         # buying: days min, max, aim, shortest allowed when dodging earnings
@@ -422,6 +424,13 @@ def own_view(d, info, view):
     return out
 
 
+def safe_timing(d, bucket):
+    try:                                               # the 1-hour view is extra: it never blocks the setup
+        return hour_chart.timing(d, bucket, *levels(d))
+    except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError):
+        return None
+
+
 def build(d, board, today, account=10000, risk=0.02, view=None):
     info = own_view(d, direction(d), view)
     bucket = info['bucket']
@@ -477,6 +486,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
             'ivRank': iv_rank, 'strategy': want, 'main': main and dict(main, exits=exits(main, today), size=size,
                                                                         example=EXAMPLES.get(main['name'])),
             'choices': [dict(t, exits=exits(t, today)) for t in choices], 'checks': checks,
+            'timing': safe_timing(d, bucket),
             'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
 
 
@@ -497,5 +507,6 @@ def digest_lines(out):
             money = f"collect ${m['maxProfit']:,}" if m['credit'] else f"pay ${m['maxLoss']:,}"
             strikes = '/'.join(format(q['strike'], 'g') for q in m['legs'])
             lines.append(f"{t} · {m['name']} {strikes} {m['exp']} · {money} · "
-                         f"most you can lose ${m['maxLoss']:,} · {m['size']} contract(s)\n  Why: {s['reason']}")
+                         f"most you can lose ${m['maxLoss']:,} · {m['size']} contract(s)\n  Why: {s['reason']}"
+                         + (f"\n  Entry (1-hour chart): {s['timing']['tip']}" if (s.get('timing') or {}).get('tip') else ''))
     return lines

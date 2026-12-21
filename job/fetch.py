@@ -223,6 +223,12 @@ def one(sym):
         ]
     except Exception as e:
         d["earn_dates"] = {"error": str(e)}
+    try:                                                # 1-hour candles: only for timing the entry
+        hh = t.history(period="1mo", interval="60m", auto_adjust=False).dropna(subset=["Open", "High", "Low", "Close"])
+        d["hourly"] = [[i.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M"), round(float(r.Open), 4),
+                        round(float(r.High), 4), round(float(r.Low), 4), round(float(r.Close), 4)] for i, r in hh.iterrows()]
+    except Exception as e:
+        d["hourly"] = {"error": str(e)}
     d["news"] = news(t)
     d["options"] = options(t, spot)
     return d

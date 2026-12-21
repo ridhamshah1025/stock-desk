@@ -126,6 +126,7 @@ function setupCard(t){
       ${x.direction?.wrong ? `<div class="mute">The idea is wrong on a close past $${f2(x.direction.wrong)}.</div>` : ''}
       ${riskNote(m)}
       <button class="primary" onclick="prefillTrade('${t}')">Save to journal (you tick the 3 boxes)</button>` : ''}
+    ${hourBlock(t, x)}
     ${x.choices?.length ? `<details class="study-fold"><summary>Compare ${x.choices.length} trades for this idea</summary>${x.choices.map(c => tradeChoice(c, m)).join('')}</details>` : ''}
     ${facts ? `<details class="study-fold"><summary>All facts the app found (${x.facts.length})</summary><ul class="opt-facts">${facts}</ul></details>` : ''}
     <p class="note">Before you trade, answer yourself: Is the reason mine? Am I OK losing the full amount? Am I reacting to a move? ${m?.example ? `<a href="${COURSE}/examples/${m.example}" target="_blank" rel="noopener noreferrer">Similar course examples ↗</a>` : ''}</p>
@@ -223,6 +224,55 @@ document.addEventListener('pointermove', e => {
   fig.querySelector('.pay-tip').innerHTML = `If ${esc(fig.closest('[data-t]')?.dataset.t || 'the stock')} is <b>$${f2(s)}</b> at expiry: <b class="${v >= 0 ? 'good' : 'bad'}">${v >= 0 ? '+' : '−'}$${Math.abs(Math.round(v)).toLocaleString()}</b> per contract`;
 });
 
+// ---------- 1-hour chart: timing the entry only (the weekly and daily charts give the idea) ----------
+// Levels come from the nightly run; the price is the live 15-minute quote when the market is open.
+function hourTip(tm, px){
+  if (!tm || !(px > 0)) return tm?.tip || '';
+  const s = tm.sup, r = tm.res, near = tm.atr / 2;
+  const m = z => z[0] === z[1] ? '$' + f2(z[0]) : '$' + f2(z[0]) + '–$' + f2(z[1]);
+  const sn = tm.supN ? '1-hour support' : 'the 2-week low', rn = tm.resN ? '1-hour resistance' : 'the 2-week high';
+  let t;
+  if (tm.bucket === 'Up') t = px < s[0] - near ? `Fell below ${sn} ${m(s)}: wait for it to settle, then check the daily level`
+    : px <= s[1] + near ? `At ${sn} ${m(s)}: a good spot to enter` : `Better entry on a dip to ${sn} ${m(s)} (${((px / s[1] - 1) * 100).toFixed(1)}% below now)`;
+  else if (tm.bucket === 'Down') t = px > r[1] + near ? `Broke above ${rn} ${m(r)}: wait for it to settle, then check the daily level`
+    : px >= r[0] - near ? `At ${rn} ${m(r)}: a good spot to enter` : `Better entry on a bounce to ${rn} ${m(r)} (${((r[0] / px - 1) * 100).toFixed(1)}% above now)`;
+  else if (tm.bucket === 'Range') t = `1-hour support ${m(s)}, resistance ${m(r)}`;
+  else return '';
+  return t + (tm.clash ? '. ' + tm.clash : '');
+}
+function hourSvg(t, tm, px){
+  const b = DATA[t]?.h1;
+  if (!b?.c?.length || !tm) return '';
+  const n = b.c.length, W = 372, H = 150, L = 4, R = 106, T = 8, B = 18;
+  const vals = [...b.h, ...b.l, ...tm.sup, ...tm.res, px].filter(Number.isFinite);
+  const top = Math.max(...vals), bot = Math.min(...vals), pad = (top - bot) * 0.04 || 1;
+  const Y = v => T + (top + pad - v) / (top - bot + 2 * pad) * (H - T - B), step = (W - L - R) / n, X = i => L + step * (i + 0.5);
+  const band = (z, cls, txt) => { const y1 = Y(z[1]), y2 = Y(z[0]);
+    return `<rect x="${L}" width="${W - L - R}" y="${y1 - 1}" height="${Math.max(2, y2 - y1 + 2)}" class="${cls}"/>
+      <text x="${W - R + 4}" y="${(y1 + y2) / 2 + 3}" class="pay-txt">${txt}</text>`; };
+  const days = b.t.map((x, i) => [x.slice(0, 5), i]).filter(([d], i) => i === 0 || d !== b.t[i - 1].slice(0, 5));
+  const candles = b.c.map((c, i) => { const up = c >= b.o[i], x = X(i), w = Math.max(1.5, step * 0.6);
+    const y1 = Y(Math.max(c, b.o[i])), y2 = Y(Math.min(c, b.o[i]));
+    return `<g class="${up ? 'h1-up' : 'h1-dn'}"><title>${esc(b.t[i])} · open $${f2(b.o[i])} high $${f2(b.h[i])} low $${f2(b.l[i])} close $${f2(c)}</title>
+      <line x1="${x}" x2="${x}" y1="${Y(b.h[i])}" y2="${Y(b.l[i])}"/><rect x="${x - w / 2}" width="${w}" y="${y1}" height="${Math.max(1, y2 - y1)}"/></g>`; }).join('');
+  const sName = tm.supN ? 'support' : '2-wk low', rName = tm.resN ? 'resistance' : '2-wk high';
+  return `<figure class="payoff hour-chart">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="1-hour candles, last ${days.length} days. ${sName} $${f2(tm.sup[0])}, ${rName} $${f2(tm.res[1])}, now $${f2(px)}.">
+      ${days.map(([d, i], k) => `<line x1="${X(i) - step / 2}" x2="${X(i) - step / 2}" y1="${T}" y2="${H - B}" class="h1-day"/>${k % 2 ? '' : `<text x="${X(i) - step / 2 + 2}" y="${H - 5}" class="pay-txt">${d.replace('-', '/')}</text>`}`).join('')}
+      ${band(tm.sup, 'h1-sup', `${sName} $${f2(tm.sup[1])}`)}${band(tm.res, 'h1-res', `${rName} $${f2(tm.res[0])}`)}
+      ${candles}
+      <line x1="${L}" x2="${W - R}" y1="${Y(px)}" y2="${Y(px)}" class="pay-spot"/><text x="${W - R + 4}" y="${Y(px) + 3}" class="pay-txt h1-now">now $${f2(px)}</text>
+    </svg><figcaption class="mute">1-hour candles, last ${days.length} trading days (to ${esc(tm.asof)}). Hover a candle for its prices.</figcaption></figure>`;
+}
+function hourBlock(t, x){
+  const tm = x?.timing;
+  if (!tm || x.bucket !== tm.bucket || !['Up', 'Down', 'Range'].includes(tm.bucket)) return '';
+  const px = stockQuote(t).price;
+  return `<div class="hour-block"><h3>Entry timing · 1-hour chart</h3>
+    <p>${esc(hourTip(tm, px))}</p>${hourSvg(t, tm, px)}
+    <small class="mute">The daily chart gives the idea; the 1-hour chart only helps pick a better entry price. Use a limit order at the mid price and skip the first 15 minutes after the open.</small></div>`;
+}
+
 function myTradesHtml(t){
   if (readJournal() === null) return '<p class="bad">Journal unavailable.</p>';
   const all = trades(), mine = all.map((x, i) => [x, i]).filter(([x]) => x.t === t && openTrade(x));
@@ -265,6 +315,7 @@ function topBox(t){
         ${m && !pending ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · most you can lose ${money(m.maxLoss)}</div>
           ${payoffSvg(m.legs, m.net, m.credit, px, 's')}
           ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Save to journal</button>` : ''}` : ''}
+        ${pending ? '' : hourBlock(t, x)}
         <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>`}
         <div class="view-row"><small>Direction: the app reads <b>${esc(app || '—')}</b>. Do you disagree?</small>
           <div class="tools" role="group" aria-label="My direction for ${esc(t)}">${DIR_VIEWS.map(k =>
