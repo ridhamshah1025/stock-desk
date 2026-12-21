@@ -157,6 +157,8 @@ def collect(data, start, now, live=True):
 
 def scheduled():
     now = dt.datetime.now(ET)
+    if os.getenv("CLOCK_DAY") and os.environ["CLOCK_DAY"] != str(now.date()):
+        stop("Expired clock request")
     previous = previous_close(now.date())
     if not previous:
         record("Exchange closed. No refresh scheduled.")

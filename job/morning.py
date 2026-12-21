@@ -8,6 +8,7 @@ import time
 from http.client import HTTPException
 from pathlib import Path
 
+import awareness
 from daily import db, http, trend
 from earnings import message_time
 from events import ET, FEED, selected
@@ -51,36 +52,105 @@ def live_inputs(data, now):
     return events, quotes
 
 
-def calendar(events, now, cached=()):
+def calendar(events, now, cached=(), pulse=None, live=False):
+    from pulse import retain_results, bls_results
+
+    pulse = pulse or {}
     releases = selected(events)
-    if releases is None:
-        saved = sorted(
-            {
-                r["time"] + " " + r["t"][:55]
-                for r in cached
-                if r.get("d") == now.date().isoformat() and r.get("time") and r.get("t")
-            }
-        )
-        if saved:
-            return [
-                "US calendar refresh failed • partial saved schedule, results unverified",
-                ", ".join(saved[:4]),
-            ]
-        return ["US calendar unavailable. Check releases separately."]
-    schedule = [
-        (r["time"], r["t"][:55]) for r in releases if r["d"] == now.date().isoformat()
-    ]
+    week = now.date() - dt.timedelta(days=(now.weekday() + 1) % 7)
+    if releases is not None and not any(
+        str(week) <= r["d"] < str(week + dt.timedelta(days=7)) for r in releases
+    ):
+        releases = None
+    rows = awareness.merge(
+        releases if releases is not None else cached, pulse.get("extra", [])
+    )
+    retain_results(rows, pulse.get("econ", []))
+    if live:
+        try:
+            bls_results(rows, now)
+        except Exception:
+            print("BLS unavailable")
     lines = []
-    for past, label in [(False, "Ahead"), (True, "Time passed • results unverified")]:
+    today = str(now.date())
+    if releases is None:
+        if not any(r["d"] >= today for r in rows):
+            return ["US calendar unavailable. Check releases separately."]
+        lines.append("US calendar refresh failed • partial saved schedule")
+    todays = [r for r in rows if r["d"] == today]
+
+    def line(r, actual=False):
+        value = r.get("act") if actual else None
+        return (
+            r["time"]
+            + " "
+            + r["t"][:45]
+            + (" " + value if value else "")
+            + (" (est. " + str(r["fc"])[:12] + ")" if r.get("fc") else "")
+        )
+
+    for status, title in [
+        ("ahead", "Ahead"),
+        ("reported", "Reported"),
+        ("pending", "Time passed • results unverified"),
+    ]:
         group = [
-            (at, name) for at, name in schedule if (at <= now.strftime("%H:%M")) == past
+            r
+            for r in todays
+            if (
+                "ahead"
+                if r["time"] > now.strftime("%H:%M")
+                else "reported"
+                if r.get("act")
+                else "pending"
+            )
+            == status
         ]
         if group:
-            entries = [f"{at} {name}" for at, name in group[:4]]
-            if len(group) > 4:
-                entries.append(f"+{len(group) - 4} more")
-            lines.append(label + " • " + ", ".join(entries))
-    return lines or ["No selected US events found. Calendar coverage is partial."]
+            # Lead with major releases, then keep remaining items in time order.
+            group.sort(key=lambda r: r.get("impact") != "High")
+            entries = [line(r, status == "reported") for r in group[:5]]
+            if len(group) > 5:
+                entries.append(f"+{len(group) - 5} more")
+            lines.append(title + " • " + ", ".join(entries))
+    if not todays:
+        lines.append("No selected US events today. Coverage is partial.")
+    next_events = [
+        r
+        for r in rows
+        if today < r["d"] <= str(now.date() + dt.timedelta(days=7))
+        and r.get("impact") == "High"
+    ]
+    if next_events:
+        names = []
+        for r in next_events:
+            label = awareness.family(r["t"]) or r["t"][:38]
+            at = dt.date.fromisoformat(r["d"]).strftime("%a %d")
+            item = at + (" " + r["time"] if r["time"] != "00:00" else "") + " " + label
+            if item not in names:
+                names.append(item)
+        lines.append(
+            "Next 7 days • " + ", ".join(names[:4]) + (" …" if len(names) > 4 else "")
+        )
+    return lines
+
+
+def market_context(pulse, previous):
+    ctx = pulse.get("context", {})
+    if ctx.get("day") != str(previous):
+        return []
+    q = ctx.get("values", {})
+    parts = []
+    if "^VIX" in q:
+        parts.append(f"VIX {q['^VIX']['v']:.2f}")
+    if "^TNX" in q:
+        parts.append(f"10Y yield {q['^TNX']['v']:.2f}%")
+    if ctx.get("sectors"):
+        parts.append(
+            "Sector ETFs high/low "
+            + " / ".join(f"{name} {pct:+.1f}%" for pct, name in ctx["sectors"])
+        )
+    return ["Prior close • " + " · ".join(parts)] if parts else []
 
 
 def report_day(s):
@@ -246,7 +316,8 @@ def headlines(brief, previous, now):
     return lines
 
 
-def render(data, now, previous, events=None, quotes=None):
+def render(data, now, previous, events=None, quotes=None, pulse=None, live=False):
+    pulse = pulse or {}
     day = now.date()
     lines = [f"Stock Desk • {now:%a %b %d, %H:%M} ET"]
     valid = {t: s for t, s in data.items() if fresh(s, previous)}
@@ -273,15 +344,21 @@ def render(data, now, previous, events=None, quotes=None):
         )
     spy = data.get("SPY", {})
     lines.append("")
-    lines.extend(calendar(events, now, spy.get("econ") or []))
+    saved = (
+        pulse.get("econ", [])
+        if (pulse.get("econAt") or "") >= (spy.get("econAt") or "")
+        else spy.get("econ", [])
+    )
+    lines.extend(calendar(events, now, saved, pulse, live))
+    lines.extend(market_context(pulse, previous))
     lines.append("")
     lines.extend(headlines(spy.get("brief"), previous, now))
     lines.append("")
     lines.extend(review_lines(valid, day))
-    return "\n".join(lines)
+    return "\n".join(lines)[:3650] + "\nhttps://stock-desk-smoky.vercel.app/#calendar"
 
 
-def deliver(text, now):
+def check_destination():
     token, chat = os.environ.get("MORNING_BOT_TOKEN"), os.environ.get("MORNING_CHAT_ID")
     if (
         not token
@@ -301,6 +378,32 @@ def deliver(text, now):
             or str(target.get("id")) != chat
         ):
             stop("Private Telegram destination could not be verified.")
+        return base, chat
+    except (OSError, ValueError, AttributeError, HTTPException):
+        stop("Private Telegram destination could not be verified.")
+
+
+def claim(day):
+    """Atomic insert. Retain an uncertain claim rather than send twice."""
+    reserved = db(
+        "morning_delivery?on_conflict=session_day&select=session_day",
+        {"session_day": str(day)},
+        "resolution=ignore-duplicates,return=representation",
+    )
+    return reserved == [{"session_day": str(day)}]
+
+
+def deliver(text, now):
+    base, chat = check_destination()
+    try:
+        current = dt.datetime.now(ET)
+        if current.date() != now.date() or not dt.time(9) <= current.time() < dt.time(
+            9, 30
+        ):
+            stop("Outside the pre-open delivery window")
+        if not claim(current.date()):
+            record("Already claimed today. No duplicate delivery.")
+            return
         current = dt.datetime.now(ET)
         if current.date() != now.date() or not dt.time(9) <= current.time() < dt.time(
             9, 30
@@ -330,6 +433,14 @@ def deliver(text, now):
         )
         record(failure)
         raise SystemExit(failure) from None
+    try:
+        db(
+            "morning_delivery?session_day=eq." + str(current.date()),
+            {"accepted_at": dt.datetime.now(ET).isoformat()},
+            method="PATCH",
+        )
+    except (OSError, ValueError, HTTPException):
+        record("Receipt log unavailable. Reservation retained.")
     record(f"Telegram accepted the private brief at {current:%Y-%m-%d %H:%M} ET.")
 
 
@@ -341,10 +452,24 @@ def main():
         "--calendar", type=Path, help="Raw Forex Factory JSON for an offline preview"
     )
     parser.add_argument("--send", action="store_true")
+    parser.add_argument(
+        "--check", action="store_true", help="Read-only connection and log check"
+    )
     args = parser.parse_args()
+    if args.check:
+        if args.send:
+            parser.error("A check cannot send")
+        check_destination()
+        db("morning_delivery?select=session_day&limit=1")
+        record(
+            "Private Telegram destination and reservation table verified. No message sent."
+        )
+        return
     if args.send and (args.snapshot or args.date or args.calendar):
         parser.error("Preview inputs cannot be used for delivery")
     now = dt.datetime.now(ET)
+    if os.getenv("CLOCK_DAY") and os.environ["CLOCK_DAY"] != str(now.date()):
+        stop("Expired clock request")
     if args.date:
         now = dt.datetime.combine(args.date, dt.time(9), ET)
     previous = previous_close(now.date())
@@ -352,18 +477,27 @@ def main():
         record("Exchange closed. No brief scheduled.")
         return
     if args.send:
-        if dt.time(8, 57) <= now.time() < dt.time(9):
+        if dt.time(8, 54) <= now.time() < dt.time(9):
             start = now.replace(hour=9, minute=0, second=0, microsecond=0)
             time.sleep((start - now).total_seconds())
             now = dt.datetime.now(ET)
             if now.date() != start.date():
                 stop("Missed the trading day")
         if not dt.time(9) <= now.time() < dt.time(9, 30):
+            if os.getenv("GITHUB_ACTIONS") and db(
+                "morning_delivery?select=accepted_at&session_day=eq."
+                + str(now.date())
+                + "&accepted_at=not.is.null"
+            ):
+                record("Telegram already accepted today's brief. Late backup skipped.")
+                return
             stop("Outside the pre-open delivery window")
+    pulse = {}
     if args.snapshot:
         data = json.loads(args.snapshot.read_text())
     else:
-        data = {r["ticker"]: r["data"] for r in db("snapshot?select=ticker,data&ticker=neq._pulse")}
+        data = {r["ticker"]: r["data"] for r in db("snapshot?select=ticker,data")}
+        pulse = data.pop("_pulse", {})
         requested = {r["ticker"] for r in db("tickers?select=ticker")}
         if requested:
             data = {t: data.get(t, {}) for t in requested}
@@ -376,7 +510,15 @@ def main():
                 print("Calendar file unavailable")
     else:
         events, quotes = live_inputs(data, now)
-    text = render(data, now, previous, events, quotes)
+    text = render(
+        data,
+        now,
+        previous,
+        events,
+        quotes,
+        pulse,
+        live=not (args.snapshot or args.date or args.calendar),
+    )
     count = sum(fresh(s, previous) for s in data.values())
     record(f"Verified {count}/{len(data)} charts for the {previous} close.")
     if not all(fresh(data.get(t), previous) for t in BENCH):

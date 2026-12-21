@@ -1,5 +1,17 @@
 name: Premarket dashboard
 on:
+  workflow_call:
+    secrets:
+      SUPABASE_URL:
+        required: true
+      SUPABASE_SECRET_KEY:
+        required: true
+      SEC_USER_AGENT:
+        required: true
+    inputs:
+      clock_day:
+        type: string
+        required: true
   schedule:
     - cron: '50 8 * * 1-5'
       timezone: America/Toronto
@@ -13,6 +25,8 @@ jobs:
     if: vars.MARKET_REFRESH_ENABLED == 'true' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    env:
+      CLOCK_DAY: ${{ inputs.clock_day }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

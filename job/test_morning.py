@@ -114,7 +114,15 @@ class MorningTest(unittest.TestCase):
         self.assertIn("unavailable", brief.calendar([], NOW)[0])
 
     @patch("morning.live_inputs", return_value=(None, {}))
-    @patch("morning.db", side_effect=[[{"ticker": "SPY", "data": stock(etf=True)}], []])
+    @patch(
+        "morning.db",
+        side_effect=[
+            [{"ticker": "SPY", "data": stock(etf=True)}],
+            [],
+            [{"session_day": str(NOW.date())}],
+            None,
+        ],
+    )
     @patch(
         "morning.http",
         side_effect=[

@@ -1,5 +1,22 @@
 name: Morning brief
 on:
+  workflow_call:
+    secrets:
+      SUPABASE_URL:
+        required: true
+      SUPABASE_SECRET_KEY:
+        required: true
+      MORNING_BOT_TOKEN:
+        required: true
+      MORNING_CHAT_ID:
+        required: true
+    inputs:
+      clock_day:
+        type: string
+        required: true
+      check_only:
+        type: boolean
+        default: false
   schedule:
     - cron: '57 8 * * 1-5'  # Prepare dependencies before 9. The sender waits until 9 ET.
       timezone: America/Toronto
@@ -11,9 +28,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   brief:
-    if: github.event_name == 'workflow_dispatch' || (vars.MORNING_ENABLED == 'true' && github.run_attempt == 1)
+    if: (github.event_name == 'workflow_dispatch' && !inputs.clock_day) || (vars.MORNING_ENABLED == 'true' && github.run_attempt == 1)
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 11
+    env:
+      CLOCK_DAY: ${{ inputs.clock_day }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,6 +43,12 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          MORNING_BOT_TOKEN: ${{ github.event_name == 'schedule' && secrets.MORNING_BOT_TOKEN || '' }}
-          MORNING_CHAT_ID: ${{ github.event_name == 'schedule' && secrets.MORNING_CHAT_ID || '' }}
-        run: python job/morning.py ${{ github.event_name == 'schedule' && '--send' || '' }}
+          MORNING_BOT_TOKEN: ${{ (github.event_name == 'schedule' || inputs.clock_day != '') && secrets.MORNING_BOT_TOKEN || '' }}
+          MORNING_CHAT_ID: ${{ (github.event_name == 'schedule' || inputs.clock_day != '') && secrets.MORNING_CHAT_ID || '' }}
+          MODE: ${{ inputs.check_only && 'check' || (github.event_name == 'schedule' || inputs.clock_day != '') && 'send' || 'preview' }}
+        run: |
+          case "$MODE" in
+            check) python job/morning.py --check ;;
+            send) python job/morning.py --send ;;
+            preview) python job/morning.py ;;
+          esac

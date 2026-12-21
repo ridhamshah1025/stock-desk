@@ -68,8 +68,9 @@ class Automation(unittest.TestCase):
         deliver.assert_not_called()
 
     @patch.dict("os.environ", MORNING_BOT_TOKEN="FAKE", MORNING_CHAT_ID="123")
+    @patch("morning.claim", return_value=True)
     @patch("morning.http")
-    def test_inconclusive_telegram_receipt_never_retried(self, http):
+    def test_inconclusive_telegram_receipt_never_retried(self, http, claim):
         dest = {"type": "private", "id": 123}
         for response in [
             OSError("FAKE"),

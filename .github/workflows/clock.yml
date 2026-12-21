@@ -1,0 +1,36 @@
+name: Stock Desk clock
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        type: choice
+        required: true
+        default: check
+        options: [check, market, brief]
+      day:
+        description: Eastern session date (YYYY-MM-DD)
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  market:
+    if: github.ref == 'refs/heads/main' && inputs.task == 'market' && github.run_attempt == 1
+    uses: ./.github/workflows/market.yml
+    with:
+      clock_day: ${{ inputs.day }}
+    secrets:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+  brief:
+    if: github.ref == 'refs/heads/main' && inputs.task != 'market' && github.run_attempt == 1
+    uses: ./.github/workflows/morning.yml
+    with:
+      clock_day: ${{ inputs.day }}
+      check_only: ${{ inputs.task != 'brief' }}
+    secrets:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      MORNING_BOT_TOKEN: ${{ secrets.MORNING_BOT_TOKEN }}
+      MORNING_CHAT_ID: ${{ secrets.MORNING_CHAT_ID }}

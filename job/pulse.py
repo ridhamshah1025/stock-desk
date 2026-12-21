@@ -4,7 +4,7 @@ Saved as one extra row ('_pulse') in the snapshot table, so the nightly job and 
 stock rows are never touched. Every source is free: CNBC and MarketWatch RSS, Yahoo
 (per-stock headlines, hourly prices), Google News RSS
 (analyst calls), Forex Factory (this week's calendar) and FRED (actual results; needs
-the free FRED_API_KEY secret, otherwise actuals are left empty).
+the optional FRED_API_KEY). BLS, NY Fed, Fed Board and exchange hours work without a key.
 """
 
 import datetime as dt
@@ -20,6 +20,7 @@ import urllib.request
 import xml.etree.ElementTree as ET_XML
 
 import events
+import awareness
 from events import ET
 
 ROW = '_pulse'
@@ -77,7 +78,7 @@ FRED = {
     'Core CPI m/m': ('CPILFESL', 'mom', 'pct'),
     'CPI y/y': ('CPIAUCNS', 'yoy', 'pct'),
     'PPI m/m': ('PPIFIS', 'mom', 'pct'),
-    'Core PPI m/m': ('PPIFES', 'mom', 'pct'),
+    'Core PPI m/m': ('PPICOR', 'mom', 'pct'),
     'Retail Sales m/m': ('RSAFS', 'mom', 'pct'),
     'Core Retail Sales m/m': ('RSFSXMV', 'mom', 'pct'),
     'Import Prices m/m': ('IR', 'mom', 'pct'),
@@ -433,17 +434,82 @@ def actuals(econ, now, key, issues, fetch=fred_series):
             print(sid, type(ex).__name__, ex, file=sys.stderr)
 
 
-def calendar(now, key, issues, cached=()):
-    box = {'econ': list(cached)}
-    try:
-        events.refresh(box, lambda url, headers=None: json.loads(get(url)), now, next_week=True)
-    except Exception as e:
-        print('calendar', type(e).__name__, e, file=sys.stderr)
-    econ = box.get('econ') or []
-    if box.get('econCached') or not econ:
-        issues.append('Calendar refresh failed')
-    actuals(econ, now, key, issues)
-    return econ
+# Public BLS monthly series. Batch requests and match the observation period,
+# so last month's release cannot be presented as a newly reported number.
+BLS = {
+    "CPI m/m": "CUSR0000SA0", "Core CPI m/m": "CUSR0000SA0L1E", "CPI y/y": "CUUR0000SA0",
+    "PPI m/m": "WPSFD4", "Core PPI m/m": "WPSFD49104",
+    "Non-Farm Employment Change": "CES0000000001", "Unemployment Rate": "LNS14000000",
+    "Average Hourly Earnings m/m": "CES0500000003",
+}
+
+
+def bls_results(econ, now, fetch=None):
+    due = [r for r in econ if r["t"] in BLS and not r.get("act") and
+           r["d"] == str(now.date()) and r["time"] <= now.strftime("%H:%M")]
+    if not due:
+        return
+    if fetch is None:
+        def fetch(ids):
+            req = urllib.request.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/",
+                data=json.dumps({"seriesid":ids}).encode(),headers={"Content-Type":"application/json"})
+            with urllib.request.urlopen(req,timeout=6) as response:
+                return json.load(response)
+    response = fetch(sorted({BLS[r["t"]] for r in due}))
+    if response["status"] != "REQUEST_SUCCEEDED":
+        raise ValueError("BLS unavailable")
+    period = (now.date().replace(day=1)-dt.timedelta(days=1)).replace(day=1)
+    for series in response["Results"]["series"]:
+        for row in due:
+            if BLS[row["t"]] != series["seriesID"]:
+                continue
+            obs = {item["year"]+"-"+item["period"][1:]:float(item["value"])
+                   for item in series["data"] if item["value"] not in ("-", "", ".") and item["period"].startswith("M") and item["period"]!="M13"}
+            _, kind, how = FRED[row["t"]]
+            month = period.strftime("%Y-%m")
+            if not obs or max(obs)!=month:
+                continue
+            value = obs[month]
+            if kind!="level":
+                old = period.replace(year=period.year-1) if kind=="yoy" else period-dt.timedelta(days=1)
+                prior = obs.get(old.strftime("%Y-%m"))
+                if not prior:
+                    continue
+                value = value-prior if kind=="diff" else 100*(value/prior-1)
+            if math.isfinite(value):
+                row.update(act=fmt(value,how),actFor=str(period),actSource="BLS")
+
+
+def retain_results(rows, cached):
+    lookup = {(r["d"],r["time"],r["t"]):r for r in cached if r.get("act")}
+    for r in rows:
+        old = lookup.get((r["d"],r["time"],r["t"]))
+        if old:
+            r.update({k:old[k] for k in ("act","actFor","actSource") if k in old})
+
+
+def calendar(now, key, issues, prev):
+    cached = prev.get("econ",[])
+    box = {"econ":[r for r in cached if not r.get("source")], "econAt":prev.get("econAt")}
+    events.refresh(box, lambda url, headers=None: json.loads(get(url)), now)
+    if box.get("econCached"):
+        issues.append("Weekly calendar unavailable")
+    official, extra, gaps = awareness.official(now,get,prev.get("official",{}))
+    rows = awareness.merge(box["econ"],extra)
+    retain_results(rows,cached)
+    if key:
+        actuals(rows,now,key,issues)
+    attempted = prev.get("blsAt")
+    if any(r["t"] in BLS and not r.get("act") and r["d"]==str(now.date()) and
+           r["time"]<=now.strftime("%H:%M") for r in rows):
+        if not attempted or now-dt.datetime.fromisoformat(attempted)>=dt.timedelta(hours=1):
+            attempted = now.isoformat(timespec="minutes")
+            try:
+                bls_results(rows,now)
+            except Exception:
+                issues.append("BLS update unavailable")
+    return dict(econ=rows, econAt=box.get("econAt"), econCached=bool(box.get("econCached")),
+                official=official, extra=extra, calendarGaps=gaps, blsAt=attempted)
 
 
 def main():
@@ -454,7 +520,7 @@ def main():
     prev = db(f'snapshot?ticker=eq.{ROW}&select=data')
     prev = prev[0]['data'] if prev else {}
     issues = []
-    econ = calendar(now, os.environ.get('FRED_API_KEY'), issues, prev.get('econ', []))
+    schedule = calendar(now, os.environ.get('FRED_API_KEY'), issues, prev)
     fresh = news(watch, issues)
     nexts = {r['ticker']: r['next'] for r in db('snapshot?select=ticker,next:data->earn->next&ticker=neq._pulse')}
     pulse = {
@@ -462,8 +528,8 @@ def main():
         'items': merge(prev.get('items', []), [x for x in fresh if x['topic'] != 'Analyst'], now),
         'calls': merge(prev.get('calls', []), [x for x in fresh if x['topic'] == 'Analyst'], now, 24 * 7, MAX_CALLS),
         'hourly': hourly(issues) or prev.get('hourly', {}),
-        'econ': econ or prev.get('econ', []),
-        'econAt': now.isoformat(timespec='minutes') if econ else prev.get('econAt'),
+        **schedule,
+        'context': awareness.context(now, prev.get('context', {}), issues),
         'earn': earnings_now(nexts, now, prev.get('earn'), issues),
         'quotes': quotes(watch, now, prev.get('quotes'), issues),
     }
