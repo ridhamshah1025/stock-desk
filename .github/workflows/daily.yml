@@ -42,8 +42,8 @@ jobs:
       - if: ${{ !inputs.iv_only && (github.event.schedule != '7 * * * *' || steps.check.outputs.todo != '0') }}
         run: python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.MORNING_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.MORNING_CHAT_ID }}
 
       - name: Calculate annual IV scores
         if: inputs.iv_only || (!inputs.new_only && github.event.schedule != '7 * * * *') || steps.check.outputs.todo > 0
