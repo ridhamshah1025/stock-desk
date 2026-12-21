@@ -146,22 +146,94 @@ function priceDateWarning(t){
 const upcomingEarnings = max => TICK.filter(t => DATA[t].co?.next)
   .map(t => ({t, d: DATA[t].co.next, in: days(TODAY, DATA[t].co.next)}))
   .filter(e => e.in >= 0 && e.in <= max).sort((a, b) => a.d.localeCompare(b.d));
-const econ = () => { const P = window.__PULSE || {};
-  const use = P.econ?.length && (P.econAt || '') >= (DATA.SPY.econAt || '') ? P.econ : (DATA.SPY.econ || []);
-  return use.slice().sort((a, b) => (a.d + a.time).localeCompare(b.d + b.time)); };
+function calendarSnapshot(){
+  const p=window.__PULSE || {}, spy=DATA.SPY;
+  const primary=p.econ && (p.econAt||'')>=(spy.econAt||'') ? p : spy;
+  const rows=(primary.econ||[]).map(e=>({...e}));
+  // A newer SPY refresh may have only weekly forecasts. Keep supplemental dates.
+  if(primary===spy){
+    for(const r of p.econ||[]){
+      const same=rows.find(e=>e.d===r.d && e.time===r.time && e.t===r.t);
+      if(same) Object.assign(same,{why:r.why,act:r.act,actSource:r.actSource,actFor:r.actFor});
+      else if(r.source) rows.push(r);
+    }
+  }
+  return {rows:rows.sort((a,b)=>(a.d+a.time).localeCompare(b.d+b.time)),
+    at:primary.econAt, cached:primary.econCached || p.econCached, gaps:p.calendarGaps||[]};
+}
+const econ=()=>calendarSnapshot().rows;
+function scheduleStatus(){
+  const {at,cached,gaps}=calendarSnapshot();
+  const old=!at || Date.now()-Date.parse(at)>86400000;
+  return `<small class="calendar-status ${old||cached?'warn':'mute'}">Weekly forecast ${at?esc(newsTime(at)):'unavailable'}${cached||old?' · Check for changes':''}${gaps.length?' · Partial coverage for '+esc(gaps.join(', ')):''}</small>`;
+}
+function marketContext(){
+  const c=window.__PULSE?.context;
+  if(!c || c.day!==barDate('SPY')) return '';
+  const v=c.values?.['^VIX'], y=c.values?.['^TNX'], [best,worst]=c.sectors||[];
+  const cell=(title,value)=>`<div><small>${title}</small><b>${value}</b></div>`;
+  return `<div class="market-strip">${cell('VIX',v?f2(v.v):'—')}${cell('US 10-year',y?y.v.toFixed(2)+'%':'—')}
+    ${best?cell('Strongest ETF',esc(best[1])+' '+pct(best[0]))+cell('Weakest ETF',esc(worst[1])+' '+pct(worst[0])):''}</div>
+    <details class="context-help"><summary>${dayName(c.day)} close · What do these mean?</summary>
+    <p>VIX reflects the size of moves priced into S&amp;P 500 options over 30 days. It can rise on worries in either direction. The 10-year Treasury yield is a borrowing benchmark. Higher yields can pressure growth stocks.</p>
+    <p>Strongest and weakest compare one-day price changes across 11 US sector ETFs. These are saved Yahoo closes. A missing reading stays blank.</p></details>`;
+}
+function eventTime(e){return e.t==='NYSE closed'?'All day':e.time+' ET'}
+function calendarRows(rows){
+  return rows.map(e=>`<div class="release-row">
+    <div><b>${esc(relativeDay(e.d))}</b><small>${esc(eventTime(e))}</small></div>
+    <div><b>${e.impact==='High'?'<span class="priority">Key</span> ':''}${esc(e.t)}</b>
+    <small>${econLine(e)}</small>${e.why?'<p>'+esc(e.why)+'</p>':''}
+    <small>${esc(e.source||'Forex Factory')}${e.cached?' · Saved copy':''}</small></div></div>`).join('');
+}
+let calendarFilter='key';
+function setCalendarFilter(filter){
+  calendarFilter=filter;
+  const panel=$('.releases');
+  panel.outerHTML=releasePanel(econ());
+  $('.calendar-tabs .on').focus({preventScroll:true});
+}
+function releasePanel(ev){
+  const upcoming=ev.filter(e=>e.d>=TODAY), earlier=ev.filter(e=>e.d<TODAY).reverse();
+  const key=upcoming.filter(e=>e.impact==='High'||e.d===TODAY);
+  const filter=key.length?calendarFilter:'all';
+  return `<section class="card releases"><h2>US economic events</h2>
+    <div class="calendar-tabs">
+      ${key.length?['key','all'].map(f=>`<button aria-pressed="${filter===f}" class="${filter===f?'on':''}" onclick="setCalendarFilter('${f}')">${f==='key'?'Today &amp; key':'All events'}</button>`).join(''):''}
+      <button class="link" onclick="document.querySelector('.earnings-list').scrollIntoView()">Earnings ↓</button>
+    </div>
+    ${scheduleStatus()}
+    <details class="study-fold" id="calendar-sources"><summary>Verify releases</summary><div class="sources">
+      <a href="https://www.newyorkfed.org/research/calendars/nationalecon_cal" target="_blank" rel="noopener noreferrer">NY Fed</a>
+      <a href="https://www.bls.gov/schedule/" target="_blank" rel="noopener noreferrer">Jobs &amp; prices</a>
+      <a href="https://www.bea.gov/news/schedule" target="_blank" rel="noopener noreferrer">GDP &amp; PCE</a>
+      <a href="https://www.dol.gov/newsroom/economicdata/eta" target="_blank" rel="noopener noreferrer">Claims</a>
+      <a href="https://www.federalreserve.gov/newsevents/calendar.htm" target="_blank" rel="noopener noreferrer">Fed</a>
+      <a href="https://www.nyse.com/markets/hours-calendars" target="_blank" rel="noopener noreferrer">NYSE</a>
+    </div></details>
+    ${calendarRows(filter==='key'?key:upcoming)||'<p>No upcoming dates saved. Check the source calendars.</p>'}
+    ${earlier.length?'<details class="study-fold" id="recent-events"><summary>Earlier releases</summary>'+calendarRows(earlier)+'</details>':''}
+    <small>Key events include major US reports, Fed decisions and market closures. Times may change. BLS results use published series and may be revised. Some results are unavailable.</small></section>`;
+}
 const numOf = s => { const m = String(s ?? '').replace(/,/g, '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : null; };
 function econLine(e){
-  const fc = numOf(e.fc), act = numOf(e.act);
-  const vs = e.act && fc != null && act != null ? (act > fc ? ' · above forecast' : act < fc ? ' · below forecast' : ' · as forecast') : '';
-  const result = e.act ? `<b>${esc(e.act)}</b>${vs}` : eventPast(e) ? '<span class="mute">not in yet</span>' : '<span class="mute">not out yet</span>';
-  return `Expected ${esc(e.fc) || '—'} · Before ${esc(e.prev) || '—'} · Actual ${result}`;
+  if(e.source==='NYSE') return eventPast(e)&&e.t!=='NYSE closed'?'Time passed':'Market hours';
+  if(e.source) return eventPast(e)?'Time passed · verify at source':'Scheduled';
+  const fc=numOf(e.fc),act=eventPast(e)?numOf(e.act):null;
+  const vs=act!=null && fc!=null && String(e.fc).slice(-1).match(/[%KMB]/)?.[0]===String(e.act).slice(-1).match(/[%KMB]/)?.[0] ?
+    (act>fc?' · above forecast':act<fc?' · below forecast':' · as forecast'):'';
+  const result=act!=null?`<b>${esc(e.act)}</b>${vs} · ${esc(e.actSource||'FRED')} ${esc((e.actFor||'').slice(0,7))}`:
+    eventPast(e)?'Time passed · unverified':'Upcoming';
+  return [e.fc?'Expected '+esc(e.fc):'',e.prev?'Previous '+esc(e.prev):'',act!=null?'Reported '+result:result].filter(Boolean).join(' · ');
 }
 const dayName = d => new Date(d + 'T12:00').toLocaleDateString('en-US', {weekday:'short', month:'short', day:'numeric'});
 const eventPast = e => e.d < TODAY || (e.d === TODAY && e.time <= etTime);
 const relativeDay = d => d === TODAY ? 'Today' : days(TODAY,d) === 1 ? 'Tomorrow' : dayName(d);
 
 function eventPanel(){
-  const todays = econ().filter(e => e.d === TODAY);
+  const todays = econ().filter(e => e.d === TODAY).sort((a,b)=>Number(eventPast(a))-Number(eventPast(b)));
+  const top=todays.find(e=>!eventPast(e) && e.impact==='High') || todays.find(e=>!eventPast(e)) ||
+    econ().find(e=>e.d>TODAY && e.impact==='High');
   const conflicts = TICK.filter(dateConflict);
   const reports = upcomingEarnings(14).filter(e=>!dateConflict(e.t)).map(e => {
     const {session, label, call} = reportInfo(e.t);
@@ -171,7 +243,7 @@ function eventPanel(){
   });
   const recent = TICK.map(t => ({t, r: DATA[t].earn?.rows?.[0]}))
     .filter(x => x.r?.d && days(x.r.d, TODAY) >= 0 && days(x.r.d, TODAY) <= 7).sort((a, b) => b.r.d.localeCompare(a.r.d));
-  const later = econ().filter(e => e.d > TODAY).map(e => ({d:e.d, time:e.time, label:e.time + ' ET', title:e.t, impact:e.impact}));
+  const later = econ().filter(e => e.d > TODAY).map(e => ({d:e.d, time:e.time, label:eventTime(e), title:e.t, impact:e.impact}));
   const grouped = [];
   for (const e of later) {
     const prev = grouped.at(-1);
@@ -184,9 +256,11 @@ function eventPanel(){
   const todayReports = reports.filter(e => e.d === TODAY && todays.length);
   return `<section class="card agenda">
     <div class="section-head"><h2>What’s coming up</h2><button class="link" onclick="go('calendar')">Calendar →</button></div>
+    ${top?`<div class="next-release"><small>Watch · ${relativeDay(top.d)} · ${esc(eventTime(top))}</small><b>${esc(top.t)}</b>${top.why?'<small>'+esc(top.why)+'</small>':''}</div>`:''}
     ${todays.length || todayReports.length ? `<h3 class="sub">Today</h3>
       ${todayReports.map(e => `<button class="agenda-item" onclick="go('${e.t}')"><span>${esc(e.label)}</span><span><i class="event-dot"></i>${esc(e.title)}${e.call ? '<small>' + esc(e.call) + '</small>' : ''}</span></button>`).join('')}
-      ${todays.map(e => `<div class="agenda-item"><span>${esc(e.time)} ET</span><span>${e.impact === 'High' ? '<i class="event-dot hi"></i>' : ''}${esc(e.t)}<small>${econLine(e)}</small></span></div>`).join('')}` : ''}
+      ${todays.slice(0,4).map(e => `<div class="agenda-item"><span>${esc(eventTime(e))}</span><span>${e.impact === 'High' ? '<i class="event-dot hi"></i>' : ''}${esc(e.t)}<small>${econLine(e)}</small></span></div>`).join('')}` : ''}
+    ${todays.length>4?`<button class="link" onclick="go('calendar')">See all ${todays.length} events today →</button>`:''}
     ${recent.length ? `<h3 class="sub">Just reported</h3>
       ${recent.map(({t, r}) => `<button class="agenda-item" onclick="go('${t}')"><span>${t}<small>${dayName(r.d)}</small></span>
         <span>Expected ${num(r.est, 2)} · Got <b>${num(r.act, 2)}</b> ${r.sp == null ? '' : `<b class="${tone(r.sp)}">${r.sp >= 0 ? 'beat' : 'miss'}</b>`}
@@ -196,7 +270,7 @@ function eventPanel(){
       <span>${e.t ? '<i class="event-dot"></i>' : ''}${esc(e.title)}${e.call ? '<small>' + esc(e.call) + '</small>' : ''}</span></button>`).join('') ||
        '<p class="mute">No upcoming events in the saved calendar.</p>'}
     ${conflicts.length ? '<p class="warn">Check earnings dates · ' + conflicts.map(esc).join(', ') + '</p>' : ''}
-    <small>Economy: Forex Factory forecasts, actual results from FRED (St. Louis Fed) once published. Earnings within 14 days.</small>
+    ${scheduleStatus()}<small>Selected US events and watchlist earnings within 14 days. Check for unscheduled news.</small>
   </section>`;
 }
 
@@ -333,6 +407,7 @@ function calendarPage(){
   const conflicts = TICK.filter(dateConflict);
   const missing = TICK.filter(t=>!DATA[t].etf && (!DATA[t].co?.next || DATA[t].co.next < TODAY));
   return `<h1>Calendar</h1><div class="mute" style="margin:4px 0 16px">Eastern time · The saved schedule may be incomplete.</div>
+    ${releasePanel(ev)}
     ${conflicts.map(t=>`<p class="warn">Verify ${esc(t)} earnings · Conflicting dates ${esc(DATA[t].co.next)} and ${esc(DATA[t].earn.next.d)}</p>`).join('')}
     ${missing.length ? '<p class="mute">Next earnings unknown · ' + missing.map(esc).join(', ') + '</p>' : ''}
     <div class="card earnings-list"><h2>Next earnings</h2>
@@ -346,16 +421,7 @@ function calendarPage(){
       <div class="note">Saved Yahoo schedule · Call times are separate from earnings releases. Check the company for updates.</div></div>
     <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
       ${past.map(r => `<tr onclick="go('${r.t}')" style="cursor:pointer"><td><b>${r.t}</b></td><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
-    <div class="card scroll" style="margin-top:14px"><h2>US economic events</h2>
-      <div class="note">Forex Factory · ${DATA.SPY.econCached ? 'Refresh failed · ' : ''}${DATA.SPY.econAt ? 'Saved ' + esc(newsTime(DATA.SPY.econAt)) : 'Update time unknown'} · Actual results from FRED once published</div>
-      <div class="sources">Verify releases
-        <a href="https://www.bls.gov/schedule/" target="_blank" rel="noopener noreferrer">Jobs &amp; inflation</a>
-        <a href="https://www.bea.gov/news/schedule" target="_blank" rel="noopener noreferrer">GDP &amp; PCE</a>
-        <a href="https://www.dol.gov/newsroom/economicdata/eta" target="_blank" rel="noopener noreferrer">Claims</a>
-        <a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noopener noreferrer">Fed</a>
-      </div><table><tr><th>Day</th><th style="text-align:left">Time (NY)</th><th style="text-align:left">Event</th><th>Importance</th><th>Expected</th><th>Before</th><th>Actual</th></tr>
-      ${ev.map(e => `<tr><td>${dayName(e.d)}</td><td style="text-align:left">${esc(e.time)}${eventPast(e) ? '<div class="mute">Time passed</div>' : ''}</td><td style="text-align:left">${esc(e.t)}</td><td class="${e.impact === 'High' ? 'bad' : 'mid'}">${esc(e.impact)}</td><td>${esc(e.fc) || '—'}</td><td>${esc(e.prev) || '—'}</td><td>${e.act ? '<b>' + esc(e.act) + '</b>' : '—'}</td></tr>`).join('') || '<tr><td colspan="7" class="mute">Loads with the next nightly update.</td></tr>'}</table>
-      <div class="note">Selected US releases only. Actual = the official number on FRED (St. Louis Fed); some releases (ISM, Pending Home Sales, sentiment) have no free source and stay blank.</div></div>`;
+`;
 }
 
 // Each stock card opens a short preview, with a link to the full section.

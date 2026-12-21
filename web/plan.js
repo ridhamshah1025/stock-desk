@@ -19,20 +19,21 @@ function ivLevel(S, R){
   const hv = realMove(S), x = iv / hv, k = x < 0.9 ? 'low' : x > 1.2 ? 'high' : 'mid';
   return {k, why: `Options price a ${iv.toFixed(0)}% yearly move; the stock really moved ${hv.toFixed(0)}% lately.`};
 }
-const IVWORD = {low: ['Cheap', 'good'], mid: ['Normal', 'mid'], high: ['Expensive', 'bad']};
+const IVWORD = {low: ['Lower IV', 'mute'], mid: ['Mid-range IV', 'mid'], high: ['Higher IV', 'mute']};
 // Until IV rank exists, the word only compares with the stock's recent moves, so say that.
 const ivNote = R => R.rank != null ? '' : ' vs its recent moves';
 
 function idea(view, level){
+  if (!level) return {kind:'none',name:'Check the quote',why:'IV is unavailable. Compare the exact contract with its history first.'};
   const high = level === 'high';
   if (view === 'long') return {kind: 'leaps', name: 'Buy a long-dated call (LEAPS)', why: 'It follows the stock for 1 year or more and costs less than 100 shares.'};
   if (view === 'up') return high
-    ? {kind: 'sellput', name: 'Sell a cash-secured put', why: 'Options are expensive, so it is better to be the one paid. Only if you want to own the stock.'}
-    : {kind: 'call', name: 'Buy a call', why: 'You think it goes up and options are not expensive.'};
+    ? {kind: 'sellput', name: 'Sell a cash-secured put', why: 'Higher IV may raise the credit and reflect a larger downside risk. Only consider assignment if you can fund 100 shares.'}
+    : {kind: 'call', name: 'Buy a call', why: 'A call needs enough upside before expiry to cover time decay and the premium.'};
   if (view === 'down') return high
-    ? {kind: 'none', name: 'Bear call spread', why: 'Options are expensive, so buying a put costs too much. Pick the strikes at your broker.'}
-    : {kind: 'put', name: 'Buy a put', why: 'You think it goes down and options are not expensive.'};
-  return {kind: 'none', name: high ? 'Iron condor (two spreads)' : 'Skip it', why: high ? 'An advanced trade with four options. Skip it unless you have practised it.' : 'Sideways with cheap options leaves little to earn.'};
+    ? {kind: 'none', name: 'Bear call spread', why: 'Compare the credit with the loss on a rally. A higher IV also signals wider possible moves.'}
+    : {kind: 'put', name: 'Buy a put', why: 'A put needs a large enough drop before expiry. Check what happens if IV falls.'};
+  return {kind: 'none', name: high ? 'Iron condor (two spreads)' : 'Skip it', why: high ? 'An advanced trade with four options. Skip it unless you have practised it.' : 'If you expect a narrow range, compare the credit with the risk of a breakout.'};
 }
 
 // The suggested contract, in one shape for all trade types.
@@ -75,7 +76,7 @@ function planCard(t){
   const view = store.get('view:' + t, null), why = store.get('why:' + t, ''), wrong = store.get('wrong:' + t, '');
   const acc = store.get('acc', ''), risk = store.get('risk', 2), vol = stockIV(t), L = ivLevel(S,vol);
   const buttons = `<div class="tools" style="margin:0 0 8px">${VIEWS.map(([k, n]) => `<button class="${view === k ? 'on' : ''}" onclick="setPlan('view:${t}','${k}')">${n}</button>`).join('')}</div>`;
-  const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><p class="mute">Check the cost and risk before deciding. For example, a $100 call bought for $3 per share breaks even at $103 at expiry before fees. You can lose the entire premium.</p><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
+  const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><button class="link" onclick="practiceTicker='${t}';go('guide')">Learn options strategies →</button><p class="mute">Check the cost and risk before deciding. For example, a $100 call bought for $3 per share breaks even at $103 at expiry before fees. You can lose the entire premium.</p><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
   if (!view) return head + `<div class="note">Pick one and the card fills in. "I don't know" means no trade.</div></div>`;
 
   const I = idea(view, L.k), K = contract(S, I.kind), level = L.k ? IVWORD[L.k] : ['Unknown', 'mid'];
@@ -359,4 +360,165 @@ function studyGuide(){
       ${i>=1&&i<=4?links('/examples/ch'+(i+1),'Examples'):''}</div></details>`).join('')}
     <div class="study-links">${links('/charts','Charts')}${links('/bonus/2','Ideas')}${links('/bonus/3','Checklist')}${links('/toolkit','Workbook')}${links('/exam','Exam intro')}</div>
   </details>`;
+}
+
+// Original practice cases on one imaginary $100 stock. Reuse the stock payoff engine.
+// Each leg is [signed size + type, strike, premium, days]. Same-date cases use 30 days.
+const OPTION_LESSONS = [
+  ['Long call','up','You expect a rise before a specific date. A call gives you the right to buy at the strike.',
+   'Time works against you. Even a small rise can lose money if it fails to cover the premium.',[['1C',100,4]]],
+  ['Long put','down','You expect a drop. A put gives you the right to sell at the strike.',
+   'The fall must be big enough, soon enough. A bounce or a fall in IV can hurt before expiry.',[['1P',100,4]]],
+  ['LEAPS call','up','Your idea could take over a year. A lower strike gives the call more value from the shares themselves.',
+   'More time costs more. A long delay or falling IV can hurt. You get no dividends and can lose the premium.',[['1C',85,22,540]]],
+  ['Bull call spread','up','You see a rise toward $110. Sell the higher call to lower the entry cost.',
+   'You give up gains above $110. The sold call can be assigned early.',[['1C',100,5],['-1C',110,2]]],
+  ['Bear put spread','down protect','You see a fall toward $90. Sell the lower put to reduce the cost.',
+   'Gains stop below $90. If used as a hedge, your shares can keep falling. The example shows the options alone.',[['-1P',90,2],['1P',100,5]]],
+  ['Bull put spread','up flat','You think the stock will hold above $95. Sell a put and buy a lower put to limit the downside.',
+   'A gap below $90 can cost more than the credit. Keep both legs together and plan for early assignment.',[['1P',90,1],['-1P',95,2.5]]],
+  ['Bear call spread','down flat','You think $105 will hold as a ceiling. Sell a call and buy the higher call for protection.',
+   'A rally above $110 can cause the maximum expiry loss. The sold call may be assigned early.',[['-1C',105,2.5],['1C',110,1]]],
+  ['Cash-secured put','up flat','You would happily own 100 shares at $95. Set aside $9,500 before selling this put.',
+   'You may have to buy at $95 even after a crash. The credit only cushions a small part of that drop.',[['-1P',95,2]]],
+  ['Covered call','flat up','You own 100 shares and would sell them at $105. Collect a premium for making that commitment.',
+   'A rally may take your shares away. You still bear nearly the whole downside of the shares.',[['-1C',105,2]],100],
+  ['Protective put','protect down','You own shares and want a temporary floor under them, for example through earnings.',
+   'Insurance costs money and expires. A high IV can make that protection expensive.',[['1P',95,2]],100],
+  ['Collar','protect flat','Protect shares with a put. Help pay for it by promising to sell the shares at a higher price.',
+   'The floor and ceiling only apply while both legs are in place. Early assignment can remove your shares.',[['1P',95,3],['-1C',110,2]],100],
+  ['Long straddle','big','You expect a large move either way. Buy a call and a put at the same strike.',
+   'You pay twice. A small move or falling IV after news can hurt both sides together.',[['1P',100,4],['1C',100,4]]],
+  ['Long strangle','big','You expect a very large move. Two different strikes lower the cost in this example.',
+   'You need a bigger move than with the straddle example. Both options can expire worthless.',[['1P',95,2],['1C',105,2]]],
+  ['Iron condor','flat','You expect a range. Sell the inner put and call, then buy protection farther out.',
+   'A large move either way hurts. Four bid–ask spreads and early assignment can change the outcome.',[['1P',90,1],['-1P',95,2],['-1C',105,2],['1C',110,1]]],
+  ['Call butterfly','flat','You expect a finish close to $100. Sell two middle calls and buy one call on each side.',
+   'The best outcome requires a very precise finish. Either short call can be assigned.',[['1C',90,12],['-2C',100,5],['1C',110,1]]],
+  ['Calendar spread','flat','You expect little movement at first. Sell the near call and keep a later call at the same strike.',
+   'A large early move or a drop in the later IV can hurt. The short call may be assigned first.',[['-1C',100,3,30],['1C',100,6,90]]],
+  ['Diagonal spread','up flat','You expect a slow rise. Buy a later, lower-strike call and sell a nearer, higher-strike call.',
+   'The two calls change value differently. A fast rally can trigger assignment while the later call is still open.',[['1C',90,13,120],['-1C',105,2,30]]],
+  ['Naked call','risk','Risk example only. A seller promises shares at $105 without owning them or a protective call.',
+   'Loss has no upper limit. At $150 the $200 credit leaves a $4,300 loss. Compare a bear call spread instead.',[['-1C',105,2]]]
+];
+const outlooks={up:'Up',down:'Down',flat:'Sideways',big:'Big move either way',protect:'Protect shares',risk:'Uncovered risk',all:'All strategies'};
+let learnView='up', lessonIndex=0, practiceTicker='', practicePrice=102, practiceIV=30;
+function optionSchool(){
+  const choices=TICK.filter(t=>DATA[t]?.opt?.atm);
+  return `<section class="card options-school" id="strategies">
+    <h1>Learn options</h1>
+    <p>Start with your idea. How far might the stock move, and by when?</p>
+    <details class="study-fold"><summary>Start here · Calls, puts and IV</summary>
+      <p>A <b>call</b> lets the buyer buy shares at a set price, the strike. A <b>put</b> lets the buyer sell there. The buyer pays a premium. The seller collects it and can be required to deliver shares or buy them, even before expiry.</p>
+      <p><b>High IV</b> means options price in larger swings. Earnings, a court ruling or market stress can raise uncertainty. Higher IV usually raises the price of both calls and puts if other inputs stay fixed. A drop after news can hurt a buyer even when the stock moves the right way.</p>
+      <p><b>Low IV</b> means smaller swings are priced in. Buying may cost less, but the stock can sit still as time runs out. A high premium can reflect real danger for a seller.</p>
+      <p>Compare similar expiries for the same stock. If IV ranged from 20% to 60%, today’s 30% gives a rank of 25 out of 100. Percentile counts how often IV was lower. A raw IV of 50% can be high for one stock and low for another.</p>
+      <p>IV measures the size of possible moves in either direction. At $100 and 30% IV, a rough 30-day move is ±$8.60. Compare that with what your idea needs. Price can move beyond that range.</p>
+      <p>Before entry, check the catalyst, the exact expiry, the bid and ask, your exit and the dollar loss you can handle. If the idea is unclear, waiting is an option.</p>
+    </details>
+    <details class="study-fold" id="iv-lab"><summary>What if IV falls after earnings?</summary>
+      <p>Imagine paying $5.88 for a $100 call with 30 days left. The stock rises from $100 to $102 overnight. Drag IV down to see how you could still lose money.</p>
+      <label>IV after the report <output id="iv-demo-value">25%</output><input type="range" min="10" max="90" id="iv-demo" value="25" oninput="showIVDemo(+this.value)"></label>
+      <div id="iv-demo-result" aria-live="polite">${ivDemo(25)}</div>
+      <p class="mute">One contract · 29 days left · Black–Scholes estimate at 4% with no dividends, fees or early exercise. The premium can fall to zero.</p>
+    </details>
+    <div class="school-inputs">
+      <label>My outlook<select class="field" id="learn-view" onchange="changeOutlook(this.value)">${Object.entries(outlooks).map(([k,v])=>`<option value="${k}" ${k===learnView?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label>Strategy<select class="field" id="learn-strategy" onchange="lessonIndex=+this.value;showLesson()">${lessonOptions()}</select></label>
+    </div>
+    <div id="lesson">${lessonBody()}</div>
+    <details class="study-fold" id="apply-lesson"><summary>Check a stock’s IV and earnings</summary>
+      <label>Stock<select id="learn-ticker" class="field" onchange="practiceTicker=this.value;showStockLesson()">
+        <option value="">Choose a stock</option>${choices.map(t=>`<option ${t===practiceTicker?'selected':''}>${esc(t)}</option>`).join('')}</select></label>
+      <div id="lesson-stock">${stockLesson()}</div>
+    </details>
+    <details class="study-fold"><summary>How the wheel works</summary>
+      <p>Start with cash for 100 shares. Sell a cash-secured put only at a price you would accept. If assigned, you own the shares. A covered call can then commit you to sell them. A falling stock can lose far more than both credits. A call below your cost can lock in a loss.</p>
+    </details>
+    <small>Practice only. Review the <a href="https://www.optionseducation.org/strategies/all-strategies-en?page=1" target="_blank" rel="noopener noreferrer">OIC strategy library ↗</a> and the course below.</small>
+  </section>`;
+}
+function ivDemo(iv){
+  const value=modelPremium(102,100,iv,29,false);
+  return `<p>Estimated call price <b>${dollars(value)}</b> · change per contract <b class="${tone(value-5.88)}">${gain((value-5.88)*100)}</b></p>`;
+}
+function showIVDemo(iv){
+  $('#iv-demo-value').textContent=iv+'%';
+  $('#iv-demo-result').innerHTML=ivDemo(iv);
+}
+function lessonOptions(){
+  return OPTION_LESSONS.map(([name,tags],i)=>learnView==='all'||tags.split(' ').includes(learnView)?
+    `<option value="${i}" ${i===lessonIndex?'selected':''}>${name}</option>`:'').join('');
+}
+function changeOutlook(view){
+  learnView=view;
+  const select=$('#learn-strategy');
+  select.innerHTML=lessonOptions();
+  lessonIndex=+select.value;
+  showLesson();
+}
+function showLesson(){
+  $('#lesson').innerHTML=lessonBody();
+  showStockLesson();
+}
+function lessonBody(){
+  const [name,,why,risk,trades,basis]=OPTION_LESSONS[lessonIndex];
+  const legs=trades.map(([c,strike,premium,d=30])=>({n:parseInt(c),put:c.endsWith('P'),strike,premium,days:d}));
+  const p=payoffs(legs,basis,practiceIV);
+  const target=p.value(practicePrice);
+  const line=(label,value)=>`<div class="q"><span>${label}</span><b>${value}</b></div>`;
+  return `<h2>${name}</h2><p>${why}</p>
+    <div class="lesson-example">
+      <small>Example · Stock starts at $100${basis?' · Own 100 shares at $100':''}</small>
+      ${legs.map(l=>line((l.n>0?'Buy':'Sell')+' '+Math.abs(l.n)+' × $'+l.strike+(l.put?' put':' call'),l.days+' days · $'+f2(l.premium))).join('')}
+      ${line(p.debit>=0?'Total premium paid':'Total premium received',dollars(Math.abs(p.debit)*100))}
+      ${p.mixed?`<label>Later call IV at first expiry · ${practiceIV}%<input aria-label="Later call IV" type="range" min="10" max="100" value="${practiceIV}" oninput="practiceIV=+this.value;updateExample()"></label>`:
+      line('Breakeven at expiry',p.roots.map(x=>dollars(+x)).join(' / ')||'—')+line('Maximum loss',isFinite(p.loss)?dollars(p.loss):'Unlimited')}
+      <label>Stock at ${p.mixed?'first ':''}expiry · $${practicePrice}<input aria-label="Stock at expiry" type="range" min="50" max="150" value="${practicePrice}" oninput="practicePrice=+this.value;updateExample()"></label>
+      <div aria-live="polite" class="lesson-profit">${p.mixed?'Estimated result':'Profit or loss'} <b class="${tone(target)}">${gain(target)}</b></div>
+      <small>Premiums per share · 100 shares per contract · before fees. ${p.mixed?'Later call modeled at 4% interest with no dividends. Its value can change.':'Assumes all legs held to expiry.'}</small>
+    </div>
+    <p><b>What can go wrong?</b> ${risk}</p>`;
+}
+function updateExample(){
+  // Preserve the actual range controls while the user drags or uses arrow keys.
+  const next=document.createElement('div');
+  next.innerHTML=lessonBody();
+  const labels=next.querySelectorAll('label');
+  $('#lesson').querySelectorAll('label').forEach((el,i)=>el.firstChild.data=labels[i].firstChild.data);
+  $('#lesson .lesson-profit').innerHTML=next.querySelector('.lesson-profit').innerHTML;
+}
+function stockLesson(){
+  const t=practiceTicker,s=DATA[t];
+  if(!s?.opt) return '';
+  const v=stockIV(t), [name]=OPTION_LESSONS[lessonIndex];
+  const kind=payoffTypes[name]?'payoff':name==='Naked call'?null:'checker';
+  const read=v.rank==null?'No usable IV rank.':`${ivLevel(s,v).why} ${v.rank<25?'Low in this range. Check if the move can cover the premium.':v.rank>50?'Upper half of this range. Check for an event and a possible IV drop.':'Compare the premium with the size of your expected move.'}`;
+  return `<p><b>${esc(t)} · 90-day IV ${v.iv==null?'unavailable':num(v.iv)+'%'}</b>${v.iv!=null?' · '+esc(v.at):''}</p>
+    <p>${read}</p>${v.move!=null?`<p>Estimated 90-day move ±${dollars(v.move)}. Your example above still uses a fictional $100 stock.</p>`:''}
+    ${s.etf?'':`<p>Earnings · ${!dateConflict(t)&&s.co?.next>=TODAY?dayName(s.co.next)+' · '+reportText(t):'Verify date and time'}</p>`}
+    ${kind?`<button class="primary" onclick="practiceContract()">Open ${esc(t)} ${kind==='checker'?'option checker':'payoff tool'}</button>`:''}
+    <p class="mute">Use your broker’s quotes for the exact strikes and dates. The calculator cannot place orders.</p>`;
+}
+function showStockLesson(){ $('#lesson-stock').innerHTML=stockLesson(); }
+function practiceContract(){
+  const [name]=OPTION_LESSONS[lessonIndex];
+  go(practiceTicker);
+  jumpStockSection('options');
+  const panel=$(payoffTypes[name]?'#payoff':'#checker');
+  panel.open=true;
+  if(payoffTypes[name]){
+    $('#pf_type').value=name;
+    payoffFields();
+  }else{
+    $('#oc_side').value=name==='Long put'?'put':'call';
+    editChecker($('#oc_side').closest('.checker-fields'),$('#oc_side'));
+    if(name==='LEAPS call'){
+      $('#oc_expiry').value=DATA[cur].opt.iv1yExp>TODAY?DATA[cur].opt.iv1yExp:'';
+      $('#oc_iv').value='';
+      checkOption();
+    }
+  }
+  panel.scrollIntoView({block:'start'});
 }

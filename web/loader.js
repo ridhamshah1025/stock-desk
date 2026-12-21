@@ -122,6 +122,6 @@
     window.__PULSE = p;
     if (window.applyLiveEarn) applyLiveEarn(window.__DATA, p);
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-    if (!typing && typeof cur !== 'undefined' && ['home', 'stocks'].includes(cur)) render();
+    if (!typing && typeof cur !== 'undefined' && ['home', 'stocks', 'calendar'].includes(cur)) render();
   }, 5 * 60 * 1000);
 })();

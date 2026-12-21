@@ -244,7 +244,7 @@ function optionSummary(t){
   return qcard('Option prices', V.opt, [['IV, 90 days', num(stockIV(t).iv), cls(-stockIV(t).iv, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
       ['Under / over 50', ivComparison(stockIV(t).iv), ivTone(stockIV(t).iv)],
       ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
-    'IV under 35 = calm, 35 to under 50 = normal, 50 or more = high on this screen. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
+    'The 35% and 50% lines are personal filters. Compare IV with the stock’s history. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
 }
 function cards(t){
   const S = DATA[t], C = S.co, V = verdicts(t);
@@ -493,7 +493,7 @@ function tLeo(t){
 const BEFORE = [
   ['Company', [['why','Why should this company make money? One sentence.'],['must','What has to happen for the stock to go up?'],['wrong','What could go wrong? Name the biggest risk.'],['paying','What am I paying for it? (P/E vs its own history, analyst target)'],['why_down','If it fell a lot: do I know why EPS or the price fell? (value trap)']]],
   ['Chart', [['confirm','Confirmed: a close past the level, then a close past the breakout candle\'s high'],['knife','Not a falling knife (no higher low yet = wait)'],['stretch','Not stretched far above the 21 EMA'],['levels','I know my support (stop) and resistance (target) before I buy']]],
-  ['Options (LEAPS)', [['hold','I would own this stock as shares'],['ivok','IV under 50, or I accept paying more'],['earn','I know the next earnings date (IV drops after it)'],['be','I know the break-even and how much the stock must rise'],['spread','Bid–ask spread under about 5%']]],
+  ['Options (LEAPS)', [['hold','I would own this stock as shares'],['ivok','I compared IV with this stock’s own history'],['earn','I know when earnings are and how an IV drop could hurt'],['be','I know the break-even and how much the stock must rise'],['spread','Bid–ask spread under about 5%']]],
   ['Money', [['risk','Loss if wrong is 0.5–1% of my account'],['job','This money is not needed within a year'],['r2','Target is at least 2× the risk']]]];
 function checklist(t){
   const saved = store.get('before:' + t, {});
@@ -593,8 +593,8 @@ const LEARN = {
     ['Bottoming tail (extra clue)', 'A long lower wick at support with big volume: buyers stepped in.', pic(`${lv(80, 'var(--up)', 'support')}${cd(40, 30, 45, 24, 52)}${cd(75, 45, 62, 40, 68)}${cd(110, 62, 55, 50, 97)}${cd(145, 55, 42, 36, 60)}${cd(180, 42, 28, 24, 46)}<rect x="104" y="103" width="12" height="7" fill="var(--blue)"/>${tx(122, 108, 'big volume', 'start')}`)]]],
   'Options (LEAPS)': ['Option fair?', [
     ['Break-even', 'Strike + premium. The stock must pass it for you to profit at expiry.', pic(`<line x1="8" y1="65" x2="232" y2="65" stroke="var(--line)"/>${ln('10,88 100,88', 'var(--dn)')}${ln('100,88 145,65', 'var(--dn)')}${ln('145,65 215,28', 'var(--up)')}${tx(100, 103, 'strike 100')}${tx(150, 55, 'break-even 120', 'end')}${tx(10, 76, 'loss = premium 20', 'start')}`)],
-    ['IV = how expensive', 'Under 50: cheaper options. Over 50: you pay much more.', pic(`<rect x="15" y="48" width="105" height="16" fill="var(--up)"/><rect x="122" y="48" width="103" height="16" fill="var(--dn)"/>${tx(121, 38, '50')}${tx(65, 82, 'cheaper')}${tx(175, 82, 'expensive')}`)],
-    ['Earnings', 'IV climbs before the report and drops right after, even if the stock is flat.', pic(`${ln('10,80 60,70 110,48 140,22', 'var(--blue)')}${ln('140,22 148,82 230,80', 'var(--blue)')}<line x1="144" y1="10" x2="144" y2="95" stroke="var(--dn)" stroke-dasharray="3 3"/>${tx(144, 107, 'earnings day')}${tx(20, 60, 'IV', 'start')}`)]]],
+    ['IV and price', 'Higher IV raises the premium when other inputs stay fixed. Compare IV with this stock’s history.', pic(`<rect x="15" y="48" width="105" height="16" fill="var(--up)"/><rect x="122" y="48" width="103" height="16" fill="var(--dn)"/>${tx(121, 38, 'Implied volatility')}${tx(65, 82, 'lower IV')}${tx(175, 82, 'higher IV')}`)],
+    ['Earnings', 'IV can climb before the report and drop right after, even if the stock is flat.', pic(`${ln('10,80 60,70 110,48 140,22', 'var(--blue)')}${ln('140,22 148,82 230,80', 'var(--blue)')}<line x1="144" y1="10" x2="144" y2="95" stroke="var(--dn)" stroke-dasharray="3 3"/>${tx(144, 107, 'earnings day')}${tx(20, 60, 'IV', 'start')}`)]]],
   Money: ['Risk small?', [
     ['Risk 1% a trade', '$10,000 account: lose at most $100 if the stop is hit.', pic(`<rect x="15" y="45" width="210" height="22" rx="4" fill="var(--grid)"/><rect x="15" y="45" width="6" height="22" fill="var(--dn)"/>${tx(120, 34, 'account $10,000')}${tx(15, 86, '1% = $100', 'start')}`)],
     ['Target at least 2 × risk', 'Risk $1 to make $2. Then you can be wrong more often than right.', pic(`${bar(60, 28, 'var(--dn)', 'risk')}${bar(150, 56, 'var(--up)', 'reward')}${tx(73, 52, '$1')}${tx(163, 24, '$2')}`)]]]};
@@ -605,11 +605,11 @@ const why = {why:'If you can\'t say it in one sentence, you are buying a story, 
     why_down:'Price = P/E × EPS. A low P/E after a drop can mean EPS is about to fall more (value trap, Leo).',
     confirm:'A touch is not a break. Wait for a daily close past the level, then a close past the breakout candle\'s high (Discord, DDI).', knife:'Falling knife = keeps making lower lows. Wait for a higher low or treat it as a small long-term buy only (Discord).',
     stretch:'Far above the 21 EMA = late. The owner takes some profit there instead of buying (Discord).', levels:'Write the stop (support) and target (resistance) before you buy, not after (DDI R framework).',
-    hold:'LEAPS are leverage on a stock. Only use them on a company you would hold as shares (DDI).', ivok:'High IV = you pay more for the same option. Under 50 is the line you asked for.',
+    hold:'LEAPS are leverage on a stock. Only use them on a company you would hold as shares (DDI).', ivok:'A raw IV of 50% is a personal filter. Compare the same stock and a similar expiry over time.',
     earn:'IV can fall after earnings. An option can lose value even if the stock is flat.', be:'Break-even = strike + premium at expiry. Know how far the stock must go.',
     spread:'A wide bid–ask spread is a cost you pay twice: in and out.', risk:'Risk 0.5–1% of the account a trade, so 10 losses in a row still leave you in the game (DDI).',
     job:'Money you need within a year should not be in stocks (Leo).', r2:'A 2× target means you can be wrong more than half the time and still be fine (DDI).'};
-  return `${studyGuide()}<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
+  return `${optionSchool()}${studyGuide()}<h1>Before you invest</h1><div class="mute" style="margin:4px 0 16px">4 questions, in order. A "no" means wait. The pictures are made-up examples.</div>
     <div class="steps">${BEFORE.map(([g], i) => `<button class="card step" onclick="learnGo(${i})"><span class="num">${i + 1}</span><b>${LEARN[g][0]}</b><span class="mute">${g}</span></button>`).join('')}</div>
     ${BEFORE.map(([g, items], i) => `<h2 class="sec" id="learn${i}"><span class="num" style="margin:0">${i + 1}</span>${LEARN[g][0]}</h2>
       <div class="pics">${LEARN[g][1].map(([h, p, svg]) => `<div class="card">${svg}<h2>${h}</h2><div class="mute">${p}</div></div>`).join('')}</div>

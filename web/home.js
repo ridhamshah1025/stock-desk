@@ -91,6 +91,7 @@ function marketCard(){
     <div class="mcharts">${marketChart('SPY')}${marketChart('QQQ')}</div>
     <small class="mlegend"><i class="sw" style="border-color:var(--blue)"></i>50-day average <i class="sw" style="border-color:var(--gold)"></i>200-day average ·
       ${hourly ? 'Hourly prices, last 5 sessions (Yahoo, about 15 min late)' : 'Daily closes'} · Trend: Up = above both averages, Down = below both, Mixed = between</small>
+    ${marketContext()}
   </section>`;
 }
 function setMR(r){
