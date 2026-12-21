@@ -1,0 +1,449 @@
+"""Options desk: the whole options routine run on one stock, every night.
+
+Idea (direction + reason) -> IV level -> strategy -> contract -> earnings -> liquidity -> market ->
+size and exits. Rules are common options practice written in our own words. It is a process,
+not a tested edge: the paper log measures it. Option quotes stay in memory; only the picks are saved.
+"""
+import datetime as dt
+import math
+
+RATE = 0.04
+SELL = (30, 45, 38, 21)        # selling premium: days min, max, aim, shortest allowed when dodging earnings
+BUY = (60, 90, 75, 45)         # buying: days min, max, aim, shortest allowed when dodging earnings
+MIN_OI = 500
+MAX_SPREAD = 0.10              # bid-ask gap as a share of the mid price
+CHEAP, DEAR = 25, 50           # IV rank bands
+
+
+def ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def delta(spot, strike, days, iv, call):
+    if not (spot and strike and days > 0 and iv and iv > 0):
+        return None
+    t = days / 365
+    d1 = (math.log(spot / strike) + (RATE + iv * iv / 2) * t) / (iv * math.sqrt(t))
+    return ncdf(d1) if call else ncdf(d1) - 1
+
+
+def chance_above(spot, level, days, iv):
+    """Rough chance the stock ends above `level` at expiry (lognormal, IV as the spread of outcomes)."""
+    if level <= 0:
+        return 1.0
+    t = days / 365
+    d2 = (math.log(spot / level) + (RATE - iv * iv / 2) * t) / (iv * math.sqrt(t))
+    return ncdf(d2)
+
+
+# ---------- 1. direction and the level that proves the idea wrong ----------
+
+def daily_trend(c):
+    if len(c) < 200:
+        return None
+    a50, a200 = sum(c[-50:]) / 50, sum(c[-200:]) / 200
+    return 'Up' if c[-1] > a50 and c[-1] > a200 else 'Down' if c[-1] < a50 and c[-1] < a200 else 'Mixed'
+
+
+def levels(d):
+    """Nearest support below and resistance above, from daily then weekly zones."""
+    px = d['c'][-1]
+    zones = list(d.get('zones') or []) + list((d.get('weekly') or {}).get('zones') or [])
+    below = [z for z in zones if z['hi'] < px]
+    above = [z for z in zones if z['lo'] > px]
+    sup = max(below, key=lambda z: z['hi'], default=None)
+    res = min(above, key=lambda z: z['lo'], default=None)
+    return sup, res
+
+
+def direction(d):
+    c, h, l = d['c'], d['h'], d['l']
+    px = c[-1]
+    week = ((d.get('weekly') or {}).get('momentum') or '').lower()
+    day = daily_trend(c)
+    sup, res = levels(d)
+    hi40, lo40 = max(h[-40:]), min(l[-40:])
+    width = (hi40 - lo40) / px
+    out = {'week': week or None, 'day': day, 'support': sup and sup['lo'], 'resistance': res and res['hi']}
+    if d.get('knife'):
+        return dict(out, bucket="Don't know", why='Falling fast (falling knife): wait for it to settle')
+    if week == 'up' and day == 'Up':
+        wrong = sup['lo'] if sup else min(l[-20:])
+        return dict(out, bucket='Up', wrong=round(wrong, 2), why='Weekly and daily trend up')
+    if week == 'down' and day == 'Down':
+        wrong = res['hi'] if res else max(h[-20:])
+        return dict(out, bucket='Down', wrong=round(wrong, 2), why='Weekly and daily trend down')
+    atr = d.get('atr') or 0
+    if width <= max(0.10, 5 * atr / px):
+        return dict(out, bucket='Range', lo=round(lo40, 2), hi=round(hi40, 2),
+                    why=f'Held between ${lo40:,.2f} and ${hi40:,.2f} for 40 days')
+    return dict(out, bucket="Don't know", why=f'Weekly trend {week or "unclear"}, daily {(day or "unclear").lower()}: they disagree')
+
+
+# ---------- 2. the reason: facts from the data we already have ----------
+
+def facts(d, today):
+    """Each fact: text and lean (+1 bullish, -1 bearish, 0 information only)."""
+    out = []
+    c, l, v, va = d['c'], d['l'], d['v'], d.get('vavg') or []
+    px, n = c[-1], len(c)
+    add = lambda text, lean: out.append({'t': text, 'lean': lean})
+    if d.get('e200') and d['e200'][-1]:
+        add(f"{'Above' if px > d['e200'][-1] else 'Below'} its 200-day average (${d['e200'][-1]:,.2f})",
+            1 if px > d['e200'][-1] else -1)
+    sup, res = levels(d)
+    if sup and min(l[-5:]) <= sup['hi'] * 1.02 and px > sup['hi']:
+        add(f"Held support near ${sup['hi']:,.2f} this week", 1)
+    if d.get('group') == 'breakout':
+        add('Broke above its falling trendline', 1)
+    if d.get('status') == 'failed':
+        add('Trendline breakout failed', -1)
+    if va:
+        for i in range(max(1, n - 3), n):
+            ratio = v[i] / va[i] if va[i] else 0
+            if ratio >= 1.5:
+                up = c[i] > c[i - 1]
+                add(f"Volume {ratio:.1f}× normal on a{'n up' if up else ' down'} day", 1 if up else -1)
+                break
+    for x in d.get('divs') or []:
+        if 0 <= n - 1 - (x['b'] + 5) < 20:
+            add(f"RSI {'bullish' if x['kind'] == 'Bull' else 'bearish'} divergence", 1 if x['kind'] == 'Bull' else -1)
+            break
+    if d.get('e8') and d.get('e21'):
+        add('8-day average above the 21-day' if d['e8'][-1] > d['e21'][-1] else '8-day average below the 21-day',
+            1 if d['e8'][-1] > d['e21'][-1] else -1)
+    pos = d.get('pos52')
+    if pos is not None and pos >= 0.9:
+        add('Near its 1-year high', 1)
+    elif pos is not None and pos <= 0.1:
+        add('Near its 1-year low', -1)
+    if d.get('perf3') is not None and d.get('spy3') is not None:
+        gap = d['perf3'] - d['spy3']
+        if abs(gap) >= 5:
+            add(f"{'Beat' if gap > 0 else 'Lagged'} SPY by {abs(gap):.0f}% over 3 months", 1 if gap > 0 else -1)
+    for m in d.get('market') or []:
+        if m['k'] not in ('SPY', 'QQQ') and m.get('t') in ('Up', 'Down'):
+            add(f"Its sector ({m['k']}) is trending {m['t'].lower()}", 1 if m['t'] == 'Up' else -1)
+    co = d.get('co') or {}
+    rows = [r for r in (d.get('earn') or {}).get('rows', []) if r.get('act') is not None and r.get('est') is not None][:5]
+    if len(rows) >= 4:
+        beats = sum(r['act'] > r['est'] for r in rows)
+        if beats >= 4 or beats <= 1:
+            add(f'Beat profit estimates in {beats} of the last {len(rows)} reports', 1 if beats >= 4 else -1)
+    q = (co.get('q') or [{}])[-1]
+    if q.get('yoy') is not None and (q['yoy'] >= 15 or q['yoy'] < 0):
+        add(f"Sales {'up' if q['yoy'] >= 0 else 'down'} {abs(q['yoy']):.0f}% from a year ago", 1 if q['yoy'] >= 15 else -1)
+    tgt = (co.get('target') or {}).get('targetMeanPrice')
+    if tgt and px:
+        room = tgt / px - 1
+        if room >= 0.15 or room <= -0.05:
+            add(f'Analysts’ average target ${tgt:,.0f} ({room:+.0%})', 1 if room > 0 else -1)
+    since = str(today - dt.timedelta(days=30))
+    acts = [a for a in co.get('updown') or [] if a.get('date', '') >= since]
+    ups = sum(a.get('Action') == 'up' for a in acts)
+    downs = sum(a.get('Action') == 'down' for a in acts)
+    if ups + downs >= 2 and ups != downs:
+        add(f'{ups} analyst upgrades and {downs} downgrades in 30 days', 1 if ups > downs else -1)
+    nxt = ((d.get('earn') or {}).get('next') or {}).get('d')
+    if nxt:
+        days = (dt.date.fromisoformat(nxt) - today).days
+        if 0 <= days <= 45:
+            moves = [abs(r['day']) for r in rows if r.get('day') is not None]
+            avg = f', it moved {sum(moves) / len(moves):.0f}% on average the day after the last {len(moves)}' if moves else ''
+            add(f'Earnings in {days} days ({nxt}){avg}', 0)
+    recent = [x for x in d.get('news') or [] if x.get('at', '')[:10] >= str(today - dt.timedelta(days=3))]
+    if recent:
+        add(f"{len(recent)} news stories in 3 days. Latest: “{recent[0]['t']}”", 0)
+    return out
+
+
+def reason(bucket, info, fs, iv_rank):
+    if bucket == 'Range':
+        loud = [f for f in fs if f['t'].startswith('Volume') or f['t'].startswith('Broke')]
+        support = [info['why']] + (['Options are expensive (good for selling a range)'] if (iv_rank or 0) > DEAR else [])
+        ok = not loud
+        return ok, f"Range: {'; '.join(support)}", support, [f['t'] for f in loud]
+    lean = 1 if bucket == 'Up' else -1
+    pro = [f['t'] for f in fs if f['lean'] == lean]
+    con = [f['t'] for f in fs if f['lean'] == -lean]
+    ok = len(pro) >= 3 and len(pro) > len(con)
+    return ok, f"{bucket}: {info['why']}; " + '; '.join(pro[:3]), pro, con
+
+
+# ---------- 3-5. strategy and contracts from today's option board ----------
+
+def quote(row, exp, days, spot, call):
+    strike, bid, ask, iv, oi, vol = row
+    if not (bid and ask and ask >= bid > 0):
+        return None
+    mid = (bid + ask) / 2
+    return {'type': 'C' if call else 'P', 'strike': strike, 'exp': exp, 'days': days, 'bid': bid, 'ask': ask,
+            'mid': round(mid, 2), 'iv': iv, 'oi': oi or 0, 'vol': vol or 0,
+            'delta': delta(spot, strike, days, iv, call), 'gap': (ask - bid) / mid}
+
+
+def atm_iv(b, spot):
+    ivs = []
+    for key in ('calls', 'puts'):
+        rows = [r for r in b[key] if r[3]]
+        if rows:
+            ivs.append(min(rows, key=lambda r: abs(r[0] - spot))[3])
+    ivs = [x for x in ivs if 0.01 < x < 5]
+    return sum(ivs) / len(ivs) if ivs else None
+
+
+def depth(b):
+    """Open contracts near the money: busy (often monthly) expiries trade at fairer prices."""
+    rows = b['calls'] + b['puts']
+    mid = sorted(r[0] for r in rows)[len(rows) // 2] if rows else 0
+    return sum(r[4] or 0 for r in rows if mid and abs(r[0] / mid - 1) <= 0.1)
+
+
+def expiry(board, window, before):
+    lo, hi, aim, floor = window
+    ok = [b for b in board if lo <= b['days'] <= hi]
+    pick = max(ok, key=lambda b: (depth(b), -abs(b['days'] - aim)), default=None)
+    if pick and before and pick['exp'] >= before:
+        dodge = [b for b in board if floor <= b['days'] <= hi and b['exp'] < before]
+        return max(dodge, key=lambda b: (depth(b), b['days']), default=None) or dict(pick, earnings=True)
+    return pick
+
+
+def chain(b, spot, call):
+    return [q for q in (quote(r, b['exp'], b['days'], spot, call) for r in b['calls' if call else 'puts']) if q and q['delta'] is not None]
+
+
+def nearest(qs, strike):
+    return min(qs, key=lambda q: abs(q['strike'] - strike), default=None)
+
+
+def vertical(name, buy, sell, credit, spot, iv):
+    """Two legs, same expiry. Money per contract (100 shares)."""
+    width = abs(buy['strike'] - sell['strike'])
+    net = sell['mid'] - buy['mid'] if credit else buy['mid'] - sell['mid']
+    if net <= 0 or net >= width:
+        return None
+    bull = name.startswith('Bull')
+    if credit:
+        be = sell['strike'] - net if bull else sell['strike'] + net
+        mx, loss = net * 100, (width - net) * 100
+    else:
+        be = buy['strike'] + net if bull else buy['strike'] - net
+        mx, loss = (width - net) * 100, net * 100
+    p = chance_above(spot, be, buy['days'], iv)
+    return {'name': name, 'legs': [dict(buy, side=1), dict(sell, side=-1)], 'credit': credit,
+            'net': round(net, 2), 'maxProfit': round(mx), 'maxLoss': round(loss), 'be': [round(be, 2)],
+            'chance': round(p if bull else 1 - p, 2), 'cash': round(loss), 'exp': buy['exp'], 'days': buy['days']}
+
+
+def single(name, q, spot, iv):
+    call = q['type'] == 'C'
+    be = q['strike'] + q['mid'] if call else q['strike'] - q['mid']
+    p = chance_above(spot, be, q['days'], iv)
+    return {'name': name, 'legs': [dict(q, side=1)], 'credit': False, 'net': q['mid'],
+            'maxProfit': None if call else round((q['strike'] - q['mid']) * 100), 'maxLoss': round(q['mid'] * 100),
+            'be': [round(be, 2)], 'chance': round(p if call else 1 - p, 2), 'cash': round(q['mid'] * 100),
+            'exp': q['exp'], 'days': q['days']}
+
+
+def in_band(qs, lo, hi, aim):
+    band = [q for q in qs if lo <= abs(q['delta']) <= hi]
+    return sorted(band, key=lambda q: (q['oi'] < MIN_OI, abs(abs(q['delta']) - aim)))   # liquid strikes first
+
+
+def fit(options, cost, budget):
+    """Widest choice whose money at risk fits the budget; else the narrowest one."""
+    ok = [o for o in options if cost(o) is not None and cost(o) <= budget]
+    easy = [o for o in ok if liquid(o['legs'])]
+    return easy[-1] if easy else ok[-1] if ok else (options[0] if options else None)
+
+
+def liquid(legs):
+    return all(q['oi'] >= MIN_OI and (q['gap'] <= MAX_SPREAD + 1e-9 or q['ask'] - q['bid'] <= 0.05) for q in legs)
+
+
+def trades(bucket, info, board, spot, earnings, budget=200):
+    """Up to 3 choices for the idea, plus notes on anything that blocked a choice."""
+    out, notes = [], []
+    width = spot * 0.025
+    sb, bb = expiry(board, SELL, earnings), expiry(board, BUY, earnings)
+    if bucket in ('Up', 'Down') and sb:
+        iv = atm_iv(sb, spot) or 0.3
+        call = bucket == 'Down'                     # bear call spread sells calls, bull put spread sells puts
+        qs = chain(sb, spot, call)
+        wrong = info.get('wrong')
+        band = in_band(qs, 0.15, 0.30, 0.25)
+        safe = [q for q in band if wrong is None or (q['strike'] >= wrong if call else q['strike'] <= wrong)]
+        if band and not safe:
+            notes.append(f"No short {'call' if call else 'put'} past ${wrong:,.2f} in the 0.15–0.30 delta range")
+        if safe:
+            short = safe[0]
+            name = 'Bear call spread' if call else 'Bull put spread'
+            far = sorted([q for q in qs if (q['strike'] > short['strike'] if call else q['strike'] < short['strike'])
+                          and abs(q['strike'] - short['strike']) <= 2 * width], key=lambda q: abs(q['strike'] - short['strike']))
+            made = [t for t in (vertical(name, w, short, True, spot, iv) for w in far) if t]
+            t = fit(made, lambda t: t['maxLoss'], budget)
+            if t:
+                out.append(dict(t, earnings=bool(sb.get('earnings'))))
+    if bucket in ('Up', 'Down') and bb:
+        iv = atm_iv(bb, spot) or 0.3
+        call = bucket == 'Up'
+        qs = chain(bb, spot, call)
+        band = in_band(qs, 0.50, 0.70, 0.60)
+        if band:
+            long = band[0]
+            out.append(dict(single('Long call' if call else 'Long put', long, spot, iv), earnings=bool(bb.get('earnings'))))
+            em = spot * iv * math.sqrt(bb['days'] / 365)
+            aim = (info.get('resistance') or spot + em) if call else (info.get('support') or spot - em)
+            far = sorted([q for q in qs if (long['strike'] < q['strike'] <= max(aim, long['strike'] + width) if call
+                                            else min(aim, long['strike'] - width) <= q['strike'] < long['strike'])],
+                         key=lambda q: abs(q['strike'] - long['strike']))
+            made = [t for t in (vertical('Bull call spread' if call else 'Bear put spread', long, c, False, spot, iv) for c in far) if t]
+            t = fit(made, lambda t: t['maxLoss'], budget)
+            if t:
+                out.append(dict(t, earnings=bool(bb.get('earnings'))))
+    if bucket == 'Range' and sb:
+        iv = atm_iv(sb, spot) or 0.3
+        em = spot * iv * math.sqrt(sb['days'] / 365)
+        puts, calls = chain(sb, spot, False), chain(sb, spot, True)
+        sp = [q for q in in_band(puts, 0.15, 0.30, 0.2) if q['strike'] <= min(spot - em, info['lo'])]
+        sc = [q for q in in_band(calls, 0.15, 0.30, 0.2) if q['strike'] >= max(spot + em, info['hi'])]
+        if not (sp and sc):
+            notes.append('No short strikes outside both the expected move and the range edges')
+        else:
+            lp = nearest([q for q in puts if q['strike'] < sp[0]['strike']], sp[0]['strike'] - width)
+            lc = nearest([q for q in calls if q['strike'] > sc[0]['strike']], sc[0]['strike'] + width)
+            if lp and lc:
+                credit = sp[0]['mid'] + sc[0]['mid'] - lp['mid'] - lc['mid']
+                w = max(sp[0]['strike'] - lp['strike'], lc['strike'] - sc[0]['strike'])
+                if 0 < credit < w:
+                    lo_be, hi_be = sp[0]['strike'] - credit, sc[0]['strike'] + credit
+                    p = chance_above(spot, lo_be, sb['days'], iv) - chance_above(spot, hi_be, sb['days'], iv)
+                    out.append({'name': 'Iron condor', 'credit': True, 'net': round(credit, 2),
+                                'legs': [dict(lp, side=1), dict(sp[0], side=-1), dict(sc[0], side=-1), dict(lc, side=1)],
+                                'maxProfit': round(credit * 100), 'maxLoss': round((w - credit) * 100),
+                                'be': [round(lo_be, 2), round(hi_be, 2)], 'chance': round(p, 2),
+                                'cash': round((w - credit) * 100), 'exp': sb['exp'], 'days': sb['days'],
+                                'earnings': bool(sb.get('earnings'))})
+    return out, notes
+
+
+def label(choices):
+    if not choices:
+        return choices
+    best = max(choices, key=lambda t: t['chance'])
+    big = max(choices, key=lambda t: float('inf') if t['maxProfit'] is None else t['maxProfit'])
+    small = min(choices, key=lambda t: t['maxLoss'])
+    for t in choices:
+        t['tags'] = [k for k, x in (('Best chance', best), ('Biggest upside', big), ('Smallest loss', small)) if t is x]
+    return choices
+
+
+def pick(bucket, iv_rank, choices):
+    """Strategy map: expensive options -> sell premium, otherwise buy, defined risk first."""
+    want = {('Up', True): 'Bull put spread', ('Up', False): 'Bull call spread',
+            ('Down', True): 'Bear call spread', ('Down', False): 'Bear put spread',
+            ('Range', True): 'Iron condor'}.get((bucket, (iv_rank or 0) > DEAR))
+    return next((t for t in choices if t['name'] == want), None), want
+
+
+def exits(t, today):
+    end = dt.date.fromisoformat(t['exp'])
+    if t['name'].startswith('Long'):
+        stop = end - dt.timedelta(days=30)
+        return {'profit': f"Sell at ${t['net'] * 1.75:,.2f} (+75%) or at your target price",
+                'loss': f"Sell if it falls to ${t['net'] / 2:,.2f} (half the cost) or the level breaks",
+                'time': f'Close by {stop} (30 days left)'}
+    stop = end - dt.timedelta(days=21)
+    if t['credit']:
+        return {'profit': f"Buy back at ${t['net'] / 2:,.2f} (keep half the credit)",
+                'loss': f"Buy back if it costs ${t['net'] * 2:,.2f} (2× the credit) or the level breaks",
+                'time': f'Close by {stop} (21 days left)'}
+    width = abs(t['legs'][0]['strike'] - t['legs'][1]['strike'])
+    return {'profit': f"Sell at ${t['net'] + (width - t['net']) * 0.5:,.2f} (half the most it can make)",
+            'loss': f"Sell if it falls to ${t['net'] / 2:,.2f} (half the cost) or the level breaks",
+            'time': f'Close by {stop} (21 days left)'}
+
+
+EXAMPLES = {'Bull put spread': 'ch4', 'Bear call spread': 'ch4', 'Bull call spread': 'ch4', 'Bear put spread': 'ch4',
+            'Iron condor': 'ch4', 'Long call': 'ch2', 'Long put': 'ch2'}
+
+
+# ---------- the whole routine ----------
+
+def build(d, board, today, account=10000, risk=0.02):
+    info = direction(d)
+    bucket = info['bucket']
+    iv_rank = (d.get('annualIV') or {}).get('rank')
+    fs = facts(d, today)
+    ok_reason, sentence, pro, con = reason(bucket, info, fs, iv_rank) if bucket != "Don't know" else (False, info['why'], [], [])
+    nxt = ((d.get('earn') or {}).get('next') or {}).get('d')
+    spot = d['c'][-1]
+    choices, notes = trades(bucket, info, board or [], spot, nxt, account * risk) if bucket != "Don't know" else ([], [])
+    label(choices)
+    main, want = pick(bucket, iv_rank, choices)
+    checks = []
+    chk = lambda k, ok, txt: checks.append({'k': k, 'ok': ok, 'txt': txt})
+    chk('Direction', bucket != "Don't know", info['why'] if bucket == "Don't know" else f"{bucket}. {info['why']}")
+    chk('Reason', ok_reason, f'{len(pro)} facts for, {len(con)} against' if bucket != "Don't know" else 'No idea, no trade')
+    level = 'expensive' if (iv_rank or 0) > DEAR else 'cheap' if iv_rank is not None and iv_rank < CHEAP else 'middle'
+    chk('Options price', iv_rank is not None, f'IV rank {iv_rank}: {level}' if iv_rank is not None else 'No IV rank yet')
+    chk('Strategy', main is not None, f"{want}" if main else (f'{want}: no contract fits' if want else
+        'No idea, no strategy' if bucket == "Don't know" else
+        'Range with options not expensive: a calendar or butterfly needs a guess of future IV, so no automatic trade'))
+    if main:
+        legs = main['legs']
+        easy = liquid(legs)
+        chk('Contract', True, ' / '.join(f"{'Buy' if q['side'] > 0 else 'Sell'} ${q['strike']:g} {'call' if q['type'] == 'C' else 'put'}" for q in legs) + f" · {main['exp']} ({main['days']} days)")
+        chk('Earnings', not main.get('earnings'), f'Report {nxt} is before expiry: wait for it, or plan an earnings trade (defined risk, smaller size)'
+            if main.get('earnings') else (f'Report {nxt} is after expiry' if nxt else 'No report date (ETF or unknown)'))
+        chk('Easy to trade', easy, 'Open interest ≥ 500 and a small bid-ask gap on every leg' if easy else
+            'Too few open contracts or a wide bid-ask gap on a leg')
+    else:
+        for k in ('Contract', 'Earnings', 'Easy to trade'):
+            chk(k, False, notes[0] if notes else 'No contract to check')
+    lean = {'Up': 'Up', 'Down': 'Down'}.get(bucket)
+    mk = {m['k']: m.get('t') for m in d.get('market') or []}
+    etf = next((k for k in mk if k not in ('SPY', 'QQQ')), None)
+    other = 'Down' if lean == 'Up' else 'Up'
+    against = lean and mk.get('SPY') == other and mk.get(etf or 'QQQ') == other
+    chk('Market and sector', not against, 'Market and sector both against the idea' if against else
+        ' · '.join(f'{k} {v or "?"}' for k, v in mk.items()))
+    size = int(account * risk // main['maxLoss']) if main and main['maxLoss'] > 0 else 0
+    chk('Size and exits', size >= 1, f"{size} contract{'s' * (size != 1)} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)"
+        if main else 'Nothing to size')
+    if bucket == "Don't know" or (main and not next(c for c in checks if c['k'] == 'Easy to trade')['ok']) or (main and size < 1):
+        verdict = 'Skip'
+    elif all(c['ok'] for c in checks):
+        verdict = 'Setup ready'
+    else:
+        verdict = 'Wait'
+    first = ('Direction', 'Easy to trade', 'Size and exits') if verdict == 'Skip' else ()
+    failed = sorted([c for c in checks if not c['ok']], key=lambda c: c['k'] not in first)
+    return {'asof': d['d'][-1], 'verdict': verdict, 'why': failed[0]['txt'] if failed else sentence,
+            'bucket': bucket, 'direction': info, 'reason': sentence, 'pro': pro, 'con': con, 'facts': fs,
+            'ivRank': iv_rank, 'strategy': want, 'main': main and dict(main, exits=exits(main, today), size=size,
+                                                                        example=EXAMPLES.get(main['name'])),
+            'choices': [dict(t, exits=exits(t, today)) for t in choices], 'checks': checks,
+            'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
+
+
+def snapshot(d, y, today):
+    try:
+        return build(d, (y.get('options') or {}).get('board') or [], today)
+    except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError, ArithmeticError) as e:
+        return {'asof': d.get('d', [''])[-1], 'verdict': 'Skip', 'why': f'Incomplete data ({type(e).__name__})', 'checks': []}
+
+
+def digest_lines(out):
+    """Telegram lines for new 'Setup ready' stocks."""
+    lines = []
+    for t, d in out.items():
+        s = d.get('optSetup') or {}
+        m = s.get('main')
+        if s.get('verdict') == 'Setup ready' and m:
+            money = f"collect ${m['maxProfit']:,}" if m['credit'] else f"pay ${m['maxLoss']:,}"
+            strikes = '/'.join(format(q['strike'], 'g') for q in m['legs'])
+            lines.append(f"{t} · {m['name']} {strikes} {m['exp']} · {money} · "
+                         f"most you can lose ${m['maxLoss']:,} · {m['size']} contract(s)\n  Why: {s['reason']}")
+    return lines

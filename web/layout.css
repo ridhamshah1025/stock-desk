@@ -668,3 +668,14 @@ body.light .pill.setting_up{color:#775000}
 #calendar-sources{border-top:none}
 #calendar-sources summary{color:var(--blue);font-size:14px}
 @media(max-width:380px){.calendar-tabs button{font-size:13px;padding:6px}}
+
+/* Options setups */
+.pill.good{background:rgba(34,160,90,.18);color:var(--up)}.pill.mid{background:rgba(220,160,40,.18)}.pill.bad{background:rgba(220,60,60,.15);color:var(--dn)}
+.opt-checks,.opt-facts{list-style:none;padding:0;margin:8px 0;font-size:14px}.opt-checks li,.opt-facts li{padding:3px 0}
+.opt-checks .good,.opt-facts .good{color:inherit}.opt-checks .good::first-letter{color:var(--up)}.opt-checks .bad{color:var(--dn)}
+.opt-exits{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0;font-size:14px}
+.opt-exits small,.opt-settings small{display:block;color:var(--mute)}
+.opt-choice{border-top:1px solid var(--line);padding:10px 0}.opt-choice.on{background:rgba(127,127,127,.06)}
+.opt-settings{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+.opt-settings input{width:7em;margin-left:4px}
+.opt-row .pill{margin-left:0}

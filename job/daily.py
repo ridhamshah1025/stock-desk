@@ -15,6 +15,7 @@ import sec
 import events
 import structure
 import put_finder
+import options_desk
 import smc
 from outcome import record, stop
 
@@ -114,6 +115,9 @@ def digest(new, old):
         b = d.get('iv90History', {}).get(d['d'][-1])
         if a and b and (a < 50) != (b < 50):
             lines.append(f'{t} 90-day IV crossed 50: {a} -> {b}')
+    ready = options_desk.digest_lines(new)
+    if ready:
+        lines.append('Options setups ready (the course routine, not a tested edge; check live quotes):\n' + '\n'.join(ready))
     return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
 
 
@@ -210,6 +214,9 @@ def main():
         annual = old.get(t, {}).get('annualIV')
         if annual and annual.get('asOf') == d['d'][-1]:
             d['annualIV'] = annual
+        # The annual IV job runs after this one: yesterday's rank stands in (it moves slowly).
+        d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual), raw[t],
+                                              dt.datetime.now(events.ET).date())
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):
             if key in old.get('SPY', {}):

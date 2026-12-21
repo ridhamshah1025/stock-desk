@@ -43,6 +43,16 @@ def bs_delta(S, K, T, iv, call=True, r=0.04):
     return ncdf(d1) if call else ncdf(d1) - 1
 
 
+def board(exp, days, calls, puts, spot):
+    """Strikes within 30% of the stock: [strike, bid, ask, iv, open interest, volume]. Memory only."""
+    side = {}
+    for key, rows in (("calls", calls), ("puts", puts)):
+        side[key] = [[float(r.strike), clean(r.bid), clean(r.ask), clean(r.impliedVolatility),
+                      clean(r.openInterest), clean(r.volume)]
+                     for _, r in rows.iterrows() if spot and abs(r.strike / spot - 1) <= 0.3]
+    return {"exp": exp, "days": days, **side}
+
+
 def options(t, spot):
     res = {"expiries": [], "atm": [], "leaps": [], "puts": [], "finder": []}
     try:
@@ -60,6 +70,9 @@ def options(t, spot):
     leaps = [e for e, d in days if d >= 300]
     pick.update(leaps)
     pick.update([e for e, d in days if 20 <= d <= 60])
+    # Options engine: expiries 21-100 days out (selling 30-45, buying 60-90, with room to dodge earnings)
+    pick.update([e for e, d in days if 21 <= d <= 100])
+    res["board"] = []
     # one expiry of 60-105 days for the trade plan card
     swing = min([x for x in days if 60 <= x[1] <= 105], key=lambda x: abs(x[1] - 75), default=None)
     if swing:
@@ -83,6 +96,8 @@ def options(t, spot):
                                "iv": round(sum(ivs) / len(ivs) * 100, 1) if ivs else None})
         except Exception:
             pass
+        if 21 <= d <= 100:
+            res["board"].append(board(e, d, calls, puts, spot))
         if swing and e == swing[0]:
             s = {"exp": e, "days": d, "calls": [], "puts": []}
             for key, rows, is_call in (("calls", calls, True), ("puts", puts, False)):

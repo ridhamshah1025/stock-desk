@@ -102,7 +102,7 @@ const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling lin
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
-const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',journal:'Trade journal'};
+const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',setups:'Options setups',journal:'Trade journal'};
 function pageFromHash(){
   const key = location.hash.slice(1);
   return Object.hasOwn(pages,key) || TICK.includes(key) ? key : 'home';
@@ -213,7 +213,7 @@ function sentence(t){
 
 function navHtml(){
   const link = (t,label) => `<a href="#${t}" data-route ${cur===t?'class="on" aria-current="page"':''}>${label}</a>`;
-  return ['stocks','add','find','puts','journal'].map(k=>link(k,k==='stocks'?'All stocks':pages[k])).join('') + '<div class="navsep"></div>' + TICK.map(t => {
+  return ['stocks','add','find','setups','puts','journal'].map(k=>link(k,k==='stocks'?'All stocks':pages[k])).join('') + '<div class="navsep"></div>' + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
     return link(t,`<span class="dot" style="background:${GCOL[S.group]}"></span>${t}${soon(t) == null ? '' : '<span class="warn" title="earnings soon">E</span>'}<span class="px ${ch>=0?'good':'bad'}">${arrow(ch*100)}</span>`);
   }).join('');
@@ -354,6 +354,7 @@ function ticker(t){
     ${S.etf?'':panel('analysts','Analysts &amp; earnings',C?tAnalysts(t):'<p>No analyst data available.</p>')+panel('leo','Leo’s checks',tLeo(t))}
   </details>
   <details class="card fold stock-group" id="planning"><summary>Trade planning<small>Options, LEAPS &amp; position size</small></summary>
+    ${panel('opt-setup','Options setup (automatic)',setupCard(t))}
     ${panel('trade-options','Options trade plan',planCard(t)+optionSummary(t))}
     ${panel('options','IV, LEAPS &amp; cash-secured puts',tOptions(t))}
     ${panel('before','Before you invest &amp; position size',tBefore(t))}
@@ -781,7 +782,7 @@ function render(){
     if (b.dataset.t === top) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   $('#nav').hidden = top !== 'stocks';
-  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
+  $('#nav').innerHTML = navHtml(); $('#main').innerHTML = cur === 'home' ? today() : cur === 'stocks' ? stocksPage() : cur === 'calendar' ? calendarPage() : cur === 'guide' ? guide() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'setups' ? setupsPage() : cur === 'journal' ? journalPage() : DATA[cur] ? ticker(cur) : today();
   if (samePage) {
     for (const panel of main.querySelectorAll('details[open][id]')) panel.open = open.includes(panel.id);
   }
@@ -875,6 +876,7 @@ try {
 <script src="chart.js"></script>
 <script src="screens.js"></script>
 <script src="plan.js"></script>
+<script src="setups.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

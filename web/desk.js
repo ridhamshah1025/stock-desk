@@ -408,7 +408,7 @@ function stocksPage(){
       + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
   return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">${at ? 'Quotes checked ' + esc(newsTime(at)) + ' · Prices may be delayed.' : 'Saved close · '+esc(barDate('SPY'))}</div>
-    <div class="tools stock-tools"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
+    <div class="tools stock-tools"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('setups')">Options setups</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
     ${rsiList()}
     <div class="card comparisons"><div class="table-hint">Tap a stock for its chart <span>Swipe for more →</span></div>
       <table aria-label="Compare stocks"><tr><th>Stock</th><th>Price</th><th>1 day</th><th>90d IV %</th><th>Pre / after hours</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>LEAPS IV %</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
