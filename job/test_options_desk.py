@@ -60,6 +60,14 @@ class DirectionTest(unittest.TestCase):
         wide = dict(mixed, h=mixed['h'][:-10] + [130] * 10)
         self.assertEqual(od.direction(wide)['bucket'], "Don't know")
 
+    def test_own_view_replaces_the_app(self):
+        d = stock()
+        info = od.own_view(d, od.direction(d), 'Down')
+        self.assertEqual((info['bucket'], info['app'], info['wrong']), ('Down', 'Up', 108))   # resistance top
+        self.assertEqual(od.build(d, board(), TODAY, view="Don't know")['verdict'], 'Skip')
+        self.assertEqual(od.build(d, board(), TODAY, view='Down')['bucket'], 'Down')
+        self.assertEqual(od.build(d, board(), TODAY, view='nonsense')['bucket'], 'Up')
+
     def test_reason_needs_three_facts_for(self):
         fs = od.facts(stock(), TODAY)
         ok, sentence, pro, con = od.reason('Up', od.direction(stock()), fs, 60)

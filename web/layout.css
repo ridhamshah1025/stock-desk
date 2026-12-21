@@ -696,3 +696,27 @@ body.light .pill.setting_up{color:#775000}
 .process-card,.chains,.paper-card{margin-top:14px}
 .chain-row{padding:6px 0;border-bottom:1px solid var(--line)}
 @media (max-width:600px){.leg-row{grid-template-columns:1fr 1fr}}
+
+/* Top box on each stock page */
+.top-box{min-width:0;max-width:100%;box-sizing:border-box}
+.top-box .top-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.top-box .top-grid>div{min-width:0}
+@media (max-width:760px){.top-box .top-grid{grid-template-columns:minmax(0,1fr)}}
+.top-box h2{font-size:1rem;margin:0 0 6px}
+.top-box h2 + p, .top-box .opt-head{margin:4px 0}
+.top-box .view-row{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.top-box .view-row .tools{margin-top:4px;flex-wrap:wrap}
+.top-trade{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px}
+.top-alerts{margin:6px 0 2px;padding-left:18px}
+.top-paper{width:100%;font-size:.85rem;margin-top:4px}
+.top-paper td,.top-paper th{padding:3px 6px;text-align:left}
+.payoff{margin:8px 0 4px;max-width:420px}
+.payoff svg{width:100%;height:auto;display:block;touch-action:none}
+.payoff .pay-win{fill:color-mix(in srgb,var(--up) 22%,transparent)}
+.payoff .pay-loss{fill:color-mix(in srgb,var(--dn,#e0565b) 22%,transparent)}
+.payoff .pay-line{fill:none;stroke:currentColor;stroke-width:2}
+.payoff .pay-zero{stroke:var(--mute);stroke-width:1}
+.payoff .pay-spot{stroke:var(--mute);stroke-dasharray:3 3}
+.payoff .pay-cross{stroke:currentColor;stroke-width:1;opacity:.5}
+.payoff .pay-txt{font-size:10px;fill:var(--mute)}
+.payoff figcaption{font-size:.8rem;min-height:1.2em}

@@ -160,3 +160,118 @@ function setupsPage(){
     ${paperCard()}
   </section>`;
 }
+
+// ---------- Top box on each stock page: my trade, tonight's setup, payoff, paper trades, my view ----------
+const DIR_VIEWS = ["Up", "Down", "Range", "Don't know"];
+function myView(t){ return (store.get('dirView', {}) || {})[t] || null; }
+function setView(t, v){
+  const all = {...(store.get('dirView', {}) || {})};
+  if (v) all[t] = v; else delete all[t];
+  store.set('dirView', all); render();
+}
+// Journal trade -> option legs (side +1 buy / -1 sell). Shares have none.
+function tradeLegs(x){
+  if (x.kind === 'multi') return (x.legs || []).filter(q => +q.strike > 0).map(q => ({side:+q.side, type:q.type, strike:+q.strike}));
+  const k = {call:[1,'C'], longput:[1,'P'], put:[-1,'P'], cc:[-1,'C']}[x.kind];
+  return k && +x.strike > 0 ? [{side:k[0], type:k[1], strike:+x.strike}] : [];
+}
+// Profit or loss of 1 contract at expiry, at stock price s.
+function payoffAt(legs, net, credit, s){
+  const v = legs.reduce((a, q) => a + q.side * Math.max(0, q.type === 'C' ? s - q.strike : q.strike - s), 0);
+  return (v + (credit ? net : -net)) * 100;
+}
+function payoffSvg(legs, net, credit, spot, id){
+  if (!legs.length || !(net >= 0) || !(spot > 0)) return '';
+  const ks = legs.map(q => q.strike), lo0 = Math.min(spot, ...ks), hi0 = Math.max(spot, ...ks), pad = Math.max((hi0 - lo0) * 0.6, spot * 0.08);
+  const lo = lo0 - pad, hi = hi0 + pad, W = 360, H = 150, L = 46, R = 8, T = 10, B = 24, n = 120;
+  const pts = Array.from({length: n + 1}, (_, i) => { const s = lo + (hi - lo) * i / n; return [s, payoffAt(legs, net, credit, s)]; });
+  const ys = pts.map(p => p[1]), top = Math.max(...ys, 1), bot = Math.min(...ys, -1);
+  const X = s => L + (s - lo) / (hi - lo) * (W - L - R), Y = v => T + (top - v) / (top - bot) * (H - T - B);
+  const path = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
+  const area = path + `L${X(hi).toFixed(1)} ${Y(0).toFixed(1)}L${X(lo).toFixed(1)} ${Y(0).toFixed(1)}Z`;
+  const be = [];
+  for (let i = 1; i < pts.length; i++) if ((pts[i-1][1] < 0) !== (pts[i][1] < 0)) {
+    const [a, va] = pts[i-1], [b, vb] = pts[i]; be.push(a + (b - a) * (-va) / (vb - va));
+  }
+  const money = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString();
+  const calls = legs.filter(q => q.type === 'C').reduce((a, q) => a + q.side, 0);
+  const big = v => Math.abs(v) > 50000 ? 'no limit' : money(v);
+  const topTxt = calls > 0 ? 'no limit' : big(top), botTxt = calls < 0 ? 'no limit' : big(bot);
+  const data = esc(JSON.stringify({legs, net, credit, lo, hi, L, R, W}));
+  return `<figure class="payoff" data-pay="${data}">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Profit or loss at expiry for 1 contract. Most profit ${topTxt}, most loss ${botTxt}${be.length ? ', break-even ' + be.map(b => '$' + f2(b)).join(' and ') : ''}.">
+      <defs><clipPath id="up${id}"><rect x="0" y="0" width="${W}" height="${Y(0)}"/></clipPath><clipPath id="dn${id}"><rect x="0" y="${Y(0)}" width="${W}" height="${H}"/></clipPath></defs>
+      <path d="${area}" class="pay-win" clip-path="url(#up${id})"/><path d="${area}" class="pay-loss" clip-path="url(#dn${id})"/>
+      <line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="pay-zero"/>
+      <path d="${path}" class="pay-line"/>
+      <line x1="${X(spot)}" x2="${X(spot)}" y1="${T}" y2="${H - B}" class="pay-spot"/>
+      <text x="${X(spot)}" y="${H - 8}" text-anchor="middle" class="pay-txt">now $${f2(spot)}</text>
+      <text x="${L - 4}" y="${Y(top) + 4}" text-anchor="end" class="pay-txt">${topTxt}</text>
+      <text x="${L - 4}" y="${Y(bot)}" text-anchor="end" class="pay-txt">${botTxt}</text>
+      <text x="${L - 4}" y="${Y(0) + 4}" text-anchor="end" class="pay-txt">$0</text>
+      <line class="pay-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/>
+    </svg><figcaption class="pay-tip mute">At expiry, 1 contract. ${be.length ? 'Break-even ' + be.map(b => '$' + f2(b)).join(' / ') + '. ' : ''}Hover to see any price.</figcaption></figure>`;
+}
+document.addEventListener('pointermove', e => {
+  const fig = e.target.closest?.('.payoff');
+  if (!fig) return;
+  const p = JSON.parse(fig.dataset.pay), svg = fig.querySelector('svg'), r = svg.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * p.W;
+  if (x < p.L || x > p.W - p.R) return;
+  const s = p.lo + (x - p.L) / (p.W - p.L - p.R) * (p.hi - p.lo), v = payoffAt(p.legs, p.net, p.credit, s);
+  const c = fig.querySelector('.pay-cross'); c.setAttribute('x1', x); c.setAttribute('x2', x); c.setAttribute('visibility', 'visible');
+  fig.querySelector('.pay-tip').innerHTML = `If ${esc(fig.closest('[data-t]')?.dataset.t || 'the stock')} is <b>$${f2(s)}</b> at expiry: <b class="${v >= 0 ? 'good' : 'bad'}">${v >= 0 ? '+' : '−'}$${Math.abs(Math.round(v)).toLocaleString()}</b> per contract`;
+});
+
+function myTradesHtml(t){
+  if (readJournal() === null) return '<p class="bad">Journal unavailable.</p>';
+  const all = trades(), mine = all.map((x, i) => [x, i]).filter(([x]) => x.t === t && openTrade(x));
+  const night = store.get('watchNow', null), seen = night?.alerts?.filter(a => a.t === t) || [];
+  if (!mine.length) return `<p class="mute">No open trade in ${esc(t)}.</p>`;
+  const px = DATA[t].c.at(-1);
+  return mine.map(([x, i]) => {
+    const r = position(x, i), legs = tradeLegs(x), net = tradeNumber(x.entry);
+    const id = String(x.id || ['t','d','kind','strike','expiry'].map(k => x[k] ?? '').join('|')), al = seen.filter(a => a.id === id);
+    const kind = x.kind === 'multi' ? (x.strategy || 'Spread') : KIND[x.kind];
+    return `<div class="top-trade">
+      <div><b>${esc(kind)}</b> · ${esc(x.qty)} × ${legs.map(q => (q.side > 0 ? 'buy ' : 'sell ') + '$' + q.strike + (q.type === 'C' ? 'C' : 'P')).join(' / ') || 'shares'}${x.expiry ? ' · ' + esc(x.expiry) : ''}
+        · <span class="${tone(r.profit)}">${r.profit == null ? (r.share ? 'No price yet' : 'P/L needs a premium update') : gain(r.profit)}</span>
+        <button type="button" class="link" onclick="go('journal');setTimeout(()=>editTrade(${i}),30)">Edit / close</button></div>
+      ${al.length ? `<ul class="top-alerts">${al.map(a => `<li class="${a.urgent ? 'bad' : 'risk-attention'}">${a.urgent ? '⚠ ' : ''}${esc(a.text)}</li>`).join('')}</ul><small class="mute">Trade watcher · ${esc(night.asof)} close</small>` :
+        r.flags.length ? `<div class="risk-attention">${esc(r.flags.join(' · '))}</div>` : '<div class="good">No exit rule hit.</div>'}
+      ${legs.length && net > 0 ? payoffSvg(legs, net, creditTrade(x), px, 't' + i) : ''}
+    </div>`;
+  }).join('');
+}
+function paperFor(t){
+  const rows = (store.get('paper', null)?.trades || []).filter(r => r.t === t);
+  if (!rows.length) return `<p class="mute">No pretend trades in ${esc(t)} yet. One is saved each time it says "Setup ready".</p>`;
+  const done = rows.filter(r => r.closed), sum = done.reduce((a, r) => a + (r.pnl || 0), 0), wins = done.filter(r => r.pnl > 0).length;
+  return `<div class="mute">${done.length} closed (${wins} won) · ${gain(sum)} total · ${rows.length - done.length} open</div>
+    <table class="top-paper"><tr><th>Opened</th><th>Trade</th><th>Result</th></tr>${[...rows].reverse().slice(0, 5).map(r =>
+      `<tr><td>${esc(r.opened)}</td><td>${esc(r.name)}</td><td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) + ' · ' + esc(r.exitWhy) : 'open'}</td></tr>`).join('')}</table>`;
+}
+function topBox(t){
+  const x = setupView(t), v = myView(t), app = x?.direction?.app || x?.bucket;
+  const pending = v && x && v !== x.bucket;
+  const verdict = !x ? null : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict;
+  const m = x?.main, px = DATA[t].c.at(-1);
+  return `<section class="card top-box" id="top-box" data-t="${esc(t)}">
+    <div class="top-grid">
+      <div><h2>Options setup tonight</h2>
+        ${!x ? '<p class="mute">Waiting for the first nightly run.</p>' : `
+        <div class="opt-head"><span class="pill ${VERDICT_TONE[verdict]}">${esc(verdict)}</span> <b>${esc(v || x.bucket)}</b> · IV rank ${x.ivRank ?? '—'}</div>
+        <p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know": no trade.' : `Your view is ${v}. Tonight's run (after the close) builds a trade for it.`) : verdict === 'Setup ready' ? x.reason : x.why)}</p>
+        ${m && !pending ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · most you can lose ${money(m.maxLoss)}</div>
+          ${payoffSvg(m.legs, m.net, m.credit, px, 's')}
+          ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Save to journal</button>` : ''}` : ''}
+        <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>`}
+        <div class="view-row"><small>Direction: the app reads <b>${esc(app || '—')}</b>. Do you disagree?</small>
+          <div class="tools" role="group" aria-label="My direction for ${esc(t)}">${DIR_VIEWS.map(k =>
+            `<button aria-pressed="${v === k}" class="${v === k ? 'on' : ''}" onclick="setView('${t}', ${v === k ? 'null' : `'${k.replace("'", "\\'")}'`})">${esc(k)}</button>`).join('')}
+            ${v ? `<button onclick="setView('${t}', null)">Use the app's</button>` : ''}</div></div>
+      </div>
+      <div><h2>My trade in ${esc(t)}</h2>${myTradesHtml(t)}
+        <h2>Pretend trades (paper log)</h2>${paperFor(t)}</div>
+    </div></section>`;
+}

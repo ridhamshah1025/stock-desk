@@ -17,7 +17,7 @@ from collections import Counter
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
-KEYS = ('journal', 'optSettings', 'paper', 'watchSent')
+KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -380,6 +380,19 @@ def open_alerts(journal, snaps, today, quotes):
     return found
 
 
+def now_alerts(journal, snaps, today, quotes):
+    """Every alert on open trades tonight, by stock, for the stock pages (not only the new ones)."""
+    out = []
+    for x in journal:
+        if is_open(x) and x.get('t'):
+            try:
+                out += [{'t': x['t'], 'id': key(x), 'urgent': u, 'text': txt}
+                        for _, u, txt in alerts(x, snaps.get(x['t']), today, quotes)]
+            except (KeyError, TypeError, ValueError):
+                pass
+    return {'asof': str(today), 'alerts': out}
+
+
 def evening(db, snaps, boards, today):
     """Called by daily.py after a full close. Returns (lines for the summary, paused?)."""
     uid, st = owner_rows(db)
@@ -390,6 +403,7 @@ def evening(db, snaps, boards, today):
     if plines or paper != st.get('paper'):
         save(db, uid, 'paper', paper)
     sent = dict(st.get('watchSent') or {})
+    save(db, uid, 'watchNow', now_alerts(journal, snaps, today, quotes))
     new = fresh(open_alerts(journal, snaps, today, quotes), sent, today)
     if new:
         lines.append('Open trades (course exits; check live prices):\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in new))

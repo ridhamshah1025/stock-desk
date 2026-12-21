@@ -371,8 +371,27 @@ EXAMPLES = {'Bull put spread': 'ch4', 'Bear call spread': 'ch4', 'Bull call spre
 
 # ---------- the whole routine ----------
 
-def build(d, board, today, account=10000, risk=0.02):
-    info = direction(d)
+VIEWS = ('Up', 'Down', 'Range', "Don't know")
+
+
+def own_view(d, info, view):
+    """The user's own direction replaces the app's read; the 'wrong' level follows the new side."""
+    if view not in VIEWS or view == info['bucket']:
+        return info
+    h, l = d['h'], d['l']
+    out = {k: info.get(k) for k in ('week', 'day', 'support', 'resistance')}
+    out.update(bucket=view, app=info['bucket'], why=f"Your view: {view} (the app read {info['bucket']}: {info['why']})")
+    if view == 'Up':
+        out['wrong'] = round(info.get('support') or min(l[-20:]), 2)
+    elif view == 'Down':
+        out['wrong'] = round(info.get('resistance') or max(h[-20:]), 2)
+    elif view == 'Range':
+        out.update(lo=round(min(l[-40:]), 2), hi=round(max(h[-40:]), 2))
+    return out
+
+
+def build(d, board, today, account=10000, risk=0.02, view=None):
+    info = own_view(d, direction(d), view)
     bucket = info['bucket']
     iv_rank = (d.get('annualIV') or {}).get('rank')
     fs = facts(d, today)
@@ -428,9 +447,9 @@ def build(d, board, today, account=10000, risk=0.02):
             'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
 
 
-def snapshot(d, y, today):
+def snapshot(d, y, today, view=None):
     try:
-        return build(d, (y.get('options') or {}).get('board') or [], today)
+        return build(d, (y.get('options') or {}).get('board') or [], today, view=view)
     except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError, ArithmeticError) as e:
         return {'asof': d.get('d', [''])[-1], 'verdict': 'Skip', 'why': f'Incomplete data ({type(e).__name__})', 'checks': []}
 

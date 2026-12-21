@@ -297,6 +297,7 @@ function ticker(t){
   return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · Close ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${earnings}
     ${warning?`<span class="warn">${warning}</span>`:''}
     ${signal && !priceDateWarning(t)?`<button class="link" onclick="jumpStockSection('rsi')">${signal.bull?'Bullish':'Bearish'} RSI · ${esc(signal.date)} ↓</button>`:''}</div>
+  ${topBox(t)}
   ${stockCards(t,D)}
   <div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">

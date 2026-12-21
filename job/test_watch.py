@@ -22,6 +22,14 @@ class Alerts(unittest.TestCase):
         self.assertIn('profit', found)          # buy-back $1.00 vs $2.00 collected
         self.assertTrue(found['level'][0])      # close under the level = urgent
 
+    def test_now_alerts_by_stock(self):
+        x = {'id': 'a1', 't': 'NVDA', 'kind': 'put', 'qty': 1, 'entry': 2.0, 'strike': 170, 'expiry': self.exp,
+             'exit': '', 'wrongLo': 175}
+        shut = dict(x, id='a2', exit=1.0)
+        out = watch.now_alerts([x, shut], {'NVDA': {'c': [174.0]}}, TODAY, self.q)
+        self.assertEqual(out['asof'], str(TODAY))
+        self.assertTrue(out['alerts'] and all(a['t'] == 'NVDA' and a['id'] == 'a1' for a in out['alerts']))
+
     def test_spread_loss_and_roll(self):
         exp = str(TODAY + dt.timedelta(days=10))
         q = watch.Quotes({'NVDA': [board(exp, puts=[(170, 2.9, 3.1), (165, 0.9, 1.1)])]}, live=False)

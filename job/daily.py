@@ -202,6 +202,12 @@ def main():
     if not local:
         from fetch import SECTOR as from_sector
     from sessions import close_window
+    views = {}
+    if not local:
+        try:
+            views = watch.owner_rows(db)[1].get('dirView') or {}
+        except Exception as exc:
+            print('Own direction views unavailable', type(exc).__name__, file=sys.stderr)
     for t, d in out.items():
         d["closeWindow"] = close_window(d, raw[t]["info"])
         d['structure'] = structure.snapshot(d, raw[t]['info'])
@@ -220,7 +226,7 @@ def main():
             d['annualIV'] = annual
         # The annual IV job runs after this one: yesterday's rank stands in (it moves slowly).
         d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual), raw[t],
-                                              dt.datetime.now(events.ET).date())
+                                              dt.datetime.now(events.ET).date(), views.get(t))
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):
             if key in old.get('SPY', {}):
