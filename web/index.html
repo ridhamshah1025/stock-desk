@@ -88,8 +88,8 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
   </svg>Stock Desk
 </button>
 <div class="primary-nav" role="navigation" aria-label="Main"><button class="main" data-t="home" onclick="go('home')">Today</button><button class="main" data-t="stocks" onclick="go('stocks')">Stocks</button><button class="main" data-t="calendar" onclick="go('calendar')">Calendar</button><button class="main" data-t="guide" onclick="go('guide')">Learn</button></div><span class="sp"></span>
-<span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark">◐</button></header>
-<div class="wrap"><nav id="nav"></nav><main id="main"></main></div>
+<span class="mute" id="asof"></span><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark" aria-label="Light theme" aria-pressed="false">◐</button></header>
+<div class="wrap"><nav id="nav" aria-label="Stock tools and symbols"></nav><main id="main" tabindex="-1"></main></div>
 <div class="tip" id="tip"></div>
 <script type="text/stock" id="app">
 const DATA = window.__DATA;
@@ -102,9 +102,13 @@ const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling lin
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
-let cur = location.hash.slice(1) || 'home', range = defaultRange(),
+const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',journal:'Trade journal'};
+function pageFromHash(){
+  const key = location.hash.slice(1);
+  return Object.hasOwn(pages,key) || TICK.includes(key) ? key : 'home';
+}
+let cur = pageFromHash(), range = defaultRange(),
   layers = {line:true, zones:true, e200:true, w200:false, e821:false, tails:false, vol:true, rsi:true, patterns:false, candles:false, gaps:false, fib:false};
-if (!DATA[cur] && !['home','stocks','calendar','guide','add','find','puts','journal'].includes(cur)) cur = 'home';
 let TODAY, etTime;
 const f2 = x => x == null ? '—' : x.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
 const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
@@ -208,9 +212,10 @@ function sentence(t){
 }
 
 function navHtml(){
-  return `<a class="${cur==='stocks'?'on':''}" onclick="go('stocks')">☰ All stocks</a><a class="${cur==='add'?'on':''}" onclick="go('add')">＋ Add stock</a><a class="${cur==='find'?'on':''}" onclick="go('find')">⌕ Stock finder</a><a class="${cur==='puts'?'on':''}" onclick="go('puts')">Put finder</a><a class="${cur==='journal'?'on':''}" onclick="go('journal')">✎ Trade journal</a><div class="navsep"></div>` + TICK.map(t => {
+  const link = (t,label) => `<a href="#${t}" data-route ${cur===t?'class="on" aria-current="page"':''}>${label}</a>`;
+  return ['stocks','add','find','puts','journal'].map(k=>link(k,k==='stocks'?'All stocks':pages[k])).join('') + '<div class="navsep"></div>' + TICK.map(t => {
     const S = DATA[t], N = lastIdx(S), ch = S.c[N] / S.c[N-1] - 1;
-    return `<a class="${cur===t?'on':''}" onclick="go('${t}')"><span class="dot" style="background:${GCOL[S.group]}"></span>${t}${soon(t) == null ? '' : '<span class="warn" title="earnings soon">E</span>'}<span class="px ${ch>=0?'good':'bad'}">${arrow(ch*100)}</span></a>`;
+    return link(t,`<span class="dot" style="background:${GCOL[S.group]}"></span>${t}${soon(t) == null ? '' : '<span class="warn" title="earnings soon">E</span>'}<span class="px ${ch>=0?'good':'bad'}">${arrow(ch*100)}</span>`);
   }).join('');
 }
 
@@ -240,8 +245,8 @@ function qcard(title, v, rows, foot){
 const cls = (x, good, bad) => x == null ? '' : x >= good ? 'good' : x <= bad ? 'bad' : 'mid';
 
 function optionSummary(t){
-  const O = DATA[t].opt, V = verdicts(t);
-  return qcard('Option prices', V.opt, [['IV, 90 days', num(stockIV(t).iv), cls(-stockIV(t).iv, -35, -50)], ['IV, about 1 year', num(O.iv1y), cls(-O.iv1y, -35, -50)],
+  const O = DATA[t].opt, V = verdicts(t), [far] = leapsIV(t);
+  return qcard('Option prices', V.opt, [['IV, 90 days', num(stockIV(t).iv), cls(-stockIV(t).iv, -35, -50)], ['IV, about 1 year', num(far), far == null ? "mid" : cls(-far, -35, -50)],
       ['Under / over 50', ivComparison(stockIV(t).iv), ivTone(stockIV(t).iv)],
       ...(O.leaps[0] ? [[`LEAPS ${O.leaps[0].exp} ${O.leaps[0].strike} call`, '$' + O.leaps[0].mid.toFixed(2)], ['Break-even = strike + premium', '$' + f2(O.leaps[0].be) + ' (' + pct(O.leaps[0].be_pct) + ')']] : [])],
     'The 35% and 50% lines are personal filters. Compare IV with the stock’s history. LEAPS row: delta about 0.75, about 1 year out. Prices are mid quotes from Yahoo.');
@@ -289,7 +294,7 @@ function ticker(t){
     `<span class="mute">Earnings ${esc(C.next)} · ${reportText(t)}</span>` : '');
   const panel = (id,label,body) => `<details class="card fold" id="${id}"><summary>${label}</summary>${body}</details>`;
   const D = decision(t);
-  return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${earnings}
+  return `<div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)} · Close ${esc(barDate(t))}</span><span class="big">${f2(px)}</span><span class="${ch>=0?'good':'bad'}" style="font-weight:600">${pct(ch*100)}</span>${earnings}
     ${warning?`<span class="warn">${warning}</span>`:''}
     ${signal && !priceDateWarning(t)?`<button class="link" onclick="jumpStockSection('rsi')">${signal.bull?'Bullish':'Bearish'} RSI · ${esc(signal.date)} ↓</button>`:''}</div>
   ${stockCards(t,D)}
@@ -430,9 +435,9 @@ function tAnalysts(t){
   const cols = {strongBuy:'var(--up)', buy:'#6cc59a', hold:'var(--grey)', sell:'#ef9a94', strongSell:'var(--dn)'};
   let scale = '';
   if (T.targetLowPrice && T.targetHighPrice && T.targetMeanPrice) { const lo = Math.min(T.targetLowPrice, px) * .95, hi = Math.max(T.targetHighPrice, px) * 1.02, P = x => ((x - lo) / (hi - lo) * 100).toFixed(1) + '%';
-    scale = `<div style="position:relative;height:56px;margin:10px 0"><div style="position:absolute;top:24px;left:${P(T.targetLowPrice)};right:calc(100% - ${P(T.targetHighPrice)});height:6px;background:var(--grid);border-radius:3px"></div>
+    scale = `<div class="target-scale"><div style="position:absolute;top:24px;left:${P(T.targetLowPrice)};right:calc(100% - ${P(T.targetHighPrice)});height:6px;background:var(--grid);border-radius:3px"></div>
       ${[[T.targetLowPrice,'low'],[T.targetMeanPrice,'average'],[T.targetHighPrice,'high']].map(([v, n]) => `<div style="position:absolute;left:${P(v)};top:18px;transform:translateX(-50%);text-align:center;font-size:11px"><div style="width:3px;height:18px;background:var(--blue);margin:0 auto"></div>${n}<br>$${v.toFixed(0)}</div>`).join('')}
-      <div style="position:absolute;left:${P(px)};top:0;transform:translateX(-50%);font-size:11px;font-weight:600">now $${px.toFixed(0)}<div style="width:3px;height:26px;background:var(--ink);margin:0 auto"></div></div></div>`; }
+      <div style="position:absolute;left:${P(px)};top:0;transform:translateX(-50%);font-size:11px;font-weight:600">close $${px.toFixed(0)}<div style="width:3px;height:26px;background:var(--ink);margin:0 auto"></div></div></div>`; }
   const E = C.est, ek = [['0q','This quarter'],['+1q','Next quarter'],['0y','This year'],['+1y','Next year']];
   return `<div class="grid2"><div class="card"><h2>Ratings · ${a.total} opinions</h2>
       <strong>${a.average}</strong>
@@ -451,17 +456,17 @@ function tAnalysts(t){
   <div class="card" style="margin-top:14px"><h2>Rating and target changes, last 6 months</h2><table><tr><th>Date</th><th>Firm</th><th>Change</th><th>Rating</th><th>Target</th></tr>
     ${C.updown.slice(0, 25).map(u => `<tr><td>${u.date}${days(u.date, TODAY) <= 7 ? '<span class="newtag">new</span>' : ''}</td><td>${u.Firm}</td><td>${u.Action === 'up' ? '<span class="good">upgrade</span>' : u.Action === 'down' ? '<span class="bad">downgrade</span>' : u.Action === 'init' ? 'started' : 'kept'}</td>
       <td>${u.FromGrade && u.FromGrade !== u.ToGrade ? u.FromGrade + ' → ' : ''}${esc(u.ToGrade)}</td><td>${u.currentPriceTarget ? (u.priorPriceTarget ? '$' + u.priorPriceTarget.toFixed(0) + ' → ' : '') + '$' + u.currentPriceTarget.toFixed(0) : '—'}</td></tr>`).join('')}</table>
-    <div class="note">"new" = last 7 days. Yahoo's table can lag by weeks; the news calls above are checked every 15 minutes.</div></div>`;
+    <div class="note">"new" = last 7 days. Yahoo’s table can lag by weeks. See the update time under Analyst calls.</div></div>`;
 }
 function tOptions(t){
-  const vol=stockIV(t);
-  const S = DATA[t], O = S.opt, px = S.c[lastIdx(S)];
+  const vol=stockIV(t), [far,farExp]=leapsIV(t);
+  const S = DATA[t], O = S.opt;
   const g = v => v == null ? '' : `<div class="gauge"><div class="m" style="left:${Math.min(v, 100)}%"></div>${[0, 35, 50, 100].map(x => `<span class="l" style="left:${x}%">${x}</span>`).join('')}</div>`;
   return `<button class="put-link" onclick="go('puts')">Cash-secured put finder <span>Watchlist →</span></button>
     ${optionChecker(t,vol)}${payoffForm()}
     <div class="grid2"><div class="card"><h2>IV now</h2>
       <div class="q"><span class="mute">90 days</span><span class="v">${vol.iv==null?"—":num(vol.iv)+"%"}</span></div>${g(vol.iv)}${ivDetails(vol)}${skewNote(t)}
-      <div class="q"><span class="mute">About 1 year (${O.iv1yExp || '—'})</span><span class="v">${num(O.iv1y)}</span></div>${g(O.iv1y)}
+      <div class="q"><span class="mute">About 1 year (${farExp || '—'})</span><span class="v">${far==null?'—':num(far)+'%'}</span></div>${g(far)}
       <h3>IV by expiry (at the money)</h3><table><tr><th>Expiry</th><th>Days</th><th>Strike</th><th>IV</th></tr>${O.atm.map(a => `<tr><td>${a.exp}</td><td>${a.days}</td><td>${a.strike}</td><td>${num(a.iv)}</td></tr>`).join('')}</table>
       </div>
     <div class="card"><h2>How to read a LEAPS call</h2>
@@ -470,7 +475,7 @@ function tOptions(t){
       <div class="q"><span class="mute">Cost</span><span>premium × 100 shares</span></div>
       <div class="q"><span class="mute">Shares per $1,000</span><span>delta × 100 ÷ cost × 1,000</span></div>
       <div class="q"><span class="mute">Risk</span><span>time decay, no dividends, can go to $0</span></div>
-      <div class="note">Only for a company you would hold as shares (DDI, Discord). Avoid buying right before earnings: IV is high then and drops after.</div></div></div>
+      <div class="note">Only for a company you would hold as shares (DDI, Discord). Check the next earnings date and compare IV with its history.</div></div></div>
   <div class="card" style="margin-top:14px"><h2>LEAPS calls, delta 0.70–0.80, 300+ days</h2>
     ${O.leaps.length ? `<table><tr><th>Expiry</th><th>Strike</th><th>Delta</th><th>Mid</th><th>Cost / contract</th><th>Break-even</th><th>Stock must rise</th><th>IV</th><th>Bid–ask spread</th><th>Open interest</th><th>Shares per $1k</th></tr>
       ${O.leaps.map(x => `<tr><td>${x.exp}</td><td>${x.strike}</td><td>${x.delta}</td><td>$${x.mid.toFixed(2)}</td><td>$${x.cost.toLocaleString()}</td><td>$${f2(x.be)}</td><td>${pct(x.be_pct)}</td><td>${num(x.iv)}</td><td class="${x.spread_pct > 5 ? 'bad' : ''}">${num(x.spread_pct)}%</td><td>${x.oi ?? '—'}</td><td>${x.sh_per_1k}</td></tr>`).join('')}</table>`
@@ -690,7 +695,52 @@ function chart(t){
 function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
 function tog(k){ layers[k] = !layers[k]; render(); }
 
-function go(t){ cur = t; history.replaceState(null, '', '#' + t); render(); window.scrollTo(0, 0); }
+// Back and Forward restore the list in this tab. Never save form values in history.
+history.scrollRestoration = 'manual';
+const positions = new Map();
+let visit = history.state?.visit ?? 0;
+function rememberPosition(){
+  positions.set(visit, {page:cur, y:scrollY,
+    open:[...document.querySelectorAll('main details[open][id]')].map(d=>d.id),
+    left:tablePositions()});
+}
+function tablePositions(){
+  return [...document.querySelectorAll('main .table-view')].map(el=>el.scrollLeft);
+}
+function restoreTables(left){
+  document.querySelectorAll('main .table-view').forEach((el,i)=>el.scrollLeft = left[i] || 0);
+}
+function showPage(t, view){
+  cur = t;
+  render();
+  if (view?.page === t) {
+    for (const panel of document.querySelectorAll('main details[id]')) panel.open = view.open.includes(panel.id);
+    restoreTables(view.left);
+  }
+  $('#main').focus({preventScroll:true});
+  window.scrollTo(0, view?.page === t ? view.y : 0);
+}
+function go(t){
+  if (t !== cur) {
+    rememberPosition();
+    const url = new URL(location.href);
+    url.searchParams.delete('tab');
+    url.hash = t;
+    history.pushState({visit:++visit},'',url);
+  }
+  showPage(t);
+}
+window.addEventListener('popstate', e => {
+  rememberPosition();
+  visit = e.state?.visit ?? 0;
+  showPage(pageFromHash(), positions.get(visit));
+});
+document.addEventListener('click',e=>{
+  const link = e.target.closest('a[data-route]');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button) return;
+  e.preventDefault();
+  go(link.hash.slice(1));
+});
 function prepareControls(main){
   // Keep headings and explanations stationary when swiping across wide tables.
   for (const table of main.querySelectorAll('table')){
@@ -698,7 +748,7 @@ function prepareControls(main){
     frame.className = 'table-view';
     frame.tabIndex = 0;
     frame.setAttribute('role','region');
-    frame.setAttribute('aria-label', table.closest('.card')?.querySelector('h2')?.textContent || 'Data table');
+    frame.setAttribute('aria-label', table.getAttribute('aria-label') || table.closest('.card')?.querySelector('h2')?.textContent || 'Data table');
     table.before(frame);
     frame.append(table);
     if (table.closest('.journal-log')){
@@ -720,8 +770,10 @@ function render(){
   const payoffDraft=main.dataset.page===cur?[...main.querySelectorAll('#payoff input,#payoff select')].map(el=>[el.id,el.value]):[];
   const open = main.dataset.page === cur ? [...main.querySelectorAll('details[open][id]')].map(d => d.id) : [];
   const samePage = main.dataset.page === cur;
+  const left = samePage ? tablePositions() : [];
   if (!samePage) { chartOffset = 0; range = defaultRange(); }
   main.dataset.page = cur;
+  document.title = (pages[cur] || cur) + ' · Stock Desk';
   $('#tip').style.display = 'none';
   const top = ['home','calendar','guide'].includes(cur) ? cur : 'stocks';
   document.querySelectorAll('header .main').forEach(b => {
@@ -752,6 +804,7 @@ function render(){
     payoffRefresh();
   }
   if (DATA[cur]) { checkOption(); chart(cur); if ($('#ps_acc')) psize(false); }
+  if (left.some(Boolean)) restoreTables(left);
   scrollTo(0, y);
 }
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');
@@ -785,9 +838,18 @@ document.addEventListener('pointerdown', e => {
   if (!e.target.closest('#pc') && $('#pc')) $('#pc').onmouseleave();
 });
 window.addEventListener('scroll', () => { if ($('#pc')) $('#pc').onmouseleave(); }, {passive:true});
-$('#theme').onclick = () => { document.body.classList.toggle('light'); try { localStorage.setItem('sd4theme', document.body.classList.contains('light') ? 'light' : 'dark'); } catch (e) {} if (DATA[cur]) chart(cur); };
+function setLight(light){
+  document.body.classList.toggle('light',light);
+  $('#theme').setAttribute('aria-pressed',String(light));
+}
+$('#theme').onclick = () => {
+  const light = !document.body.classList.contains('light');
+  setLight(light);
+  try { localStorage.setItem('sd4theme', light ? 'light' : 'dark'); } catch (e) {}
+  if (DATA[cur]) chart(cur);
+};
 const qs = new URLSearchParams(location.search);
-if ((qs.get('theme') || localStorage.getItem('sd4theme')) === 'light') document.body.classList.add('light');
+try { setLight((qs.get('theme') || localStorage.getItem('sd4theme')) === 'light'); } catch (e) {}
 
 window.onresize = () => { if (DATA[cur]) chart(cur); };
 try {
@@ -803,7 +865,7 @@ try {
 <h2 id="welcome">Welcome back</h2><div class="mute">Sign in to save notes and add stocks. Looking around needs no sign-in.</div>
 <form id="lf"><label for="em">Email</label><input class="field" id="em" type="email" autocomplete="username" required>
 <label for="pw">Password</label><div style="display:flex;gap:6px"><input class="field" id="pw" type="password" autocomplete="current-password" required><button type="button" id="peek">Show</button></div>
-<button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
+<button type="submit" class="primary" style="width:100%;margin-top:18px">Sign in</button><div id="lerr" role="status" class="bad" style="margin-top:10px;min-height:20px;font-size:13px"></div></form></div></div>
 <script src="config.js"></script>
 <script src="more.js"></script>
 <script src="portfolio.js"></script>

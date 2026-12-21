@@ -34,9 +34,9 @@ function evidenceCard(S){
   const col = d => d > 0 ? 'good' : d < 0 ? 'bad' : 'mid';
   return `<div class="grid2" style="margin-bottom:14px">
     <div class="card"><h2>Recent candles</h2>${all.map(p => `<div class="q"><span class="mute">${S.d[p.i].slice(5)}</span><span class="v ${col(p.d)}">${p.d > 0 ? '▲ ' : p.d < 0 ? '▼ ' : ''}${p.k}</span></div>`).join('') || '<div class="mute">no named candle lately</div>'}
-      <div class="note"><a onclick="go('guide');setTimeout(()=>learnGo('c'),60)" style="cursor:pointer;text-decoration:underline">What each candle looks like</a></div></div>
+      <div class="note"><button class="link" onclick="go('guide');learnGo('c')">What each candle looks like</button></div></div>
     <div class="card"><h2>Chart patterns</h2>${(S.patterns || []).map(p => `<div class="q"><span><b class="${p.bias === 'bull' ? 'good' : 'bad'}">${p.name}</b><br><span class="mute" style="font-size:12px">${p.note}</span></span><span class="v">${p.status}</span></div>`).join('') || '<div class="mute">none right now</div>'}
-      <div class="note"><a onclick="go('guide');setTimeout(()=>learnGo('p'),60)" style="cursor:pointer;text-decoration:underline">What each pattern looks like</a></div></div></div>`;
+      <div class="note"><button class="link" onclick="go('guide');learnGo('p')">What each pattern looks like</button></div></div></div>`;
 }
 
 // Daily closes from the break's confirmation window through the snapshot date.
@@ -145,20 +145,24 @@ function putCard(t){
 // ---------- stock finder ----------
 const FILTERS = [
   ['strong', 'Strong company', t => verdicts(t).co?.[0] === 'Strong'],
-  ['price', 'Not dear', t => !!verdicts(t).price && verdicts(t).price[1] !== 'bad'],
-  ['iv', '90-day IV under 50', t => (stockIV(t).iv ?? Infinity) < 50],
+  ['price', 'Fair price or lower', t => !!verdicts(t).price && verdicts(t).price[1] !== 'bad'],
+  ['iv', '90-day IV under 50%', t => (stockIV(t).iv ?? Infinity) < 50],
   ['sup', 'Near support', t => (DATA[t].clues || [])[0]?.ok],
   ['clue', '3 or more clues', t => clueCount(DATA[t]) >= 3],
   ['knife', 'Not a falling knife', t => !DATA[t].knife],
   ['pat', 'Bullish chart pattern', t => (DATA[t].patterns || []).some(p => p.bias === 'bull')]];
 let picked = {};
-function pickFilter(k, v){ picked[k] = v; render(); }
+function pickFilter(k, v){
+  picked[k] = v;
+  render();
+  document.getElementById('filter-'+k).focus({preventScroll:true});
+}
 function findPage(){
   const rows = TICK.filter(t => FILTERS.every(([k, , f]) => !picked[k] || f(t)));
-  return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Tick what you want. It searches your stock list only.</div>
-    <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
-    <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>IV 90 days</th></tr>
-    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b></td><td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>`;
+  return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Choose filters for your watchlist. Prices use the saved close.</div>
+    <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input id="filter-${k}" type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
+    <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>90d IV %</th></tr>
+    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return stockRow(t) + `<td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>`;
 }
 
 // ---------- trade journal ----------

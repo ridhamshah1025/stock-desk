@@ -13,6 +13,7 @@ header .main:hover{color:var(--ink)}
 #asof{font-size:12px}
 main,.card,.chartrow>*,.field,.dec>*,.grid2>*,.grid3>*,.grid4>*{min-width:0}
 main{margin:0 auto}
+main:focus{outline:none}
 #main:has(.dashboard){max-width:1040px}
 .card:has(>table){overflow-x:auto}
 .card .q,.card .setup,.news a{overflow-wrap:anywhere}
@@ -202,7 +203,13 @@ main{margin:0 auto}
 p.warn{white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px;line-height:1.5}
 
 /* Shared controls across Stocks, Learn, Calendar and the trading tools. */
-.table-view{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.stock-tools{margin:0 0 12px}
+.table-hint{display:none}
+.table-view{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;font-variant-numeric:tabular-nums}
+.table-view tr[onclick]{cursor:pointer}
+.table-view tr[onclick]:is(:hover,:focus-within) td{background:var(--grid)}
+.table-view a[data-route]{color:inherit;text-decoration:none;display:inline-block;min-width:44px;padding:4px;margin:-4px}
+.table-view a[data-route]:is(:hover,:focus-visible){color:var(--blue);text-decoration:underline}
 .table-view:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .table-view td[colspan]{white-space:normal;overflow-wrap:anywhere}
 .filter-list,.journal-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));gap:6px 12px;align-items:end}
@@ -259,6 +266,17 @@ body:has(#login:not([hidden])){overflow:hidden}
   .dashboard .agenda-item small,.agenda-item span,.dashboard .fold summary{overflow-wrap:anywhere}
   .dashboard .watch-state{min-width:0}
   [data-page="stocks"] .tools button{flex:auto}
+  .stock-tools{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .stock-tools button{font-size:14px}
+  .table-hint{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;padding:0 6px 5px}
+  .table-hint span{color:var(--blue)}
+  .comparisons .table-view :is(th,td){padding-inline:5px}
+  .comparisons .table-view{container-type:inline-size}
+  .comparisons .table-view :is(th,td):first-child{min-width:24cqi}
+  .comparisons .table-view th:nth-child(2){min-width:25cqi}
+  .comparisons .table-view th:nth-child(3){min-width:23cqi}
+  .comparisons .table-view th:nth-child(4){min-width:28cqi}
+  .comparisons .warn{max-width:78px}
 }
 @media(max-width:370px){
   .journal-form label:has(#j_d),.journal-form label:has(#j_q){grid-column:1/-1}
@@ -438,11 +456,17 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 .pill.confirmed{background:rgba(34,160,90,.18);color:#2fbf71}
 .pill.breakout{background:rgba(60,130,230,.18);color:#5b9cf0}
 .pill.setting_up{background:rgba(220,160,40,.18);color:#d9a63a}
-.fold-note summary{cursor:pointer;font-size:12px;opacity:.7;margin-top:8px}
+body.light .pill.confirmed{color:#056437}
+body.light .pill.breakout{color:#174e9a}
+body.light .pill.setting_up{color:#775000}
+.fold-note summary{cursor:pointer;font-size:13px;margin-top:8px}
 .fold-note p{font-size:12px;opacity:.8}
 .focus .q{padding:9px 0;gap:12px}
 .focus .q .v{white-space:nowrap}
-.dashboard .focus button.q{padding:10px 0;border-bottom:1px solid rgba(127,127,127,.15)}
+.dashboard .focus button.q{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;padding:10px 0;border-bottom:1px solid var(--line)}
+@media(max-width:900px),(pointer:coarse){
+  .dashboard .seg button:not(.link){min-height:44px}
+}
 
 .comparisons td.verdict{text-align:right;white-space:nowrap}
 .comparisons td.verdict small{display:block;color:var(--grey);font-size:11px;margin-top:2px}
@@ -471,6 +495,7 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 @media(max-width:720px){
   .chart-card .chart-time{flex-wrap:nowrap;gap:5px}
   .chart-card .chart-time [role=group]{gap:0;padding:2px}
+  .chart-card .chart-time [role=group]:first-child button{flex:none}
   .chart-card .chart-time [role=group]:last-child{flex:1}
   .chart-card .chart-time button{padding:3px 6px;font-size:12px}
   #chart-dates{flex:1;min-width:95px;text-wrap:balance}
@@ -480,6 +505,8 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
   #layers button{padding:3px 1px}
 }
 @media(max-width:370px){
+  .chart-card .chart-time{display:grid;grid-template-columns:1fr}
+  .chart-card .chart-time [role=group]:first-child button{flex:1}
   .chart-card .chart-time button{padding-inline:3px}
   #chart-dates{width:12ch;text-wrap:balance}
 }
@@ -508,6 +535,9 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 .rev-bar{width:62%;margin:4px auto;border-radius:4px 4px 0 0;background:var(--blue)}
 .rev-bar.loss{background:var(--dn)}
 #company-history p{font-size:12px}
+.target-scale{position:relative;height:70px;margin:12px 24px 6px}
+.target-scale>div{white-space:nowrap}
+.gauge{margin-inline:11px}
 @media(max-width:760px){
   #review .dec{display:block}
   .review-clues{margin-bottom:8px}

@@ -174,7 +174,7 @@ function marketContext(){
   const cell=(title,value)=>`<div><small>${title}</small><b>${value}</b></div>`;
   return `<div class="market-strip">${cell('VIX',v?f2(v.v):'—')}${cell('US 10-year',y?y.v.toFixed(2)+'%':'—')}
     ${best?cell('Strongest ETF',esc(best[1])+' '+pct(best[0]))+cell('Weakest ETF',esc(worst[1])+' '+pct(worst[0])):''}</div>
-    <details class="context-help"><summary>${dayName(c.day)} close · What do these mean?</summary>
+    <details id="context-help" class="context-help"><summary>${dayName(c.day)} close · What do these mean?</summary>
     <p>VIX reflects the size of moves priced into S&amp;P 500 options over 30 days. It can rise on worries in either direction. The 10-year Treasury yield is a borrowing benchmark. Higher yields can pressure growth stocks.</p>
     <p>Strongest and weakest compare one-day price changes across 11 US sector ETFs. These are saved Yahoo closes. A missing reading stays blank.</p></details>`;
 }
@@ -298,7 +298,7 @@ function setupPanel(D, shortlist, aligned, old){
     ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? `<p><b>${counts}</b></p>${shortlist.slice(0, SHOW).map(row).join('')}
       ${shortlist.length > SHOW ? `<button class="link" onclick="go('find')">+${shortlist.length - SHOW} more in Stock finder →</button>` : ''}` :
       `<p class="mute">None today.</p>${near.length ? '<h3 class="sub">Closest</h3>' + near.map(row).join('') : ''}`}
-    <details class="fold-note"><summary>What the words mean</summary>
+    <details id="breakout-help" class="fold-note"><summary>What the words mean</summary>
       <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line. <b>Confirmed</b>: a later day closed above the breakout day's high.
       A map, not a buy signal: our test found no edge in the trendline breakout alone.</p></details>
   </section>`;
@@ -383,21 +383,36 @@ function verdictText(t){
   return `${D.word}<small>${esc(why)}</small>`;
 }
 
+// A feed's percent change can use a different reference close. When displaying
+// the saved close, always use the same two bars as the chart and Today.
+function stockQuote(t){
+  const s = DATA[t], q = window.__PULSE?.quotes?.[t];
+  const close = s.c.at(-1), cutoff = s.closeWindow?.asOf || barDate(t);
+  const checked = q?.at || q?.iv90At;
+  const usable = q?.p > 0 && checked?.slice(0,16) >= cutoff;
+  const sameClose = q?.p === close && q.state !== 'REGULAR';
+  if (!usable || sameClose) {
+    return {price:close, change:move(t,1).p, ext:usable ? q.ext : null, at:barDate(t)};
+  }
+  return {price:q.p, change:q.pct, ext:q.ext, at:newsTime(checked)};
+}
+function stockRow(t, badge=''){
+  return `<tr onclick="if(!event.target.closest('a'))go('${t}')"><td><a data-route href="#${t}"><b>${esc(t)}</b></a> ${badge}</td>`;
+}
 function stocksPage(){
-  const Q = window.__PULSE?.quotes || {};
   const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
-  const rows = TICK.map(t => { const S = DATA[t], N = lastIdx(S), q = Q[t] || {}, x = q.ext;
-    const today = q.pct ?? move(t, 1).p, vol=stockIV(t);
-    return `<tr onclick="go('${t}')" style="cursor:pointer"><td><b>${t}</b> ${warnBadge(t)}</td><td>${f2(q.p ?? S.c[N])}</td>${cell(today)}`
+  const rows = TICK.map(t => { const S = DATA[t], q = stockQuote(t), x = q.ext, vol=stockIV(t);
+    return stockRow(t,warnBadge(t)) + `<td title="${esc(q.at)}">${f2(q.price)}</td>${cell(q.change)}` + ivCell(vol.iv, vol.exp)
       + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
-      + ivCell(vol.iv, vol.exp) + `<td>${vol.rank??'—'}</td><td>${vol.percentile==null?'—':vol.percentile+'%'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(q.ivL ?? S.opt.iv1y, q.ivLExp ?? S.opt.iv1yExp)
+      + `<td>${vol.rank??'—'}</td><td>${vol.percentile==null?'—':vol.percentile+'%'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(...leapsIV(t))
       + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
-  return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">Select a stock to open its chart.${at ? ' Prices updated ' + esc(newsTime(at)) + ' · every 15 minutes.' : ''}</div>
-    <div class="tools" style="margin:0 0 12px"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
+  return `<h1>Stocks</h1><div class="mute" style="margin:4px 0 12px">${at ? 'Quotes checked ' + esc(newsTime(at)) + ' · Prices may be delayed.' : 'Saved close · '+esc(barDate('SPY'))}</div>
+    <div class="tools stock-tools"><button onclick="go('add')">+ Add stock</button><button onclick="go('find')">Stock finder</button><button onclick="go('puts')">Put finder</button><button onclick="go('journal')">Trade journal</button></div>
     ${rsiList()}
-    <div class="card scroll comparisons"><table><tr><th>Stock</th><th>Price</th><th>Today</th><th>After hours / Pre-market</th><th>90d IV %</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>IV LEAPS</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
-    <div class="note">Today = vs yesterday's close. After hours (4-8 PM) and pre-market (4-9:30 AM) = move since the last close. 90d IV uses the closest expiry within 60–120 days. Rank needs 40 saved closes. The 90-day move is an estimate. LEAPS uses about one year. Verdict "Watch" = no confirmed breakout yet, or the market is falling.</div>`;
+    <div class="card comparisons"><div class="table-hint">Tap a stock for its chart <span>Swipe for more →</span></div>
+      <table aria-label="Compare stocks"><tr><th>Stock</th><th>Price</th><th>1 day</th><th>90d IV %</th><th>Pre / after hours</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>LEAPS IV %</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
+    <div class="note">Daily changes use the previous session’s close. Pre-market and after-hours changes use the last close. Charts and verdicts use saved daily prices. IV uses the expiry closest to 90 days within 60–120 days. The 90-day move and one-year IV scores are estimates. Open Options IV for the history used.</div>`;
 }
 
 function calendarPage(){
@@ -420,7 +435,7 @@ function calendarPage(){
       }).join('') || '<p class="mute">No matching dates in the next 120 days.</p>'}
       <div class="note">Saved Yahoo schedule · Call times are separate from earnings releases. Check the company for updates.</div></div>
     <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
-      ${past.map(r => `<tr onclick="go('${r.t}')" style="cursor:pointer"><td><b>${r.t}</b></td><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
+      ${past.map(r => stockRow(r.t) + `<td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
 `;
 }
 
@@ -528,7 +543,7 @@ function stockIV(t){
   const iv=latest?q.iv90:valid(saved?.exp)?saved.iv:null;
   const exp=latest?q.iv90Exp:iv!=null?saved.exp:null;
   const at=latest?newsTime(q.iv90At):newsTime(S.ivSavedAt||S.fetched);
-  const price=q.p>0?q.p:S.c[lastIdx(S)], move=expectedMove(price,iv,90);
+  const price=stockQuote(t).price, move=expectedMove(price,iv,90);
   const annual=S.annualIV;
   if(annual?.asOf===S.d.at(-1) && annual.count>=225 && annual.count<=annual.total &&
       annual.count>=annual.total*.9 && [annual.rank,annual.percentile].every(n=>Number.isFinite(n)&&n>=0&&n<=100)){
@@ -557,9 +572,12 @@ function ivDetails(x){
       <p class="mute">Yahoo Finance · expiry nearest 90 days · ${esc(x.exp)} · updated ${esc(x.at)}</p>`}
     <p class="mute">Rank shows where IV sits between its low and high. Percentile shows how often IV closed below this reading. ${x.annual?'Both scores use Alpaca closing trades for calls and puts near the stock price and 90 days out (60–120 days). The model assumes 4% interest and no dividends. Yahoo IV can differ.':'Both use 40–252 prior Yahoo closes. Rank needs a nonzero range.'}</p>`;
 }
+function leapsIV(t){
+  const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {};
+  return q.ivL!=null && q.ivLExp>=TODAY?[q.ivL,q.ivLExp]:O.iv1yExp>=TODAY?[O.iv1y,O.iv1yExp]:[null,null];
+}
 function stockIVCard(t){
-  const O=DATA[t].opt, q=window.__PULSE?.quotes?.[t] || {}, x=stockIV(t);
-  const far=q.ivL!=null && q.ivLExp>=TODAY?[q.ivL,q.ivLExp]:O.iv1yExp>=TODAY?[O.iv1y,O.iv1yExp]:[null,null];
+  const x=stockIV(t), far=leapsIV(t);
   const line=(label,value,tone='')=>`<span class="quick-iv">${label}<b class="${tone}">${value}</b></span>`;
   const detail=(label,[v,exp])=>`<div class="q"><span>${label}<br><small>${esc(exp)}</small></span>
     <b class="${ivTone(v)}">${v==null?'':num(v)+'% · '}${ivComparison(v)}</b></div>`;

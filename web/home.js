@@ -49,7 +49,7 @@ function marketChart(t){
   const tr = trendWhy(t), day = move(t, 1).p;
   MC[t] = {P, X, Y, W, H, T, Bm};
   return `<div class="mchart">
-    <div class="mhead"><span><strong>${t}</strong> $${f2(S.c.at(-1))} <b class="${tone(day)}">${pct(day)}</b> <small class="mute">last close</small></span>
+    <div class="mhead"><span><strong>${t}</strong> $${f2(S.c.at(-1))} <b class="${tone(day)}">${pct(day)}</b> <small class="mute">${dayName(barDate(t))} close</small></span>
       <small>${MR}: <b class="${tone(chg)}">${pct(chg)}</b></small></div>
     <div class="mwrap" onmousemove="mcHover(event,'${t}')" onmouseleave="mcHover(null,'${t}')" ontouchmove="mcHover(event.touches[0],'${t}')">
       <div class="mtip" id="tip${t}" hidden></div>
@@ -116,10 +116,10 @@ function newsPulse(){
   const topics = TOPIC_ORDER.filter(t => t === 'All' || items.some(x => x.topic === t));
   const list = items.filter(x => NT === 'All' || x.topic === NT);
   return `<section class="card news" id="pulse-news">
-    <div class="section-head"><h2>Market news</h2><small>${esc(pulseAge())} · checks every 15 min</small></div>
+    <div class="section-head"><h2>Market news</h2><small>${esc(pulseAge())}</small></div>
     <div class="seg topics" role="group" aria-label="News topic">${topics.map(t => `<button class="${t === NT ? 'on' : ''}" aria-pressed="${t === NT}" onclick="setNT(${TOPIC_ORDER.indexOf(t)})">${esc(t)}</button>`).join('')}</div>
     ${list.slice(0, 6).map(x => article(x, true)).join('') || '<p class="mute">No stories in this group.</p>'}
-    ${list.length > 6 ? `<details><summary>${list.length - 6} more</summary>${list.slice(6).map(x => article(x, true)).join('')}</details>` : ''}
+    ${list.length > 6 ? `<details id="more-news"><summary>${list.length - 6} more</summary>${list.slice(6).map(x => article(x, true)).join('')}</details>` : ''}
     <small>CNBC, MarketWatch and Yahoo Finance headlines, last 48 hours. The topic is read from the headline only.${P.issues?.length ? ' Missing: ' + esc(P.issues.join(', ')) + '.' : ''}</small>
   </section>`;
 }
@@ -135,7 +135,7 @@ function callsCard(t){
   return `<section class="card news" id="analyst-calls">
     <div class="section-head"><h2>Analyst calls${t ? '' : ' · news'}</h2><small>Last 7 days · ${esc(pulseAge())}</small></div>
     ${calls.slice(0, 6).map(x => article(x, true)).join('') || `<p class="mute">No upgrades, downgrades or price-target changes in the news${t ? ' for ' + esc(t) : ''} this week.</p>`}
-    ${calls.length > 6 ? `<details><summary>${calls.length - 6} more</summary>${calls.slice(6).map(x => article(x, true)).join('')}</details>` : ''}
+    ${calls.length > 6 ? `<details id="more-calls"><summary>${calls.length - 6} more</summary>${calls.slice(6).map(x => article(x, true)).join('')}</details>` : ''}
     <small>Upgrades, downgrades, price targets and strategist calls from finance news (Google News, known publishers only). Prices often move on the call itself; check the article.</small>
   </section>`;
 }
