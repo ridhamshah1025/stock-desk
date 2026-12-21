@@ -3,21 +3,93 @@
 const COURSE = 'https://app.theartofoptionstrading.com/#';
 let setupFilter = 'all';
 
-function optSettings(){ return Object.assign({account:10000, risk:2, maxOpen:10, weeklyStop:5}, store.get('optSettings', {})); }
-// Most each open journal trade can still lose (sold puts without a stop count the full assignment).
-function maxLossOf(x){
-  const n = +x.qty || 0, e = +x.entry || 0, stop = +x.stop || 0;
-  if (x.kind === 'shares') return (stop > 0 ? Math.max(0, e - stop) : e) * n;
-  if (['call','longput'].includes(x.kind) || (x.kind === 'multi' && x.net === 'debit')) return e * 100 * n;
-  if (x.kind === 'multi'){
-    const w = ['P','C'].map(k => (x.legs || []).filter(q => q.type === k).map(q => +q.strike))
-      .map(ks => ks.length > 1 ? Math.max(...ks) - Math.min(...ks) : 0);
-    return Math.max(0, Math.max(...w) - e) * 100 * n || (stop > e ? (stop - e) * 100 * n : 0);
+function optSettings(){
+  const base={account:10000,risk:2,maxOpen:10,maxSymbol:2,maxSector:5,weeklyStop:5};
+  const saved=store.get('optSettings',null)??{account:store.get('acc',base.account),risk:store.get('risk',base.risk)};
+  for(const k of Object.keys(base)){
+    const v=Object.hasOwn(saved,k)?+saved[k]:base[k];
+    base[k]=Number.isFinite(v)&&v>=0&&v<=(k==='account'?1e12:100)?v:0;
   }
-  if (stop > e) return (stop - e) * 100 * n;
-  return x.kind === 'put' ? Math.max(0, +x.strike - e) * 100 * n : 0;
+  return base;
 }
-const openRisk = () => trades().filter(openTrade).reduce((a, x) => a + maxLossOf(x), 0);
+// Match job/planning.py. Do not assume a stop will fill or count a hedge twice.
+function maxLossOf(x){
+  const n=+x.qty,e=+x.entry;
+  if(!(n>0 && e>0 && Number.isFinite(n*e)))return null;
+  if(x.kind==='shares')return n*e;
+  if(!Number.isInteger(n))return null;
+  if(['call','longput'].includes(x.kind))return e*100*n;
+  if(x.kind==='cc')return 0; // shares counted separately and verified below
+  if(x.kind==='put')return +x.strike>e?(+x.strike-e)*100*n:null;
+  const legs=x.legs||[];
+  if(x.kind!=='multi'||!['debit','credit'].includes(x.net)||legs.length<2||
+     legs.some(q=>!['C','P'].includes(q.type)||!(+q.strike>0)||![1,-1].includes(+q.side)||
+       !validDay(q.exp)||q.exp!==legs[0].exp))return null;
+  if(legs.reduce((v,q)=>v+(q.type==='C'?+q.side:0),0)<0)return null;
+  const low=Math.min(...[0,...legs.map(q=>+q.strike)].map(s=>payoffAt(legs,e,creditTrade(x),s)));
+  return low<0?-low*n:null;
+}
+function riskRoom(t,rows=readJournal()){
+  const settings=optSettings(), group=k=>DATA[k]?.etf?'Funds':DATA[k]?.sector||'Unknown';
+  let total=0,symbol=0,sector=0;
+  const held=new Map();
+  function block(limit){return {room:0,total:null,limit};}
+  if(!rows)return block('Journal unavailable');
+  for(const x of rows.filter(openTrade)){
+    const usd=maxLossOf(x);
+    if(!Number.isFinite(usd)||!x.t)return block('Review unpriced risk in Journal');
+    if(['shares','cc'].includes(x.kind))held.set(x.t,(held.get(x.t)||0)+x.qty*(x.kind==='cc'?-100:1));
+    total+=usd;
+    if(x.t===t)symbol+=usd;
+    if(group(t)===group(x.t)||[group(t),group(x.t)].includes('Unknown'))sector+=usd;
+  }
+  if([...held.values()].some(n=>n<0))return block('Check covered call share count');
+  const pause=processScore(rows).pause;
+  if(pause)return {room:0,total,limit:'Paused · '+pause};
+  const caps=[['Trade','risk',0],['Account','maxOpen',total],['Stock','maxSymbol',symbol],['Sector','maxSector',sector]];
+  const [amount,name]=caps.map(([label,k,used])=>[settings.account*settings[k]/100-used,label]).sort((a,b)=>a[0]-b[0])[0];
+  return {room:Math.max(0,Math.floor(amount*100+1e-7)/100),total,symbol,sector,limit:name+' limit'};
+}
+function saveOptSetting(k,v){
+  const s=optSettings();
+  if(!String(v).trim()||!Number.isFinite(+v)||+v<0||+v>(k==='account'?1e12:100))alert('Enter a valid limit. Percentages must be between 0 and 100.');
+  else {s[k]=+v;store.set('optSettings',s);}
+  render();
+}
+function setupView(t){
+  const d=DATA[t], shared=d?.optSetup, own=window.__optPlans?.[t];
+  if(!shared)return null;
+  const x=own?.revision && own.revision===shared.revision && own.asof===shared.asof ? own:shared;
+  const v=myView(t), m=x.main;
+  if((v&&v!==x.bucket)||(!v&&x.direction?.app))
+    return {...x, verdict:v==="Don't know"?'Skip':'Wait',main:null,choices:[],timing:null,why:'Waiting for the nightly update to use your direction.'};
+  if(!m || !x.checks?.length)return {...x,verdict:x.verdict==='Setup ready'?'Wait':x.verdict};
+  const r=riskRoom(t), size=m.maxLoss>0?Math.floor((r.room+1e-8)/m.maxLoss):0;
+  const clock=marketClock(), now=clock.date+'T'+clock.time, w=d.closeWindow;
+  const current=x.asof===d.d.at(-1)&&d.d.at(-1)===barDate('SPY')&&w?.asOf?.slice(0,10)===x.asof&&w.asOf<=now&&now<w.until;
+  const checks=x.checks.map(c=>{
+    const fail=txt=>({...c,ok:false,txt});
+    if(c.k==='Options price'&&(!current||d.annualIV?.asOf!==x.asof||x.ivRank==null||d.annualIV.rank!==x.ivRank))
+      return fail('Waiting for matching close and IV rank');
+    if(c.k==='Earnings'&&!d.etf&&(!validDay(d.earn?.next?.d)||dateConflict(t)||d.earn.next.d<=m.exp||d.earn.next.d<clock.date))
+      return fail('Verify earnings before expiry');
+    if(c.k==='Market and sector'){
+      const market=d.market||[], sector=market.find(q=>!['SPY','QQQ'].includes(q.k));
+      if(!sector&&!d.etf||![market.find(q=>q.k==='SPY'),sector||market.find(q=>q.k==='QQQ')].every(q=>['Up','Down','Mixed'].includes(q?.t)))return fail('Verify market and sector trends');
+    }
+    if(c.k==='Contract'&&m.exp<=clock.date)return fail('Expired contract');
+    if(c.k==='Size and exits')return {...c,ok:size>0,txt:`${size} contract${size===1?'':'s'} · ${r.limit} · ${dollars(r.room)} available · ${dollars(m.maxLoss)} risk each`};
+    return c;
+  });
+  const skip=!size||!checks.find(c=>c.k==='Easy to trade')?.ok||x.bucket==="Don't know";
+  const verdict=skip?'Skip':checks.length===9&&checks.every(c=>c.ok)?'Setup ready':'Wait';
+  const bad=!size?checks.find(c=>c.k==='Size and exits'):checks.find(c=>!c.ok);
+  return {...x,checks,verdict,why:bad?.txt||x.reason,main:{...m,size},room:r};
+}
+function riskNote(t){
+  const r=riskRoom(t);
+  return `<p class="${r.room?'mute':'bad'}">${esc(r.limit)} · ${dollars(r.room)} available${r.symbol!=null?' · '+dollars(r.symbol)+' on '+esc(t)+' · '+dollars(r.sector)+' in this group':''}</p>`;
+}
 function exitNums(m){
   if (m.credit) return [m.net / 2, m.net * 2];
   if (m.legs.length === 1) return [m.net * 1.75, m.net / 2];
@@ -27,18 +99,25 @@ function exitNums(m){
 // Fill the journal form from tonight's setup. The 3 boxes stay for the user to tick.
 function prefillTrade(t){
   const x = setupView(t), m = x?.main;
-  if (!m) return;
+  if (!m || x.verdict!=='Setup ready' || !(m.size>=1)) return;
   go('journal');
   setTimeout(() => {
+    if(cur!=='journal'||!$('.journal-form'))return;
     newTrade();
+    $('.journal-form').dataset.setup=t;
+    $('#j_verified').hidden=false;
+    $('#j_verification').checked=false;
+    $('.journal-plan summary').textContent='My plan · required for this setup';
     const set = (k, v) => { const el = $('#j_' + k); if (el) el.value = v ?? ''; };
     const one = m.legs.length === 1, q = m.legs[0];
     const [good, bad] = exitNums(m), d = x.direction || {};
     set('t', t); set('k', one ? (q.type === 'C' ? 'call' : 'longput') : 'multi'); tradeFields();
-    set('q', Math.max(1, m.size || 1)); set('e', m.net.toFixed(2)); set('g', good.toFixed(2)); set('s', bad.toFixed(2));
+    set('q', m.size); set('e', m.net.toFixed(2)); set('g', good.toFixed(2)); set('s', bad.toFixed(2));
     if (one){ set('strike', q.strike); set('expiry', q.exp); }
     else { set('strategy', STRATS.includes(m.name) ? m.name : 'Other'); set('net', m.credit ? 'credit' : 'debit'); fillLegs(m.legs.map(l => ({side:l.side, type:l.type, strike:l.strike, exp:l.exp}))); }
     set('n', x.reason);
+    const goal=store.get('goal:'+t,{});
+    if(goal.date>=TODAY){set('goal',goal.price);set('by',goal.date);}
     const nxt = DATA[t]?.earn?.next?.d;
     set('catalyst', nxt ? 'Earnings ' + nxt : '');
     set('reviewDay', (m.exits.time.match(/\d{4}-\d\d-\d\d/) || [''])[0]);
@@ -51,7 +130,7 @@ function prefillTrade(t){
 }
 function paperCard(){
   const p = store.get('paper', null), st = p?.stats;
-  if (!p?.trades?.length) return `<div class="card"><h2>Paper log</h2><p class="mute">Every "Setup ready" is saved here as a pretend trade at the real bid and ask, then closed by its own exits. Nothing yet.</p></div>`;
+  if (!p?.trades?.length) return `<div class="card"><h2>Paper log</h2><p class="mute">Signed-in paper log · One simulated position per stock when the bid and ask fit your risk. Nothing yet.</p></div>`;
   const rows = [...p.trades].reverse().slice(0, 12);
   return `<div class="card paper-card"><h2>Paper log · does the routine make money?</h2>
     <div class="put-stats">
@@ -65,24 +144,6 @@ function paperCard(){
       <td class="${tone(r.pnl)}">${r.closed ? gain(r.pnl) : 'open'}</td></tr>`).join('')}</table>
     <small>1 contract each, real closing bid and ask. ${st.n < 20 ? 'Too few trades to judge: wait for 20-30.' : 'Judge the routine on these numbers, not on one trade.'}</small></div>`;
 }
-function saveOptSetting(k, v){ const s = optSettings(); s[k] = Math.max(0, +v || 0); store.set('optSettings', s); render(); }
-function contracts(m){ const s = optSettings(); return m && m.maxLoss > 0 ? Math.floor(s.account * s.risk / 100 / m.maxLoss) : 0; }
-
-// The job sizes with $10,000 and 2%. Re-check the size with the user's own settings.
-function setupView(t){
-  const x = DATA[t]?.optSetup;
-  if (!x) return null;
-  if (!x.main || x.verdict === 'Skip' && x.main.size >= 1) return x;
-  const n = contracts(x.main), s = optSettings();
-  const checks = x.checks.map(c => c.k !== 'Size and exits' ? c : {...c, ok: n >= 1,
-    txt: `${n} contract${n === 1 ? '' : 's'} (risk $${Math.round(s.account * s.risk / 100).toLocaleString()}, most it can lose $${x.main.maxLoss.toLocaleString()} each)`});
-  const liquid = checks.find(c => c.k === 'Easy to trade')?.ok;
-  const verdict = x.bucket === "Don't know" || !liquid || n < 1 ? 'Skip' : checks.every(c => c.ok) ? 'Setup ready' : 'Wait';
-  const first = verdict === 'Skip' ? ['Direction', 'Easy to trade', 'Size and exits'] : [];
-  const bad = checks.find(c => !c.ok && first.includes(c.k)) || checks.find(c => !c.ok);
-  return {...x, checks, verdict, why: bad ? bad.txt : x.reason, main: {...x.main, size: n}};
-}
-
 const VERDICT_TONE = {'Setup ready': 'good', 'Wait': 'mid', 'Skip': 'bad'};
 const money = v => v == null ? 'No limit' : '$' + Math.round(v).toLocaleString();
 function legText(m){
@@ -101,18 +162,12 @@ function tradeChoice(c, main){
       <div><small>Break-even</small><strong>${c.be.map(b => '$' + f2(b)).join(' / ')}</strong></div>
       <div><small>Rough chance of profit</small><strong>${Math.round(c.chance * 100)}%</strong></div>
       <div><small>Cash tied up</small><strong>${money(c.cash)}</strong></div>
-    </div>${c.earnings ? '<div class="bad">Earnings come before this expiry.</div>' : ''}</div>`;
+    </div>${courseHelp(c.name)}${c.earnings ? '<div class="bad">Earnings come before this expiry.</div>' : ''}</div>`;
 }
 
-function riskNote(m){
-  const s = optSettings(), cap = s.account * s.maxOpen / 100, now = openRisk(), add = m.maxLoss * Math.max(1, m.size);
-  const why = pauseReason();
-  return (why ? `<div class="bad">Paused: ${esc(why)}. Review your last trades first.</div>` : '') +
-    (now + add > cap ? `<div class="bad">Over your open-risk limit: $${Math.round(now).toLocaleString()} at risk now + $${Math.round(add).toLocaleString()} > $${Math.round(cap).toLocaleString()} (${s.maxOpen}% of the account).</div>` : '');
-}
 function setupCard(t){
   const x = setupView(t);
-  if (!x) return '<p class="mute">Waiting for the first nightly run of the options routine.</p>';
+  if (!x) return strategyLab(t,null)+'<p class="mute">Waiting for the first nightly run of the options routine.</p>';
   const m = x.main;
   const facts = (x.facts || []).map(f => `<li class="${f.lean > 0 ? 'good' : f.lean < 0 ? 'bad' : 'mute'}">${f.lean > 0 ? '▲' : f.lean < 0 ? '▼' : '•'} ${esc(f.t)}</li>`).join('');
   return `<div class="opt-setup">
@@ -124,12 +179,13 @@ function setupCard(t){
       <div>${esc(legText(m))} · ${esc(m.exp)} · <b>${m.size} contract${m.size === 1 ? '' : 's'}</b></div>
       <div class="opt-exits"><div><small>Take profit</small>${esc(m.exits.profit)}</div><div><small>Get out</small>${esc(m.exits.loss)}</div><div><small>Time stop</small>${esc(m.exits.time)}</div></div>
       ${x.direction?.wrong ? `<div class="mute">The idea is wrong on a close past $${f2(x.direction.wrong)}.</div>` : ''}
-      ${riskNote(m)}
-      <button class="primary" onclick="prefillTrade('${t}')">Save to journal (you tick the 3 boxes)</button>` : ''}
-    ${hourBlock(t, x)}
+      ${riskNote(t)}
+      ${x.verdict==='Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : '<p class="mute">Journal transfer is locked until every check passes.</p>'}` : ''}
+    ${x.timing ? hourBlock(t,x) : neutralHour(t)}
     ${x.choices?.length ? `<details class="study-fold"><summary>Compare ${x.choices.length} trades for this idea</summary>${x.choices.map(c => tradeChoice(c, m)).join('')}</details>` : ''}
+    ${strategyLab(t,x)}
     ${facts ? `<details class="study-fold"><summary>All facts the app found (${x.facts.length})</summary><ul class="opt-facts">${facts}</ul></details>` : ''}
-    <p class="note">Before you trade, answer yourself: Is the reason mine? Am I OK losing the full amount? Am I reacting to a move? ${m?.example ? `<a href="${COURSE}/examples/${m.example}" target="_blank" rel="noopener noreferrer">Similar course examples ↗</a>` : ''}</p>
+    <p class="note">Before you trade, answer yourself: Is the reason mine? Am I OK losing the full amount? Am I reacting to a move? ${courseHelp(m?.name||x.strategy)}</p>
     <p class="note">${esc(x.note || '')} Prices are from the close. Strikes and chances are estimates.</p>
   </div>`;
 }
@@ -142,6 +198,7 @@ function setupsPage(){
   const count = k => rows.filter(r => r.x.verdict === k).length;
   const shown = rows.filter(r => setupFilter === 'all' || r.x.verdict === setupFilter);
   const filters = [['all', 'All'], ['Setup ready', 'Ready · ' + count('Setup ready')], ['Wait', 'Wait · ' + count('Wait')], ['Skip', 'Skip · ' + count('Skip')]];
+  const used=riskRoom('');
   return `<section class="put-finder">
     <div class="date-line">Watchlist · ${esc(barDate('SPY'))} close</div>
     <h1>Options setups</h1>${pauseBanner()}
@@ -151,8 +208,11 @@ function setupsPage(){
       <label>Risk per trade % <input type="number" min="0" step="0.5" value="${s.risk}" onchange="saveOptSetting('risk',this.value)"></label>
       <span class="mute">= $${Math.round(s.account * s.risk / 100).toLocaleString()} most you can lose per trade</span>
       <label>Max open risk % <input type="number" min="0" step="1" value="${s.maxOpen}" onchange="saveOptSetting('maxOpen',this.value)"></label>
+      <label>Per stock % <input type="number" min="0" max="100" step="0.5" value="${s.maxSymbol}" onchange="saveOptSetting('maxSymbol',this.value)"></label>
+      <label>Per sector % <input type="number" min="0" max="100" step="0.5" value="${s.maxSector}" onchange="saveOptSetting('maxSector',this.value)"></label>
       <label>Weekly stop % <input type="number" min="0" step="1" value="${s.weeklyStop}" onchange="saveOptSetting('weeklyStop',this.value)"></label>
-      <span class="mute">Open now $${Math.round(openRisk()).toLocaleString()} of $${Math.round(s.account * s.maxOpen / 100).toLocaleString()} · pause after 3 losses in a row or a $${Math.round(s.account * s.weeklyStop / 100).toLocaleString()} losing week</span></div>
+      <span class="mute">Open now ${used.total==null?esc(used.limit):dollars(used.total)} of $${Math.round(s.account * s.maxOpen / 100).toLocaleString()} · pause after 3 losses in a row or a $${Math.round(s.account * s.weeklyStop / 100).toLocaleString()} losing week</span>
+      <small>Uses full share cost and put assignment loss. Funds share one group. Unknown risk pauses new setups. ${window.__user?'Changes update sizes here now and contract selection after the close.':'Sign in to sync settings with nightly alerts.'}</small></div>
     <div class="tools">${filters.map(([id, label]) => `<button aria-pressed="${setupFilter === id}" class="${setupFilter === id ? 'on' : ''}" onclick="setupFilter='${id}';render()">${label}</button>`).join('')}</div>
     ${rows.length ? shown.map(({t, x}) => `<div class="put-row opt-row"><button class="link" onclick="go('${t}');setTimeout(()=>jumpStockSection('opt-setup'),50)">${esc(t)}</button>
       <span><span class="pill ${VERDICT_TONE[x.verdict]}">${esc(x.verdict)}</span> <b>${esc(x.bucket)}</b>${x.main ? ` · ${esc(x.main.name)} · ${esc(x.main.exp)} · lose at most ${money(x.main.maxLoss)} · ${x.main.size} contract${x.main.size === 1 ? '' : 's'}` : ''}
@@ -184,20 +244,20 @@ function payoffAt(legs, net, credit, s){
 function payoffSvg(legs, net, credit, spot, id){
   if (!legs.length || !(net >= 0) || !(spot > 0)) return '';
   const ks = legs.map(q => q.strike), lo0 = Math.min(spot, ...ks), hi0 = Math.max(spot, ...ks), pad = Math.max((hi0 - lo0) * 0.6, spot * 0.08);
-  const lo = lo0 - pad, hi = hi0 + pad, W = 360, H = 150, L = 46, R = 8, T = 10, B = 24, n = 120;
-  const pts = Array.from({length: n + 1}, (_, i) => { const s = lo + (hi - lo) * i / n; return [s, payoffAt(legs, net, credit, s)]; });
+  const lo = Math.max(0,lo0 - pad), hi = hi0 + pad, W = 360, H = 150, L = 55, R = 8, T = 10, B = 24, n = 120;
+  const pts = [...new Set([...ks,...Array.from({length:n+1},(_,i)=>lo+(hi-lo)*i/n)])]
+    .sort((a,b)=>a-b).map(s=>[s,payoffAt(legs,net,credit,s)]);
   const ys = pts.map(p => p[1]), top = Math.max(...ys, 1), bot = Math.min(...ys, -1);
   const X = s => L + (s - lo) / (hi - lo) * (W - L - R), Y = v => T + (top - v) / (top - bot) * (H - T - B);
   const path = pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('');
   const area = path + `L${X(hi).toFixed(1)} ${Y(0).toFixed(1)}L${X(lo).toFixed(1)} ${Y(0).toFixed(1)}Z`;
-  const be = [];
-  for (let i = 1; i < pts.length; i++) if ((pts[i-1][1] < 0) !== (pts[i][1] < 0)) {
-    const [a, va] = pts[i-1], [b, vb] = pts[i]; be.push(a + (b - a) * (-va) / (vb - va));
-  }
-  const money = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString();
-  const calls = legs.filter(q => q.type === 'C').reduce((a, q) => a + q.side, 0);
-  const big = v => Math.abs(v) > 50000 ? 'no limit' : money(v);
-  const topTxt = calls > 0 ? 'no limit' : big(top), botTxt = calls < 0 ? 'no limit' : big(bot);
+  // The visible price window can hide both a break-even and a larger loss.
+  const result=payoffs(legs.map((q,i)=>({n:q.side,put:q.type==='P',strike:q.strike,days:0,
+    premium:i===0?(credit?-net:net)/q.side:0})),null,0);
+  const be=result.roots.map(Number);
+  const topTxt=isFinite(result.profit)?dollars(result.profit):'no limit';
+  const botTxt=isFinite(result.loss)?dollars(result.loss):'unlimited';
+  const axis=v=>(v<0?'−':'')+'$'+Math.abs(Math.round(v)).toLocaleString();
   const data = esc(JSON.stringify({legs, net, credit, lo, hi, L, R, W}));
   return `<figure class="payoff" data-pay="${data}">
     <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Profit or loss at expiry for 1 contract. Most profit ${topTxt}, most loss ${botTxt}${be.length ? ', break-even ' + be.map(b => '$' + f2(b)).join(' and ') : ''}.">
@@ -206,15 +266,15 @@ function payoffSvg(legs, net, credit, spot, id){
       <line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="pay-zero"/>
       <path d="${path}" class="pay-line"/>
       <line x1="${X(spot)}" x2="${X(spot)}" y1="${T}" y2="${H - B}" class="pay-spot"/>
-      <text x="${X(spot)}" y="${H - 8}" text-anchor="middle" class="pay-txt">now $${f2(spot)}</text>
-      <text x="${L - 4}" y="${Y(top) + 4}" text-anchor="end" class="pay-txt">${topTxt}</text>
-      <text x="${L - 4}" y="${Y(bot)}" text-anchor="end" class="pay-txt">${botTxt}</text>
+      <text x="${X(spot)}" y="${H - 8}" text-anchor="middle" class="pay-txt">close $${f2(spot)}</text>
+      <text x="${L - 4}" y="${Y(top) + 4}" text-anchor="end" class="pay-txt">${axis(top)}</text>
+      <text x="${L - 4}" y="${Y(bot)}" text-anchor="end" class="pay-txt">${axis(bot)}</text>
       <text x="${L - 4}" y="${Y(0) + 4}" text-anchor="end" class="pay-txt">$0</text>
       <line class="pay-cross" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/>
-    </svg><figcaption class="pay-tip mute">At expiry, 1 contract. ${be.length ? 'Break-even ' + be.map(b => '$' + f2(b)).join(' / ') + '. ' : ''}Hover to see any price.</figcaption></figure>`;
+    </svg><figcaption class="pay-tip mute">At expiry, 1 set · Max loss ${botTxt}. ${be.length ? 'Break-even ' + be.map(b => '$' + f2(b)).join(' / ') + '. ' : ''}Touch or hover for P/L.</figcaption></figure>`;
 }
 document.addEventListener('pointermove', e => {
-  const fig = e.target.closest?.('.payoff');
+  const fig = e.target.closest?.('.payoff[data-pay]');
   if (!fig) return;
   const p = JSON.parse(fig.dataset.pay), svg = fig.querySelector('svg'), r = svg.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * p.W;
@@ -288,14 +348,15 @@ function myTradesHtml(t){
         · <span class="${tone(r.profit)}">${r.profit == null ? (r.share ? 'No price yet' : 'P/L needs a premium update') : gain(r.profit)}</span>
         <button type="button" class="link" onclick="go('journal');setTimeout(()=>editTrade(${i}),30)">Edit / close</button></div>
       ${al.length ? `<ul class="top-alerts">${al.map(a => `<li class="${a.urgent ? 'bad' : 'risk-attention'}">${a.urgent ? '⚠ ' : ''}${esc(a.text)}</li>`).join('')}</ul><small class="mute">Trade watcher · ${esc(night.asof)} close</small>` :
-        r.flags.length ? `<div class="risk-attention">${esc(r.flags.join(' · '))}</div>` : '<div class="good">No exit rule hit.</div>'}
-      ${legs.length && net > 0 ? payoffSvg(legs, net, creditTrade(x), px, 't' + i) : ''}
+        r.flags.length ? `<div class="risk-attention">${esc(r.flags.join(' · '))}</div>` : '<div class="good">Check your latest broker quotes and fills.</div>'}
+      ${legs.length && net>0 && !['cc'].includes(x.kind) && new Set((x.legs||[]).map(q=>q.exp)).size<2 ? payoffSvg(legs,net,creditTrade(x),px,'t'+i):''}
+      ${manageTrade(t,x,i)}
     </div>`;
   }).join('');
 }
 function paperFor(t){
   const rows = (store.get('paper', null)?.trades || []).filter(r => r.t === t);
-  if (!rows.length) return `<p class="mute">No pretend trades in ${esc(t)} yet. One is saved each time it says "Setup ready".</p>`;
+  if (!rows.length) return `<p class="mute">No pretend trades in ${esc(t)} yet. One position per stock when quotes and risk allow.</p>`;
   const done = rows.filter(r => r.closed), sum = done.reduce((a, r) => a + (r.pnl || 0), 0), wins = done.filter(r => r.pnl > 0).length;
   return `<div class="mute">${done.length} closed (${wins} won) · ${gain(sum)} total · ${rows.length - done.length} open</div>
     <table class="top-paper"><tr><th>Opened</th><th>Trade</th><th>Result</th></tr>${[...rows].reverse().slice(0, 5).map(r =>
@@ -314,9 +375,10 @@ function topBox(t){
         <p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know": no trade.' : `Your view is ${v}. Tonight's run (after the close) builds a trade for it.`) : verdict === 'Setup ready' ? x.reason : x.why)}</p>
         ${m && !pending ? `<div><b>${esc(m.name)}</b> · ${esc(legText(m))} · ${esc(m.exp)} · ${m.credit ? 'collect' : 'pay'} $${Math.round(m.net * 100)} · most you can lose ${money(m.maxLoss)}</div>
           ${payoffSvg(m.legs, m.net, m.credit, px, 's')}
-          ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Save to journal</button>` : ''}` : ''}
-        ${pending ? '' : hourBlock(t, x)}
-        <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>`}
+          ${verdict === 'Setup ready' ? `<button class="primary" onclick="prefillTrade('${t}')">Review and log trade</button>` : ''}` : ''}
+        ${pending?'':x.timing ? hourBlock(t,x) : neutralHour(t)}
+        <button class="link" onclick="jumpStockSection('opt-setup')">All 9 checks and trade choices ↓</button>
+        <button class="link" onclick="jumpStockSection('opt-setup');document.getElementById('strategy-lab').open=true;document.getElementById('strategy-lab').scrollIntoView()">Test my idea ↓</button>`}
         <div class="view-row"><small>Direction: the app reads <b>${esc(app || '—')}</b>. Do you disagree?</small>
           <div class="tools" role="group" aria-label="My direction for ${esc(t)}">${DIR_VIEWS.map(k =>
             `<button aria-pressed="${v === k}" class="${v === k ? 'on' : ''}" onclick="setView('${t}', ${v === k ? 'null' : `'${k.replace("'", "\\'")}'`})">${esc(k)}</button>`).join('')}

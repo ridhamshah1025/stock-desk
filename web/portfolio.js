@@ -15,6 +15,7 @@ function units(x){
 function pnl(x, price=tradeNumber(x.exit)){
   const entry = tradeNumber(x.entry), size = units(x);
   if (!size || !(entry > 0) || price == null || price < 0) return null;
+  if(x.reverseExit&&!openTrade(x))price=-price;
   return (creditTrade(x) ? entry - price : price - entry) * size;
 }
 function position(x,i){
@@ -140,7 +141,7 @@ function positionRow(r){
   const {x,share,profit,stop,mark,loss,distance} = r;
   const price = share ? 'Close' : 'Premium'+(mark != null ? ' '+dayName(x.markDay) : '');
   return `<div class="position">
-    <div class="position-info"><b>${esc(r.t)}</b> · ${esc(x.qty)} ${share ? 'share' : x.kind==='multi' ? esc((x.strategy||'spread').toLowerCase()) : esc(KIND[x.kind].toLowerCase())}${+x.qty===1?'':'s'}${!share && x.strike ? ' · '+dollars(tradeNumber(x.strike)) : ''}${!share && x.expiry ? ' · '+esc(x.expiry) : ''}
+    <div class="position-info"><b>${esc(r.t)}</b> · ${esc(x.qty)} ${share ? 'share' : x.kind==='multi' ? esc((x.strategy||'spread').toLowerCase()) : esc((KIND[x.kind]||'trade').toLowerCase())}${+x.qty===1?'':'s'}${!share && x.strike ? ' · '+dollars(tradeNumber(x.strike)) : ''}${!share && x.expiry ? ' · '+esc(x.expiry) : ''}
       <small>${price} ${dollars(mark)} · Entry ${dollars(tradeNumber(x.entry))}</small></div>
     <div class="position-pl ${tone(profit)}">${gain(profit)}<small>${share ? 'Value '+dollars(r.value) : 'Open P/L'}</small></div>
     <div class="position-stop">${stop > 0 ? 'Stop '+dollars(stop) : ''}

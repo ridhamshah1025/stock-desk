@@ -96,7 +96,7 @@ def options(t, spot):
                                "iv": round(sum(ivs) / len(ivs) * 100, 1) if ivs else None})
         except Exception:
             pass
-        if 21 <= d <= 100:
+        if 21 <= d <= 100 or d >= 365:
             res["board"].append(board(e, d, calls, puts, spot))
         if swing and e == swing[0]:
             s = {"exp": e, "days": d, "calls": [], "puts": []}

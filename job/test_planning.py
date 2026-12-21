@@ -61,3 +61,35 @@ class Planning(unittest.TestCase):
             pl.ensure_rank('ABC',d,None)
             self.assertNotIn('annualIV',d)
         self.assertFalse(pl.fresh_plan({'d':['2026-12-17'],'optSetup':{'asof':'2026-12-17'}},TODAY))
+
+    def test_advanced_comparisons(self):
+        quotes=board()
+        offered={c['name']:c['legs'] for c in od.comparisons(quotes,100)}
+        self.assertTrue({'Collar','Calendar spread','Long straddle','Long strangle','Covered call','Cash-secured put','Protective put','Diagonal spread'} <= set(offered))
+        self.assertEqual(len(set(l['exp'] for l in offered['Calendar spread'])),2)
+        self.assertFalse(od.comparisons(board(oi=1),100))
+        fly=od.butterfly(quotes[1],100,{'lo':99.5,'hi':100.5})
+        self.assertEqual(od.pick('Range',10,[fly])[0],fly)
+        self.assertAlmostEqual(watch.intrinsic(fly['legs'],100)*100-fly['net']*100,fly['maxProfit'])
+        for side,name in [('Up','Long call'),('Down','Long put')]:
+            self.assertEqual(od.pick(side,10,[{'name':name}])[1],name)
+
+    def test_private_sizing_evening_and_cash(self):
+        d=stock()
+        public,private=pl.prepare('ABC',d,{'options':{'board':board()}},TODAY,{'ABC':d},{'optSettings':{'account':40000}})
+        self.assertGreater(private['portfolio']['room'],200)
+        snap={'ABC':dict(d,optSetup=public)}
+        self.assertFalse(pl.personal_rows(snap,{})['ABC']['optSetup'])
+        custom=pl.personal_rows(snap,{'ABC':private})
+        self.assertEqual(custom['ABC']['optSetup']['main']['size'],private['main']['size'])
+        self.assertIn(str(private['main']['size'])+' contract',od.digest_lines(custom)[0])
+        private['portfolio']['room']=0
+        self.assertIsNone(watch.paper_open('ABC',private,TODAY))
+
+    def test_multi_expiry_missing_price(self):
+        ls=[{'type':'C','strike':100,'side':s,'exp':e} for s,e in [(-1,'2026-12-22'),(1,'2027-02-19')]]
+        x=dict(kind='multi',t='ABC',entry=1,qty=1,net='debit',legs=ls,reviewDay=str(TODAY))
+        result={k.split(':')[-1]:msg for k,_,msg in watch.alerts(x,{'c':[100]},TODAY,watch.Quotes(live=False))}
+        self.assertTrue({'review','mixed','quote','roll','expiry'}<=result.keys())
+        self.assertNotIn('let the shares go',result['roll'])
+        self.assertNotIn('profit',result)

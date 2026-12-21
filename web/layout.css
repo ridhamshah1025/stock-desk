@@ -725,3 +725,34 @@ body.light .pill.setting_up{color:#775000}
 .hour-chart .h1-up{stroke:var(--up);fill:var(--up)}.hour-chart .h1-dn{stroke:var(--dn,#e0565b);fill:var(--dn,#e0565b)}
 .hour-chart .h1-sup{fill:color-mix(in srgb,var(--up) 25%,transparent)}.hour-chart .h1-res{fill:color-mix(in srgb,var(--dn,#e0565b) 25%,transparent)}
 .hour-chart .h1-day{stroke:var(--line);stroke-width:1}.hour-chart .h1-now{fill:currentColor}
+
+/* Compact scenario cards shared by planning and open trades. */
+.lab,.manage,.sim-option,.opt-setup,.opt-row>span,.own-boxes{min-width:0;overflow-wrap:anywhere}
+.lab,.manage{scroll-margin-top:120px}
+.lab p,.manage p,.sim-option{font-size:.91rem;line-height:1.45}
+.sim-summary{border-left:3px solid var(--blue);padding:10px 12px;background:color-mix(in srgb,var(--blue) 7%,transparent);border-radius:6px;display:grid;gap:5px;margin:12px 0}
+.sim-option{border-top:1px solid var(--line);padding:4px 0}
+.sim-option>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;cursor:pointer}
+.sim-option>summary>span{flex:1;min-width:0}
+.sim-option>summary:after{content:"＋";color:var(--blue)}
+.sim-option[open]>summary:after{content:"−"}
+.sim-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));gap:6px;margin:10px 0}
+.sim-stats span{border:1px solid var(--line);border-radius:8px;padding:8px 9px}
+.sim-stats small,.sim-option small,.sim-summary small{display:block;color:var(--mute);font-size:.8rem;font-weight:400}
+.lab .field,.manage .field,.opt-settings input,.close-form .field,.journal-form input{max-width:100%;min-width:0;box-sizing:border-box}
+.lab .field,.manage .field,.opt-settings input{padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:transparent;color:inherit;font-size:16px}
+.opt-settings label,.close-form label{min-width:0}
+.opt-settings small,.opt-settings span{flex-basis:100%}
+.opt-settings label{display:grid;gap:5px;flex:1 1 126px;font-size:.88rem}
+.opt-settings label input{width:100%;margin-left:0}
+.opt-settings>b{flex-basis:100%}
+.top-box .link,.study-links a{display:inline-flex;align-items:center;min-height:36px}
+.opt-setup .study-links,.sim-option .study-links{display:flex;flex-wrap:wrap;gap:4px 14px}
+@media(max-width:600px){
+ .lab .checker-fields,.manage .checker-fields{grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr))}
+ .journal-form .leg-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .opt-settings label{flex:1 1 105px}
+ .checker-fields label,.leg-row,.multi-fields,.option-fields,.own-boxes label,.journal-plan{min-width:0}
+ #closeDlg{box-sizing:border-box;max-height:88dvh}
+ .opt-row{overflow-wrap:anywhere}
+}

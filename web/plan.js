@@ -56,7 +56,7 @@ function contract(S, kind){
   return null;
 }
 
-function addDays(d, n){ const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); }
+function addDays(d, n){ const x = new Date(d + 'T12:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
 
 function exitRules(kind, K){
   const m = f => '$' + (K.mid * f).toFixed(2);
@@ -74,7 +74,7 @@ function planCard(t){
   const S = DATA[t];
   if (!S.opt || !S.c) return '';
   const view = store.get('view:' + t, null), why = store.get('why:' + t, ''), wrong = store.get('wrong:' + t, '');
-  const acc = store.get('acc', ''), risk = store.get('risk', 2), vol = stockIV(t), L = ivLevel(S,vol);
+  const {account:acc,risk}=optSettings(), vol = stockIV(t), L = ivLevel(S,vol);
   const buttons = `<div class="tools" style="margin:0 0 8px">${VIEWS.map(([k, n]) => `<button class="${view === k ? 'on' : ''}" onclick="setPlan('view:${t}','${k}')">${n}</button>`).join('')}</div>`;
   const head = `<div class="card" style="margin-top:14px"><h2>Trade plan</h2><button class="link" onclick="practiceTicker='${t}';go('guide')">Learn options strategies →</button><p class="mute">Check the cost and risk before deciding. For example, a $100 call bought for $3 per share breaks even at $103 at expiry before fees. You can lose the entire premium.</p><div class="mute" style="margin-bottom:6px">1. What do you think ${t} will do?</div>${buttons}`;
   if (!view) return head + `<div class="note">Pick one and the card fills in. "I don't know" means no trade.</div></div>`;
@@ -97,9 +97,9 @@ function planCard(t){
     <div class="note" style="margin:0 0 8px">Why this one: ${I.kind === 'leaps' ? 'the longest date with delta near 0.75, so it moves much like the stock' : I.kind === 'sellput' ? 'about 1–2 months, strike well under the price' : 'about 2–3 months gives the idea time, and delta near 0.6 is the middle choice'}.</div>`;
 
   // how many
-  const budget = acc > 0 ? acc * risk / 100 : null, n = budget == null ? null : Math.floor(budget / maxLoss);
-  const size = `<div class="q"><span class="mute">4. Your account $</span><span><input class="field" style="width:120px" type="number" min="0" value="${esc(acc)}" onchange="setPlan('acc', +this.value)"></span></div>
-    <div class="q"><span class="mute">Most you accept losing</span><span><select class="field" style="width:120px" onchange="setPlan('risk', +this.value)">${[0.5, 1, 2, 3, 5].map(x => `<option value="${x}" ${x === risk ? 'selected' : ''}>${x}%</option>`).join('')}</select></span></div>
+  const budget = riskRoom(t).room, n = maxLoss>0 ? Math.floor((budget+1e-8)/maxLoss) : 0;
+  const size = `<div class="q"><span class="mute">4. Your account $</span><span><input class="field" style="width:120px" type="number" min="0" value="${esc(acc)}" onchange="saveOptSetting('account',this.value)"></span></div>
+    <div class="q"><span class="mute">Most you accept losing</span><span><select class="field" style="width:120px" onchange="saveOptSetting('risk',this.value)">${[...new Set([0.5,1,2,3,5,risk])].map(x => `<option value="${x}" ${x === risk ? 'selected' : ''}>${x}%</option>`).join('')}</select></span></div>
     <div class="q"><span class="mute">How many contracts</span><span class="v ${n === 0 ? 'bad' : ''}">${n == null ? 'type your account size' : n === 0 ? `0: one can lose $${maxLoss.toFixed(0)}, your limit is $${budget.toFixed(0)}` : `${n} (can lose $${(n * maxLoss).toFixed(0)})`}</span></div>
     ${I.kind === 'sellput' ? `<div class="note" style="margin:0 0 8px">Keep $${(K.strike * 100).toLocaleString()} cash per contract in case you must buy the shares.</div>` : ''}`;
 
@@ -131,7 +131,7 @@ function planCard(t){
     ${checks.map(([ok, txt]) => `<div class="q"><span><span class="mk ${ok ? 'good' : 'bad'}">${ok ? '✓' : '✗'}</span> ${txt}</span></div>`).join('')}`;
   const verdict = bad.length
     ? `<div class="q"><span class="v bad">Not yet: ${bad.map(c => c[2]).join(', ')}.</span></div>`
-    : `<div class="q"><span class="v good">All boxes pass. Check the live price at your broker, then decide.</span></div>`;
+    : `<div class="q"><span class="v good">Practice plan only. Review the automatic checks and broker quotes.</span></div>`;
   return head + what + pick + size + exits + inputs + verdict +
     `<div class="note">Rules of thumb from an options course. We have not tested that they make money. Prices are from the last data run.</div></div>`;
 }
@@ -479,7 +479,7 @@ function lessonBody(){
       <div aria-live="polite" class="lesson-profit">${p.mixed?'Estimated result':'Profit or loss'} <b class="${tone(target)}">${gain(target)}</b></div>
       <small>Premiums per share · 100 shares per contract · before fees. ${p.mixed?'Later call modeled at 4% interest with no dividends. Its value can change.':'Assumes all legs held to expiry.'}</small>
     </div>
-    <p><b>What can go wrong?</b> ${risk}</p>`;
+    <p><b>What can go wrong?</b> ${risk}</p>${courseHelp(name,true)}`;
 }
 function updateExample(){
   // Preserve the actual range controls while the user drags or uses arrow keys.

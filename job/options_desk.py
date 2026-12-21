@@ -296,6 +296,68 @@ def liquid(legs):
     return all(q['oi'] >= MIN_OI and (q['gap'] <= MAX_SPREAD + 1e-9 or q['ask'] - q['bid'] <= 0.05) for q in legs)
 
 
+def butterfly(b, spot, info):
+    """A range candidate with equal wings, two short calls and both range edges inside break-even."""
+    calls = chain(b,spot,True)
+    middle = nearest(calls,(info['lo']+info['hi'])/2)
+    iv = atm_iv(b,spot)
+    if not middle or not iv:
+        return
+    center = middle['strike']
+    for low in sorted((q for q in calls if spot*.85 <= q['strike'] < center), key=lambda x:-x['strike']):
+        width = center-low['strike']
+        high = nearest(calls,center+width)
+        if abs(high['strike']-center-width) > 1e-6:
+            continue
+        legs = [dict(low,side=1),dict(middle,side=-1),dict(middle,side=-1),dict(high,side=1)]
+        net = round(sum(l['side']*l['mid'] for l in legs),2)
+        left,right = low['strike']+net,high['strike']-net
+        if 0 < net < width and left <= info['lo'] and right >= info['hi'] and liquid(legs):
+            p = chance_above(spot,left,b['days'],iv)-chance_above(spot,right,b['days'],iv)
+            return {'name':'Call butterfly','legs':legs,'credit':False,'net':net,'maxProfit':round((width-net)*100,2),
+                    'maxLoss':round(net*100,2),'be':[round(left,2),round(right,2)],'cash':round(net*100,2),
+                    'chance':round(p,2),'days':b['days'],'exp':b['exp'],'earnings':bool(b.get('earnings'))}
+
+
+def comparisons(board, spot):
+    """Keep only selected midpoints for what-if studies. Never send a study to the paper log."""
+    near, far = expiry(board, SELL, None), expiry(board, BUY, None)
+    long = min((b for b in board if b['days'] >= 365),key=lambda b:abs(b['days']-540),default=None)
+    rows = []
+    def add(name,*items):
+        if not all(q for q,n in items) or not liquid([q for q,n in items]):
+            return
+        keys = {(q['type'],q['strike'],q['exp']) for q,_ in items}
+        if len(keys)!=len(items):
+            return
+        rows.append({'name':name,'legs':[{'n':n,'put':q['type']=='P','strike':q['strike'],
+                       'premium':q['mid'],'exp':q['exp']} for q,n in items]})
+    def at(b,call,k):
+        return nearest(chain(b,spot,call),k) if b else None
+    short = at(near,True,spot)
+    add('Cash-secured put',(at(near,False,spot*.95),-1))
+    add('Covered call',(at(near,True,spot*1.05),-1))
+    add('LEAPS call',(at(long,True,spot*.85),1))
+    if far:
+        c = at(far,True,spot)
+        p = at(far,False,c['strike']) if c else None
+        if c and p and c['strike']==p['strike']:
+            add('Long straddle',(c,1),(p,1))
+        pc,cc = at(far,False,spot*.95),at(far,True,spot*1.05)
+        if pc and cc and pc['strike']<cc['strike']:
+            add('Long strangle',(pc,1),(cc,1))
+            add('Collar',(pc,1),(cc,-1))
+        add('Protective put',(pc,1))
+        if short:
+            later = at(far,True,short['strike'])
+            if later and short['strike']==later['strike']:
+                add('Calendar spread',(short,-1),(later,1))
+            lower = at(long or far,True,spot*.90)
+            if lower and lower['strike']<short['strike']:
+                add('Diagonal spread',(lower,1),(short,-1))
+    return rows
+
+
 def trades(bucket, info, board, spot, earnings, budget=200):
     """Up to 3 choices for the idea, plus notes on anything that blocked a choice."""
     out, notes = [], []
@@ -336,6 +398,10 @@ def trades(bucket, info, board, spot, earnings, budget=200):
             t = fit(made, lambda t: t['maxLoss'], budget)
             if t:
                 out.append(dict(t, earnings=bool(bb.get('earnings'))))
+    if bucket == 'Range' and bb:
+        fly = butterfly(bb,spot,info)
+        if fly:
+            out.append(fly)
     if bucket == 'Range' and sb:
         iv = atm_iv(sb, spot) or 0.3
         em = spot * iv * math.sqrt(sb['days'] / 365)
@@ -378,6 +444,10 @@ def pick(bucket, iv_rank, choices):
     want = {('Up', True): 'Bull put spread', ('Up', False): 'Bull call spread',
             ('Down', True): 'Bear call spread', ('Down', False): 'Bear put spread',
             ('Range', True): 'Iron condor'}.get((bucket, (iv_rank or 0) > DEAR))
+    if iv_rank is not None and iv_rank < CHEAP:
+        fallback = {'Up':'Long call','Down':'Long put','Range':'Call butterfly'}.get(bucket)
+        if not any(t['name']==want for t in choices) and any(t['name']==fallback for t in choices):
+            want = fallback
     return next((t for t in choices if t['name'] == want), None), want
 
 
@@ -444,7 +514,15 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None):
     spot = d['c'][-1]
     choices, notes = trades(bucket, info, board or [], spot, nxt, account * risk) if bucket != "Don't know" else ([], [])
     if saved is not None:
-        choices = [dict(c) for c in saved if c['exp'] > str(today)]
+        choices = [dict(c,earnings=bool(nxt and nxt<=c['exp'])) for c in saved if c['exp'] > str(today)]
+    for c in choices:
+        if c['credit']:
+            widths = [max(q['strike'] for q in c['legs'] if q['type']==key)-min(q['strike'] for q in c['legs'] if q['type']==key)
+                      for key in {q['type'] for q in c['legs']}]
+            c['maxLoss'] = round((max(widths)-c['net'])*100,2)
+        else:
+            c['maxLoss'] = round(c['net']*100,2)
+        c['cash'] = c['maxLoss']
     label(choices)
     main, want = pick(bucket, iv_rank, choices)
     checks = []
@@ -455,7 +533,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None):
     chk('Options price', iv_rank is not None, f'IV rank {iv_rank}: {level}' if iv_rank is not None else 'No IV rank yet')
     chk('Strategy', main is not None, f"{want}" if main else (f'{want}: no contract fits' if want else
         'No idea, no strategy' if bucket == "Don't know" else
-        'Range with options not expensive: a calendar or butterfly needs a guess of future IV, so no automatic trade'))
+        'Range needs higher IV for a condor or low IV with a liquid butterfly covering the range'))
     if main:
         legs = main['legs']
         easy = liquid(legs)
@@ -497,6 +575,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None):
                                                                         example=EXAMPLES.get(main['name'])),
             'choices': [dict(t, exits=exits(t, today)) for t in choices], 'checks': checks,
             'timing': safe_timing(d, bucket),
+            'studies': comparisons(board,spot) if saved is None else (d.get('optSetup') or {}).get('studies',[]),
             'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
 
 

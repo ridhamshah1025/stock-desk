@@ -17,7 +17,7 @@ from collections import Counter
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
-KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans')
+KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans','acc','risk')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -78,6 +78,8 @@ def pnl(x):
     entry, out = num(x.get('entry')), num(x.get('exit'))
     if entry is None or out is None:
         return None
+    if x.get('reverseExit'):
+        out = -out
     return ((entry - out) if credit(x) else (out - entry)) * size(x)
 
 
@@ -161,7 +163,12 @@ def alerts(x, snap, today, quotes):
     entry, stop, target = num(x.get('entry')), num(x.get('stop')), num(x.get('target'))
     lo, hi = num(x.get('wrongLo')), num(x.get('wrongHi'))
     if px and ((lo and px < lo) or (hi and px > hi)):
-        add('level', True, f'closed ${px:,.2f}, past your level ${lo or hi:,.2f}. The idea is wrong: close it')
+        crossed = lo if lo and px < lo else hi
+        add('level', True, f'closed ${px:,.2f}, past your level ${crossed:,.2f}. Review your exit plan.')
+    if day(x.get('reviewDay')) and day(x['reviewDay']) <= today:
+        add('review', False, 'scheduled review due. Check all legs against the original plan.')
+    if day(x.get('by')) and day(x['by']) <= today:
+        add('goal', False, 'your target date arrived. Recheck the reason for holding.')
     if x.get('kind') == 'shares':
         if px and stop and px <= stop:
             add('stop', True, f'closed ${px:,.2f}, at or below your stop ${stop:,.2f}')
@@ -169,13 +176,16 @@ def alerts(x, snap, today, quotes):
             add('target', False, f'closed ${px:,.2f}, at or above your target ${target:,.2f}')
         return out
     ls = legs(x)
-    if not ls:
+    if not ls or (x.get('kind')=='multi' and len(ls)!=len(x.get('legs',[]))):
         if is_open(x):
             add('details', False, 'add the strike and expiry so it can be watched')
         return out
     exp = min(day(q['exp']) for q in ls)
     left = (exp - today).days
     cr = credit(x)
+    mixed = len({q['exp'] for q in ls})>1
+    if mixed:
+        add('mixed', left<=7, f"first expiry {exp}. Check assignment and the later leg separately. Do not assume both expire together.")
     if left < 0:
         add('expired', True, f'expired {exp}: record the result in the journal')
         return out
@@ -187,22 +197,34 @@ def alerts(x, snap, today, quotes):
     if day(nxt) and today <= day(nxt) <= exp:
         add('earnings', (day(nxt) - today).days <= 2, f'earnings {nxt} before expiry {exp}: close first, or hold through it on purpose')
     v = value(x['t'], ls, quotes) if entry else None
-    if v is not None:
+    if v is None:
+        add('quote', left<=7, 'Missing leg quote. Check the full net price with your broker.')
+    elif (cr and v>0) or (not cr and v<0):
+        add('quote', True, 'The net value changed sign. Check legs, assignment and net closing cost.')
+    else:
         good, bad, _ = rules(cr, entry, ls)
+        if mixed or (len(ls)>1 and not cr and x.get('strategy') in ('Long straddle','Long strangle','Other','Collar')):
+            good,bad=None,None
+            if not target or not stop:
+                add('limits',False,'Enter both net exit prices for this strategy in Journal.')
         good, bad = target or good, stop or bad
         if cr:
             cost = -v
-            if cost <= good:
+            if good and cost <= good:
                 add('profit', False, f'buy-back ${cost:,.2f} vs ${entry:,.2f} collected: take the profit')
-            elif cost >= bad:
+            elif bad and cost >= bad:
                 add('loss', True, f'buy-back ${cost:,.2f} is {cost / entry:.1f}× what you collected: exit')
         else:
-            if v >= good:
+            if good and v >= good:
                 add('profit', False, f'worth ${v:,.2f} vs ${entry:,.2f} paid: profit target reached')
-            elif v <= bad:
+            elif bad and v <= bad:
                 add('loss', True, f'worth ${v:,.2f} vs ${entry:,.2f} paid: loss exit reached')
     for q in ls:
-        if q['side'] < 0 and px and left <= 21:
+        if q['side'] < 0 and px and (day(q['exp'])-today).days <= 21:
+            if len(ls)>1:
+                if (q['type']=='P' and px<=q['strike']*1.02) or (q['type']=='C' and px>=q['strike']*.98):
+                    add('roll',True,f"Check assignment near ${q['strike']:g}. Compare the full closing quote with a replacement. Verify the remaining legs.")
+                continue
             if q['type'] == 'P' and px <= q['strike'] * 1.02:
                 add('roll', True, f"stock ${px:,.2f} near or below the ${q['strike']:g} put you sold: roll out (and down) for a credit, or close")
             if q['type'] == 'C' and px >= q['strike'] * 0.98:
@@ -272,6 +294,13 @@ def paper_open(t, s, today):
     entry = round(-paid if m['credit'] else paid, 2)
     if entry <= 0:
         return None
+    if 'portfolio' in s:
+        import planning
+        trade = {'kind':'multi' if len(ls)>1 else 'call', 'qty':1, 'entry':entry, 'legs':ls,
+                 'net':'credit' if m['credit'] else 'debit'}
+        actual = planning.loss(trade)
+        if actual is None or actual > s['portfolio']['room']+1e-7:
+            return None
     d = s.get('direction') or {}
     lo, hi = {'Up': (d.get('wrong'), None), 'Down': (None, d.get('wrong')), 'Range': (d.get('lo'), d.get('hi'))}.get(s.get('bucket'), (None, None))
     good, bad, days_left = rules(m['credit'], entry, ls)
@@ -318,7 +347,9 @@ def paper_step(paper, snaps, today, quotes):
         s = d.get('optSetup') or {}
         if s.get('verdict') == 'Setup ready' and s.get('main') and s['main'].get('size',1) >= 1 and t not in busy:
             p = paper_open(t, s, today)
-            if p:
+            if not p:
+                lines.append(f"Paper skipped {t}: verify bid/ask cost and risk limit.")
+            else:
                 trades.append(p)
                 lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f} ({'collect' if p['credit'] else 'pay'} ${p['entry'] * 100:,.0f}, 1 contract)")
     paper.update(asof=str(today), trades=trades[-300:], stats=stats(trades))
@@ -350,17 +381,20 @@ def owner_rows(db):
         by = {}
         for r in rows:
             by.setdefault(r['user_id'], {})[r['key']] = r
-        def score(u):
-            j = by[u].get('journal')
-            return (j is not None, (j or {}).get('updated_at') or '', max(r['updated_at'] for r in by[u].values()))
-        uid = max(by, key=score)
-        return uid, {k: r['value'] for k, r in by[uid].items()}
+        # A single Telegram destination must never select an account by recent activity.
+        if len(by)!=1:
+            print('Multiple accounts. Skipping personal notifications.')
+            return None, {}
+        uid = next(iter(by))
+        state = {k: r['value'] for k, r in by[uid].items()}
+        state.setdefault('optSettings',{'account':state.get('acc',10000),'risk':state.get('risk',2)})
+        return uid, state
     try:
         from daily import http
         base, k = os.environ['SUPABASE_URL'].rstrip('/'), os.environ['SUPABASE_SECRET_KEY']
         users = http(f'{base}/auth/v1/admin/users', headers={'apikey': k, 'Authorization': 'Bearer ' + k})
         users = users.get('users', users) if isinstance(users, dict) else users
-        return (users[0]['id'] if users else None), {}
+        return (users[0]['id'] if len(users)==1 else None), {}
     except Exception as e:
         print('No account found for the paper log', type(e).__name__, file=sys.stderr)
         return None, {}
@@ -495,7 +529,7 @@ def main():
     else:
         uid, st = owner_rows(db)
         text = sunday(snaps, st, today)
-    print(text or 'Nothing to send.')
+    print('Trade review prepared.' if text else 'Nothing to send.')
     if text:
         telegram(text)
 

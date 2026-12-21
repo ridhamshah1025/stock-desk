@@ -115,8 +115,9 @@ const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
 const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
 const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
 const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
-const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
-  set: (k, v) => { try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
+const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|dirView|watchNow|watchSent|goal:.*)$/.test(k);
+const store = { get: (k, d) => { if(accountOnly(k))return window.__private[k]??d; try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
+  set: (k, v) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
 function lineAt(L, i){ return L.a + L.slope * (i - L.A); }
 function lastIdx(S){ return S.c.length - 1; }
 
@@ -525,15 +526,15 @@ function tBefore(t){
       ${groups.map(([g, items]) => `<h3>${g}</h3>${items.map(([k, txt]) => `<label class="ck"><input type="checkbox" ${saved[k] ? 'checked' : ''} onchange="tick('${key}','${k}',this.checked)"><span>${txt}</span></label>`).join('')}`).join('')}
       <div class="note">Read why each one matters on the "Before you invest" page. Sign in to keep your ticks on every device.</div></div>
     <div class="card"><h2>Position size</h2>
-      <div class="q"><span class="mute">Account $</span><input type="number" id="ps_acc" value="${store.get('acc', 10000)}" oninput="psize()"></div>
-      <div class="q"><span class="mute">Risk per trade %</span><input type="number" id="ps_risk" value="1" step="0.25" oninput="psize()"></div>
+      <div class="q"><span class="mute">Account $</span><input type="number" id="ps_acc" value="${optSettings().account}" oninput="psize()"></div>
+      <div class="q"><span class="mute">Risk per trade %</span><input type="number" id="ps_risk" value="${optSettings().risk}" step="0.25" oninput="psize()"></div>
       <div class="q"><span class="mute">Entry $</span><input type="number" id="ps_in" value="${px.toFixed(2)}" oninput="psize()"></div>
       <div class="q"><span class="mute">Stop $ (support low)</span><input type="number" id="ps_stop" value="${sup ? sup.lo.toFixed(2) : (px * .93).toFixed(2)}" oninput="psize()"></div>
       <div id="ps_out" style="margin-top:10px"></div>
-      <div class="note">Shares = (account × risk %) ÷ (entry − stop). Risk 0.5–1% a trade (DDI R framework).</div></div></div>`;
+      <div class="note">Shares = (account × risk %) ÷ (entry − stop). Share simulator only. Change saved limits in Options setups.</div></div></div>`;
 }
 function psize(save=true){
-  const a = +$('#ps_acc').value, r = +$('#ps_risk').value, e = +$('#ps_in').value, s = +$('#ps_stop').value; if (save) store.set('acc', a);
+  const a = +$('#ps_acc').value, r = +$('#ps_risk').value, e = +$('#ps_in').value, s = +$('#ps_stop').value;
   if (!(a > 0 && r > 0 && e > s && s > 0)) { $('#ps_out').innerHTML = '<span class="bad">Stop must be under the entry.</span>'; return; }
   const risk = a * r / 100, sh = Math.floor(risk / (e - s)), t2 = e + 2 * (e - s);
   $('#ps_out').innerHTML = `<div class="q"><span class="mute">Risk in $</span><span class="v">$${risk.toFixed(0)}</span></div><div class="q"><span class="mute">Shares</span><span class="v">${sh} ($${(sh * e).toLocaleString(undefined, {maximumFractionDigits:0})}, ${(sh * e / a * 100).toFixed(0)}% of account)</span></div><div class="q"><span class="mute">2R target</span><span class="v">$${t2.toFixed(2)} (${pct((t2 / e - 1) * 100)})</span></div>`;
@@ -812,11 +813,11 @@ function render(){
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');
 // Recheck the calendar of an open tab without fetching data or disturbing form input.
 function refreshClock(){
-  if (document.hidden || !['home','calendar','journal','puts'].includes(cur)) return;
+  if (document.hidden || !['home','calendar','journal','puts','setups'].includes(cur) && !DATA[cur]) return;
   const clock = marketClock();
   const deadline = DATA.SPY?.closeWindow?.until;
   const closeExpired = TODAY+'T'+etTime < deadline && clock.date+'T'+clock.time >= deadline;
-  if (cur === 'puts'){
+  if (['puts','setups'].includes(cur)||DATA[cur]){
     if (closeExpired || clock.date !== TODAY) render();
     return;
   }
@@ -878,6 +879,7 @@ try {
 <script src="screens.js"></script>
 <script src="plan.js"></script>
 <script src="setups.js"></script>
+<script src="decision.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

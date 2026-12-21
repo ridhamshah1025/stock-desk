@@ -167,7 +167,7 @@ function findPage(){
 
 // ---------- trade journal ----------
 const KIND = {shares:'Shares', call:'Long call', longput:'Long put', put:'Sold put', cc:'Sold call', multi:'Spread / multi-leg'};
-const STRATS = ['Bull put spread','Bear call spread','Bull call spread','Bear put spread','Iron condor','Collar','Calendar','Other'];
+const STRATS = ['Bull put spread','Bear call spread','Bull call spread','Bear put spread','Iron condor','Collar','Calendar','Calendar spread','Diagonal spread','Call butterfly','Long straddle','Long strangle','Other'];
 const MISTAKES = ['No written plan','Too big for my risk','Chased a move','Moved or ignored my stop','Held past my exit or time stop',
   'Earnings inside the trade by surprise','Paid too much (IV high)','Hard-to-trade option (wide spread)','Revenge or boredom trade','Against the trend'];
 const MOODS = ['Calm','Confident','Excited','Anxious','Bored','Angry','Fear of missing out'];
@@ -210,6 +210,7 @@ function journalPage(){
     ' A previous journal is still stored on this browser. It is hidden because the original account is unknown.' : '';
   return `<h1>Trade journal</h1><div class="mute" style="margin:4px 0 14px">${status}${legacy}</div>
     ${pauseBanner()}${portfolioPanel()}${processCard(all)}${chainPanel(all)}${reviewSummary(all)}
+    <p class="mute">Record actual fills here. For a new plan, start in <button type="button" class="link" onclick="go('setups')">Options setups</button>.</p>
     <form class="card journal-form" onsubmit="addTrade(event)">
       ${inp('t','Stock','text','required maxlength="10" autocapitalize="characters"')}
       <label>Trade type<select class="field" id="j_k" onchange="tradeFields()">
@@ -233,6 +234,7 @@ function journalPage(){
       </div>
       ${inp('n','Why this trade?', 'text')}
       <details class="study-fold journal-plan"><summary>My plan · optional</summary><div class="checker-fields">
+        ${inp('goal','Stock target $')}${inp('by','Target date','date')}
         ${inp('catalyst','Catalyst or event','text')}${inp('reviewDay','Review by','date')}
         ${inp('invalid','What would change my mind?','text')}${inp('exitPlan','Exit or adjustment plan','text')}
         ${inp('wrongLo','Idea wrong on a close below $')}${inp('wrongHi','Idea wrong on a close above $')}
@@ -241,6 +243,7 @@ function journalPage(){
         <label><input type="checkbox" id="j_b1"> I can say my reason in one sentence (above)</label>
         <label><input type="checkbox" id="j_b2"> I'm OK losing the full amount this trade can lose</label>
         <label><input type="checkbox" id="j_b3"> I'm not chasing a move or trading to win back a loss</label>
+        <div id="j_verified" hidden><label><input type="checkbox" id="j_verification"> I checked the current bid and ask, IV and Greeks, calendar, assignment risk and actual fills with my broker.</label></div>
         <label>Mood right now<select class="field" id="j_moodIn"><option value="">Pick one</option>${opts(MOODS)}</select></label>
       </fieldset>
       <button class="primary">Add trade</button>
@@ -249,8 +252,8 @@ function journalPage(){
     <div class="grid3" style="margin-top:14px"><div class="card"><h2>Closed trades</h2><div class="big">${done.length}</div></div><div class="card"><h2>Winners</h2><div class="big">${done.length ? Math.round(wins / done.length * 100) + '%' : '—'}</div></div>
       <div class="card"><h2>Closed P/L</h2><div class="big ${total >= 0 ? 'good' : 'bad'}">${total >= 0 ? '+' : '−'}$${f2(Math.abs(total))}</div></div></div>
     <div class="card journal-log" style="margin-top:14px"><table><tr><th>Date</th><th>Stock</th><th>Type</th><th>Qty</th><th>Entry</th><th>Stop</th><th>Target</th><th>Exit</th><th>Result</th><th></th></tr>
-    ${all.map((x, i) => { const p = pnl(x), detail=[x.note,x.catalyst,x.reviewDay?'Review by '+x.reviewDay:'',x.invalid,x.exitPlan].filter(Boolean).join(' · '); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(x.kind === 'multi' ? x.strategy || 'Spread' : KIND[x.kind] || '')}${x.rollOf ? ' · rolled' : ''}${x.outcome && x.outcome !== 'closed' ? ' · '+esc(x.outcome) : ''}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' || x.stop == null ? '—' : +x.stop}</td><td>${x.target === '' || x.target == null ? '—' : +x.target}</td>
-      <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : +x.exit}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${detail ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(detail)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
+    ${all.map((x, i) => { const p = pnl(x), detail=[x.note,x.goal?'Target '+dollars(+x.goal)+' by '+(x.by||'—'):'',x.catalyst,x.reviewDay?'Review by '+x.reviewDay:'',x.invalid,x.exitPlan].filter(Boolean).join(' · '); return `<tr class="trade-record"><td>${esc(x.d)}</td><td><b>${esc(x.t)}</b></td><td>${esc(x.kind === 'multi' ? x.strategy || 'Spread' : KIND[x.kind] || '')}${x.rollOf ? ' · rolled' : ''}${x.outcome && x.outcome !== 'closed' ? ' · '+esc(x.outcome) : ''}</td><td>${+x.qty}</td><td>${+x.entry}</td><td>${x.stop === '' || x.stop == null ? '—' : +x.stop}</td><td>${x.target === '' || x.target == null ? '—' : +x.target}</td>
+      <td>${openTrade(x) ? `<button onclick="closeTrade(${i})">Close</button>` : (x.reverseExit?'Reversed · ':'')+(+x.exit)}</td><td class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${p == null ? (openTrade(x) ? 'open' : 'unknown') : (p >= 0 ? '+' : '−') + '$' + f2(Math.abs(p))}</td><td><button onclick="delTrade(${i})" title="Delete" aria-label="Delete trade">×</button></td></tr>${detail ? `<tr class="trade-note"><td></td><td colspan="9" style="text-align:left" class="mute">${esc(detail)}</td></tr>` : ''}`; }).join('') || '<tr><td colspan="10" class="mute">No trades yet.</td></tr>'}</table></div>`;
 }
 function tradeFields(){
   const kind = $('#j_k').value, option = kind !== 'shares', multi = kind === 'multi';
@@ -276,6 +279,9 @@ function focusTrade(){
 function newTrade(){
   const form = $('.journal-form');
   form.reset();
+  delete form.dataset.setup;
+  $('#j_verified').hidden=true;
+  $('.journal-plan summary').textContent='My plan · optional';
   delete form.dataset.edit;
   form.querySelector('.primary').textContent = 'Add trade';
   form.querySelector('[type=button]').hidden = true;
@@ -285,9 +291,11 @@ function newTrade(){
 function editTrade(i){
   const x = trades()[i], form = $('.journal-form');
   if (!x || !openTrade(x)) return;
+  delete form.dataset.setup;
+  $('#j_verified').hidden=true;
   form.dataset.edit = i;
   for (const [k,v] of Object.entries({t:x.t,k:x.kind,d:x.d,q:x.qty,e:x.entry,s:x.stop,g:x.target,
-    n:x.note,catalyst:x.catalyst,reviewDay:x.reviewDay,invalid:x.invalid,exitPlan:x.exitPlan,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay,
+    n:x.note,goal:x.goal,by:x.by,catalyst:x.catalyst,reviewDay:x.reviewDay,invalid:x.invalid,exitPlan:x.exitPlan,strike:x.strike,expiry:x.expiry,mark:x.mark,markDay:x.markDay,
     wrongLo:x.wrongLo,wrongHi:x.wrongHi,moodIn:x.moodIn,strategy:x.strategy||STRATS[0],net:x.net||'credit'})) $('#j_'+k).value = v ?? '';
   fillLegs(x.legs);
   for (const b of ['b1','b2','b3']) $('#j_'+b).checked = !!x.boxes;
@@ -320,7 +328,7 @@ function addTrade(e){
   const form = e.currentTarget, v = id => $('#j_'+id).value.trim(), editing = form.dataset.edit !== undefined;
   const old = editing ? trades()[+form.dataset.edit] : {};
   const x = {...old, id:old.id || newId(), t:v('t').toUpperCase(),kind:v('k'),d:v('d'),qty:+v('q'),entry:+v('e'),
-    stop:v('s'),target:v('g'),note:v('n'),catalyst:v('catalyst'),reviewDay:v('reviewDay'),invalid:v('invalid'),exitPlan:v('exitPlan'),exit:'',
+    stop:v('s'),target:v('g'),note:v('n'),goal:v('goal'),by:v('by'),catalyst:v('catalyst'),reviewDay:v('reviewDay'),invalid:v('invalid'),exitPlan:v('exitPlan'),exit:'',
     wrongLo:v('wrongLo'),wrongHi:v('wrongHi'),moodIn:v('moodIn')};
   const boxes = ['b1','b2','b3'].every(b=>$('#j_'+b).checked);
   if (!editing && (!boxes || !x.note)) return alert('Write your reason in one sentence and tick the 3 boxes first. If you can\'t tick them, skip this trade.');
@@ -328,14 +336,14 @@ function addTrade(e){
   x.boxes = boxes || !!old.boxes;
   if (x.kind === 'multi'){
     const legs = readLegs();
-    if (!legs || !legs.length) return alert('Each leg needs Buy or Sell, a strike and an expiration.');
+    if (!legs || legs.length<2) return alert('Enter at least two legs, each with a side, strike and expiration.');
     Object.assign(x,{legs, net:v('net'), strategy:v('strategy'), expiry:legs.map(q=>q.exp).sort()[0], strike:''});
   } else { delete x.legs; delete x.net; delete x.strategy; }
   if (x.kind === 'cc'){
     const sh = trades().find(y=>y.kind==='shares' && openTrade(y) && y.t===x.t);
     if (sh) x.chain = x.chain || sh.chain || sh.id;
   }
-  if (x.reviewDay && (x.reviewDay<x.d || (x.kind!=='shares' && v('expiry') && x.reviewDay>v('expiry'))))
+  if (x.reviewDay && (x.reviewDay<x.d || (x.kind!=='shares' && (x.expiry||v('expiry')) && x.reviewDay>(x.expiry||v('expiry')))))
     return alert('Pick a review date between entry and expiration.');
   if (!x.t || !units(x) || !(x.entry > 0)) return alert('Enter a symbol, positive quantity and positive entry price.');
   if (x.kind !== 'shares'){
@@ -344,6 +352,12 @@ function addTrade(e){
     if (x.expiry && x.expiry < x.d) return alert('Expiration cannot precede the trade.');
     if (!!x.mark !== !!x.markDay || (x.markDay && x.markDay < x.d))
       return alert('Enter both the premium and its date on or after the trade, or leave both blank.');
+  }
+  if (!editing && form.dataset.setup){
+    const problem=setupProblem(form.dataset.setup,x);
+    if(problem)return alert(problem);
+    if(!$('#j_verification').checked)return alert('Confirm your broker and event checks first.');
+    x.checkedSetup={asof:barDate(x.t),risk:maxLossOf(x),limit:riskRoom(x.t).room,checked:TODAY};
   }
   const all = [...trades()];
   if (x.kind === 'cc' && x.chain){
@@ -358,18 +372,24 @@ function closeTrade(i){
   const x = trades()[i];
   if (!x || !openTrade(x)) return;
   const opt = x.kind !== 'shares';
-  const ways = [['closed','Closed at a price'], ...(opt ? [['expired','Expired worthless'],['rolled','Rolled to a new contract']] : []),
+  const mixed = x.kind==='multi'&&new Set((x.legs||[]).map(q=>q.exp)).size>1;
+  const ways = [['closed','Closed at a price'], ...(opt&&!mixed ? [['expired','Expired worthless'],['rolled','Rolled to a new contract']] : []),
     ...(x.kind === 'put' ? [['assigned','Assigned: I got the shares']] : []), ...(x.kind === 'cc' ? [['called','Called away: shares sold at the strike']] : [])];
   let d = $('#closeDlg');
   if (!d){ d = document.createElement('dialog'); d.id = 'closeDlg'; document.body.append(d); }
   d.innerHTML = `<form class="close-form" onsubmit="finishClose(event,${i})">
     <h2>Close ${esc(x.t)} · ${esc(x.strategy || KIND[x.kind] || '')}</h2>
+    ${mixed?'<p>Different expirations. Enter the net closing price only if all legs closed. If one leg remains, reconcile that leg separately.</p>':''}
     <label>What happened?<select class="field" name="how" onchange="this.form.dataset.how=this.value">${ways.map(([k,n])=>`<option value="${k}">${n}</option>`).join('')}</select></label>
     <label class="for-price">Exit price per share${x.kind === 'multi' ? ' (net)' : ''}<input class="field" name="exit" type="number" step="any" min="0" inputmode="decimal"></label>
+    ${x.kind==='multi'?`<label class="for-price">Cash at close<select class="field" name="exitSide"><option value="normal">${creditTrade(x)?'Paid':'Received'}</option><option value="reverse">${creditTrade(x)?'Received':'Paid'}</option></select></label>`:''}
     <div class="for-roll"><small>The new contract (same number of contracts)</small>
-      ${x.kind === 'multi' ? '' : '<label>New strike<input class="field" name="rk" type="number" step="any" min="0"></label>'}
+      ${x.kind === 'multi' ? (x.legs||[]).map((q,i)=>`<label>New ${q.side>0?'long':'short'} ${q.type==='C'?'call':'put'} strike<input class="field" name="rk${i}" type="number" step="any" min="0" value="${esc(q.strike)}"></label>`).join('') : '<label>New strike<input class="field" name="rk" type="number" step="any" min="0"></label>'}
       <label>New expiration<input class="field" name="re" type="date" min="${TODAY}"></label>
       <label>New ${x.kind === 'multi' ? 'net price' : 'premium'} per share<input class="field" name="rp" type="number" step="any" min="0"></label></div>
+    <div class="for-roll"><label>New reason<input class="field" name="reason" maxlength="240"></label>
+    <label>New exit plan<input class="field" name="exitPlan" maxlength="240"></label>
+    <small>Record the actual close and replacement separately. Previous stops and targets will be cleared. Update the replacement in Journal.</small></div>
     <label>Followed my plan?<select class="field" name="rule"><option value="">Not sure yet</option><option value="yes">Yes</option><option value="no">No</option></select></label>
     <label>Mistake (if any)<select class="field" name="mistake"><option value="">None</option>${opts(MISTAKES)}</select></label>
     <label>Mood now<select class="field" name="mood"><option value="">Pick one</option>${opts(MOODS)}</select></label>
@@ -386,22 +406,42 @@ function finishClose(e,i){
   const price = ['closed','rolled'].includes(how) ? tradeNumber(f.get('exit')) : 0;
   if (price == null || price < 0) return alert('Enter the exit price per share (0 or more).');
   x.id = x.id || newId();
-  Object.assign(x,{exit:price, closedOn:TODAY, outcome:how, rule:f.get('rule'), mistake:f.get('mistake'), mood:f.get('mood'), lesson:(f.get('lesson')||'').trim()});
+  Object.assign(x,{exit:price,reverseExit:x.kind==='multi'&&f.get('exitSide')==='reverse', closedOn:TODAY, outcome:how, rule:f.get('rule'), mistake:f.get('mistake'), mood:f.get('mood'), lesson:(f.get('lesson')||'').trim()});
   if (['assigned','called','rolled'].includes(how)) x.chain = x.chain || x.id;
   const add = [];
+  if (how === 'assigned' && !(+x.strike>0))return alert('Enter the put strike first.');
   if (how === 'assigned')
     add.push({id:newId(), t:x.t, kind:'shares', d:TODAY, qty:100 * +x.qty, entry:+x.strike, stop:'', target:'', exit:'', chain:x.chain,
       boxes:true, note:'Assigned from the sold $'+x.strike+' put (wheel)'});
   if (how === 'called'){
-    const j = all.findIndex((y,k)=>k !== i && y.kind === 'shares' && openTrade(y) && y.t === x.t && (!y.chain || y.chain === x.chain));
-    if (j >= 0) all[j] = {...all[j], exit:+x.strike, closedOn:TODAY, outcome:'called away', chain:all[j].chain || x.chain};
+    let remaining=+x.qty*100;
+    if(!(+x.strike>0))return alert('Enter the call strike before recording assignment.');
+    const lots=all.map((lot,j)=>({lot,j})).filter(({lot})=>lot.kind==='shares'&&openTrade(lot)&&lot.t===x.t)
+      .sort((a,b)=>Number(b.lot.chain===x.chain)-Number(a.lot.chain===x.chain));
+    for(const {lot,j} of lots){
+      if(!remaining)break;
+      const taken=Math.min(remaining,+lot.qty);
+      if(!(taken>0))continue;
+      if(taken<+lot.qty)add.push({...lot,id:newId(),qty:+lot.qty-taken});
+      all[j]={...lot,qty:taken,exit:+x.strike,closedOn:TODAY,outcome:'called away',chain:lot.chain||x.chain};
+      remaining-=taken;
+    }
+    if(remaining)return alert('Not enough recorded shares to cover the assignment. Check your lots.');
   }
   if (how === 'rolled'){
     const k = x.kind === 'multi' ? null : tradeNumber(f.get('rk')), exp = f.get('re'), p = tradeNumber(f.get('rp'));
     if ((x.kind !== 'multi' && !(k > 0)) || !validDay(exp) || exp < TODAY || !(p > 0)) return alert('Enter the new strike, expiration and price.');
-    const next = {...x, id:newId(), d:TODAY, entry:p, exit:'', mark:'', markDay:'', rollOf:x.id, closedOn:undefined, outcome:undefined,
+    if(exp<=TODAY||!f.get('reason')?.trim()||!f.get('exitPlan')?.trim())return alert('Add a future expiry, a fresh reason and exits for the replacement.');
+    const next = {...x, note:f.get('reason').trim(),exitPlan:f.get('exitPlan').trim(),target:'',stop:'',wrongLo:'',wrongHi:'',goal:'',by:'',
+      invalid:'',reviewDay:'',catalyst:'',checkedSetup:undefined,boxes:false,moodIn:'',id:newId(), d:TODAY, entry:p, exit:'', reverseExit:false,mark:'', markDay:'', rollOf:x.id, closedOn:undefined, outcome:undefined,
       rule:undefined, mistake:undefined, mood:undefined, lesson:undefined, expiry:exp};
-    if (x.kind === 'multi') next.legs = x.legs.map(q=>({...q, exp})); else next.strike = k;
+    if(x.kind==='multi'){
+      next.legs=x.legs.map((q,i)=>({...q,exp,strike:tradeNumber(f.get('rk'+i))}));
+      if(next.legs.some(q=>!(q.strike>0)))return alert('Check each replacement strike.');
+    }else next.strike=k;
+    const replacement=maxLossOf(next);
+    if((replacement==null||replacement>riskRoom(next.t,all.map((r,k)=>k===i?x:r)).room+1e-7)&&
+       !confirm('Replacement risk is unverified or over your available risk. Record this completed roll anyway?'))return;
     add.push(next);
   }
   all[i] = x;

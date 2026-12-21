@@ -55,6 +55,8 @@
   sb.auth.onAuthStateChange((event, current) => {
     if (owner && current?.user.id !== owner) {
       window.__journal = [];
+      window.__optPlans = {};
+      window.__private = {};
       Object.keys(localStorage).filter(k => k.startsWith('sd4:') && k !== 'sd4:journal')
         .forEach(k => localStorage.removeItem(k));
       show('Account changed. Reloading…');
@@ -71,8 +73,12 @@
     const mine = await sb.from('user_state').select('key,value').eq('user_id',owner);
     if (mine.error) return retry('Could not load your saved notes. Please try again.');
     window.__journal = [];
+    window.__optPlans = {};
+    window.__private = {};
     for (const r of mine.data) {
       if (r.key === 'journal') window.__journal = r.value;
+      else if (r.key === 'optPlans') window.__optPlans = r.value || {};
+      else if (/^(optSettings|acc|risk|paper|dirView|watchNow|watchSent|goal:.*)$/.test(r.key)) window.__private[r.key]=r.value;
       else localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
     }
     window.__writeJournal = async value => {
@@ -159,6 +165,6 @@
     window.__PULSE = p;
     if (window.applyLiveEarn) applyLiveEarn(window.__DATA, p);
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
-    if (!typing && typeof cur !== 'undefined' && ['home', 'stocks', 'calendar'].includes(cur)) render();
+    if (!typing && typeof cur !== 'undefined' && ['home', 'stocks', 'calendar', 'setups'].includes(cur)) render();
   }, 5 * 60 * 1000);
 })();
