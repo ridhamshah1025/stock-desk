@@ -16,7 +16,7 @@ import events
 import structure
 import put_finder
 import options_desk
-import hour_chart
+import planning
 import watch
 import smc
 from outcome import record, stop
@@ -129,7 +129,8 @@ def digest(new, old, extra=(), pause=None):
 def telegram(text):
     token, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('TELEGRAM_CHAT_ID')
     if token and chat:
-        http(f'https://api.telegram.org/bot{token}/sendMessage', {'chat_id': chat, 'text': text})
+        for start in range(0, len(text), 3500):
+            http(f'https://api.telegram.org/bot{token}/sendMessage', {'chat_id': chat, 'text': text[start:start+3500]})
 
 
 def main():
@@ -210,12 +211,10 @@ def main():
     if not local:
         from fetch import SECTOR as from_sector
     from sessions import close_window
-    views = {}
-    if not local:
-        try:
-            views = watch.owner_rows(db)[1].get('dirView') or {}
-        except Exception as exc:
-            print('Own direction views unavailable', type(exc).__name__, file=sys.stderr)
+    uid, state = (None,{}) if local else watch.owner_rows(db)
+    plans = dict(state.get('optPlans') or {})
+    from sessions import xc
+    cal = xc.get_calendar("XNYS")
     for t, d in out.items():
         d["closeWindow"] = close_window(d, raw[t]["info"])
         d['structure'] = structure.snapshot(d, raw[t]['info'])
@@ -229,13 +228,16 @@ def main():
         if not local:
             d['ivSavedAt'] = dt.datetime.now(events.ET).isoformat(timespec='minutes')
         d['iv90History'] = iv_history90(old.get(t, {}), d)
-        annual = old.get(t, {}).get('annualIV')
-        if annual and annual.get('asOf') == d['d'][-1]:
-            d['annualIV'] = annual
-        # The annual IV job runs after this one: yesterday's rank stands in (it moves slowly).
-        d['h1'] = hour_chart.bars(raw[t].get('hourly') if isinstance(raw[t].get('hourly'), list) else None)
-        d['optSetup'] = options_desk.snapshot(dict(d, annualIV=d.get('annualIV') or annual, t=t), raw[t],
-                                              dt.datetime.now(events.ET).date(), views.get(t))
+        previous = old.get(t, {})
+        if previous.get('annualIV'):
+            d['annualIV'] = previous['annualIV']
+        if not local:
+            planning.ensure_rank(t,d,cal)
+        d['h1'] = planning.completed_bars(raw[t].get('hourly'),d['d'][-1])
+        if not d['h1'] and previous.get('d', [])[-1:] == d['d'][-1:]:
+            d['h1'] = previous.get('h1')
+        d['planAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
+        d['optSetup'], plans[t] = planning.prepare(t,d,raw[t],dt.date.fromisoformat(d['d'][-1]),{**old,**out},state)
     if 'SPY' in out:                                    # the week's economy events travel with SPY
         for key in ('econ', 'econAt'):
             if key in old.get('SPY', {}):
@@ -271,6 +273,8 @@ def main():
            'resolution=merge-duplicates')
         db('iv_history?on_conflict=day,ticker', [{'day': d['d'][-1], 'ticker': t, 'iv30': d['opt']['iv30'], 'iv1y': d['opt']['iv1y']}
                                                 for t, d in out.items()], 'resolution=merge-duplicates')
+        watch.save(db, uid, 'optPlans', {t:v for t,v in plans.items() if t in want})
+        record(f"Same-close IV {sum(bool(d.get('annualIV')) for d in out.values())}/{len(out)}. Hourly charts {sum(bool(d.get('h1')) for d in out.values())}/{len(out)}.")
     if only_new:
         record(f'Watchlist changes only. Added {len(out)} charts, removed {len(gone)}.')
     else:
@@ -279,12 +283,13 @@ def main():
     broken = [t for t in failed if t in old]
     extra, pause = [], None
     if send:
+        personal = planning.personal_rows(out, plans if uid else {})
         try:
             boards = {t: (y.get('options') or {}).get('board') or [] for t, y in raw.items()}
-            extra, pause = watch.evening(db, {**old, **out}, boards, expected)
+            extra, pause = watch.evening(db, {**{t:dict(d,optSetup={}) for t,d in old.items()}, **personal}, boards, expected)
         except Exception as exc:
             print('Trade watcher failed', type(exc).__name__, exc, file=sys.stderr)
-        telegram(digest(out, old, extra, pause) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
+        telegram(digest(personal, old, extra, pause) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
     if broken:
         sys.exit(1)          # GitHub emails you when the job fails
 

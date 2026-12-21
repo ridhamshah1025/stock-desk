@@ -17,7 +17,7 @@ from collections import Counter
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
-KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView')
+KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -37,7 +37,11 @@ def day(s):
 
 
 def settings(s):
-    return {'account': 10000, 'risk': 2, 'maxOpen': 10, 'weeklyStop': 5, **(s or {})}
+    out = {'account': 10000, 'risk': 2, 'maxOpen': 10, 'weeklyStop': 5, 'maxSymbol':2, 'maxSector':5}
+    for k in out:
+        value = num((s or {}).get(k, out[k]))
+        out[k] = value if value is not None and 0 <= value <= (1e12 if k=='account' else 100) else 0
+    return out
 
 
 # ---------- a journal trade as option legs ----------
@@ -312,7 +316,7 @@ def paper_step(paper, snaps, today, quotes):
     busy = {p['t'] for p in trades if not p.get('closed')}
     for t, d in snaps.items():
         s = d.get('optSetup') or {}
-        if s.get('verdict') == 'Setup ready' and s.get('main') and t not in busy:
+        if s.get('verdict') == 'Setup ready' and s.get('main') and s['main'].get('size',1) >= 1 and t not in busy:
             p = paper_open(t, s, today)
             if p:
                 trades.append(p)
@@ -431,8 +435,16 @@ def morning(db, snaps, today):
 
 def sunday(snaps, st, today):
     lines = [f'Stock Desk · trade this week ({today}) · the course routine, not a tested edge']
+    import planning
+    from sessions import completed_session
+    from events import ET
+    close = completed_session(dt.datetime.combine(today, dt.time(18), ET))
+    snaps = planning.personal_rows(snaps, st.get('optPlans') or {})
     setups = {t: d.get('optSetup') or {} for t, d in snaps.items()}
-    ready = [t for t, s in setups.items() if s.get('verdict') == 'Setup ready']
+    ready = [t for t, s in setups.items() if s.get('verdict') == 'Setup ready'
+             and planning.fresh_plan(snaps[t],close) and s.get('main')
+             and s['main']['maxLoss'] <= planning.budget(t,snaps,st,today)[0]
+             and (st.get('dirView') or {}).get(t, s['bucket']) == s['bucket']]
     p = process(st.get('journal') or [], today, st.get('optSettings'))
     if p['pause']:
         lines.append(f"PAUSE: {p['pause']}. Skip new trades this week until you review.")

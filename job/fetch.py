@@ -223,12 +223,7 @@ def one(sym):
         ]
     except Exception as e:
         d["earn_dates"] = {"error": str(e)}
-    try:                                                # 1-hour candles: only for timing the entry
-        hh = t.history(period="1mo", interval="60m", auto_adjust=False).dropna(subset=["Open", "High", "Low", "Close"])
-        d["hourly"] = [[i.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M"), round(float(r.Open), 4),
-                        round(float(r.High), 4), round(float(r.Low), 4), round(float(r.Close), 4)] for i, r in hh.iterrows()]
-    except Exception as e:
-        d["hourly"] = {"error": str(e)}
+    d["hourly"] = hourly(t)
     d["news"] = news(t)
     d["options"] = options(t, spot)
     return d
@@ -241,3 +236,12 @@ SECTOR = {'Technology': 'XLK', 'Communication Services': 'XLC', 'Consumer Cyclic
 
 def closes(sym):
     return [round(x, 4) for x in yf.Ticker(sym).history(period="2y", interval="1d", auto_adjust=False)["Close"].dropna()]
+
+
+def hourly(t):
+    try:
+        hh = t.history(period="1mo", interval="60m", auto_adjust=False).dropna(subset=["Open","High","Low","Close"])
+        return [[i.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M"),
+                 *[round(float(row[k]), 4) for k in ("Open","High","Low","Close")]] for i,row in hh.iterrows()]
+    except Exception:
+        return []

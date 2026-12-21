@@ -431,15 +431,20 @@ def safe_timing(d, bucket):
         return None
 
 
-def build(d, board, today, account=10000, risk=0.02, view=None):
+def build(d, board, today, account=10000, risk=0.02, view=None, saved=None):
     info = own_view(d, direction(d), view)
     bucket = info['bucket']
-    iv_rank = (d.get('annualIV') or {}).get('rank')
+    annual = d.get('annualIV') or {}
+    iv_rank = annual.get('rank') if annual.get('asOf', d['d'][-1]) == d['d'][-1] else None
+    if not isinstance(iv_rank, (int,float)) or not 0 <= iv_rank <= 100:
+        iv_rank = None
     fs = facts(d, today)
     ok_reason, sentence, pro, con = reason(bucket, info, fs, iv_rank) if bucket != "Don't know" else (False, info['why'], [], [])
     nxt = ((d.get('earn') or {}).get('next') or {}).get('d')
     spot = d['c'][-1]
     choices, notes = trades(bucket, info, board or [], spot, nxt, account * risk) if bucket != "Don't know" else ([], [])
+    if saved is not None:
+        choices = [dict(c) for c in saved if c['exp'] > str(today)]
     label(choices)
     main, want = pick(bucket, iv_rank, choices)
     checks = []
@@ -455,8 +460,12 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
         legs = main['legs']
         easy = liquid(legs)
         chk('Contract', True, ' / '.join(f"{'Buy' if q['side'] > 0 else 'Sell'} ${q['strike']:g} {'call' if q['type'] == 'C' else 'put'}" for q in legs) + f" · {main['exp']} ({main['days']} days)")
-        chk('Earnings', not main.get('earnings'), f'Report {nxt} is before expiry: wait for it, or plan an earnings trade (defined risk, smaller size)'
-            if main.get('earnings') else (f'Report {nxt} is after expiry' if nxt else 'No report date (ETF or unknown)'))
+        other_date = (d.get('co') or {}).get('next')
+        known = bool(nxt and nxt >= str(today) and (not other_date or other_date == nxt))
+        report = (not d.get('etf') and not known) or bool(nxt and nxt <= main['exp'])
+        chk('Earnings', not report,
+            'Verify the missing, old or conflicting earnings date' if not known and not d.get('etf') else
+            f'Report {nxt} on or before expiry' if report else f'Report {nxt} after expiry' if nxt else 'Fund · no company report')
         chk('Easy to trade', easy, 'Open interest ≥ 500 and a small bid-ask gap on every leg' if easy else
             'Too few open contracts or a wide bid-ask gap on a leg')
     else:
@@ -468,9 +477,10 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
     other = 'Down' if lean == 'Up' else 'Up'
     own = d.get('t') in NOT_STOCKS                     # bonds and gold do not follow the stock market
     against = not own and lean and mk.get('SPY') == other and mk.get(etf or 'QQQ') == other
-    chk('Market and sector', not against, 'Bond / gold fund: the stock market is not its driver' if own else
+    complete = all(mk.get(k) in ('Up','Down','Mixed') for k in ('SPY', etf or 'QQQ')) and bool(etf or d.get('etf') or own)
+    chk('Market and sector', complete and not against, 'Verify missing market or sector trend' if not complete else 'Bond / gold fund: the stock market is not its driver' if own else
         'Market and sector both against the idea' if against else ' · '.join(f'{k} {v or "?"}' for k, v in mk.items()))
-    size = int(account * risk // main['maxLoss']) if main and main['maxLoss'] > 0 else 0
+    size = math.floor((account * risk + 1e-8) / main['maxLoss']) if main and main['maxLoss'] > 0 else 0
     chk('Size and exits', size >= 1, f"{size} contract{'s' * (size != 1)} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)"
         if main else 'Nothing to size')
     if bucket == "Don't know" or (main and not next(c for c in checks if c['k'] == 'Easy to trade')['ok']) or (main and size < 1):
@@ -481,7 +491,7 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
         verdict = 'Wait'
     first = ('Direction', 'Easy to trade', 'Size and exits') if verdict == 'Skip' else ()
     failed = sorted([c for c in checks if not c['ok']], key=lambda c: c['k'] not in first)
-    return {'asof': d['d'][-1], 'verdict': verdict, 'why': failed[0]['txt'] if failed else sentence,
+    return {'revision':d.get('planAt'), 'asof': d['d'][-1], 'verdict': verdict, 'why': failed[0]['txt'] if failed else sentence,
             'bucket': bucket, 'direction': info, 'reason': sentence, 'pro': pro, 'con': con, 'facts': fs,
             'ivRank': iv_rank, 'strategy': want, 'main': main and dict(main, exits=exits(main, today), size=size,
                                                                         example=EXAMPLES.get(main['name'])),
@@ -490,9 +500,9 @@ def build(d, board, today, account=10000, risk=0.02, view=None):
             'note': 'The course routine, not a tested edge. Check live quotes at your broker before trading.'}
 
 
-def snapshot(d, y, today, view=None):
+def snapshot(d, y, today, view=None, budget=200):
     try:
-        return build(d, (y.get('options') or {}).get('board') or [], today, view=view)
+        return build(d, (y.get('options') or {}).get('board') or [], today, account=budget, risk=1, view=view)
     except (KeyError, ValueError, TypeError, IndexError, ZeroDivisionError, ArithmeticError) as e:
         return {'asof': d.get('d', [''])[-1], 'verdict': 'Skip', 'why': f'Incomplete data ({type(e).__name__})', 'checks': []}
 
@@ -503,7 +513,7 @@ def digest_lines(out):
     for t, d in out.items():
         s = d.get('optSetup') or {}
         m = s.get('main')
-        if s.get('verdict') == 'Setup ready' and m:
+        if s.get('verdict') == 'Setup ready' and m and m.get('size',0) >= 1:
             money = f"collect ${m['maxProfit']:,}" if m['credit'] else f"pay ${m['maxLoss']:,}"
             strikes = '/'.join(format(q['strike'], 'g') for q in m['legs'])
             lines.append(f"{t} · {m['name']} {strikes} {m['exp']} · {money} · "

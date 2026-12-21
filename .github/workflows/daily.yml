@@ -7,7 +7,7 @@ on:
   workflow_dispatch:           # "Run workflow" button = all stocks
     inputs:
       iv_only:
-        description: "Update only annual IV scores for saved closes"
+        description: "Refresh IV, setups and hourly charts at saved closes without sending alerts"
         type: boolean
         default: false
       new_only:
@@ -48,12 +48,14 @@ jobs:
           if [ -n "$ADD" ]; then python job/daily.py --add "$ADD" --new
           else python job/daily.py ${{ (github.event.schedule == '7 * * * *' || inputs.new_only) && '--new' || '' }}; fi
         env:
+          APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           ADD: ${{ inputs.add }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN || secrets.MORNING_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.MORNING_CHAT_ID }}
 
       - name: Calculate annual IV scores
-        if: inputs.iv_only || (!inputs.new_only && github.event.schedule != '7 * * * *') || steps.check.outputs.todo > 0
+        if: inputs.iv_only
         run: python -u job/annual_iv.py
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}

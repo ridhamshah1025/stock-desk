@@ -182,36 +182,41 @@ def main():
 
     cal = xc.get_calendar("XNYS")
     rows = db("snapshot?select=ticker,data,updated_at&ticker=neq._pulse")
-    done = skipped = errors = 0
+    import planning
+    import fetch
+    import watch
+    uid, state = watch.owner_rows(db)
+    plans = dict(state.get('optPlans') or {})
+    snaps = {r['ticker']: r['data'] for r in rows}
+    done = skipped = errors = hours = 0
     for row in rows:
         t, s = row["ticker"], row["data"]
         if not re.fullmatch("[A-Z]{1,6}", t) or not s.get("d"):
             skipped += 1
             continue
-        if s.get("annualIV", {}).get("asOf") == s["d"][-1]:
-            done += 1
-            continue
         try:
-            result, _ = evaluate(t, s, cal)
-            if not result:
-                print(t, "insufficient matched sessions")
+            day = s['d'][-1]
+            if not planning.ensure_rank(t,s,cal):
                 skipped += 1
-                continue
-            s["annualIV"] = result
+            if not s.get('h1'):
+                s['h1'] = planning.completed_bars(fetch.hourly(fetch.yf.Ticker(t)),day)
+            hours += bool(s.get('h1'))
+            s['planAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
+            s['optSetup'], private = planning.prepare(t,s,None,dt.date.fromisoformat(day),snaps,state)
             saved = db(
                 "snapshot?ticker=eq."
                 + t
                 + "&updated_at=eq."
                 + quote(row["updated_at"], safe="")
                 + "&select=ticker",
-                {"data": s, "updated_at": dt.datetime.now(dt.UTC).isoformat()},
+                {"data": s, "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()},
                 "return=representation",
                 method="PATCH",
             )
             if not saved:
                 raise RuntimeError("Snapshot changed")
-            done += 1
-            print(t, result["count"], "prior dates", flush=True)
+            plans[t] = private
+            done += bool(s.get('annualIV'))
         except (
             RuntimeError,
             OSError,
@@ -222,6 +227,8 @@ def main():
         ) as e:
             print(t, type(e).__name__, getattr(e, "code", ""), flush=True)
             errors += 1
+    watch.save(db, uid, 'optPlans', plans)
+    record(f"Hourly charts {hours}/{len(rows)}. Saved setup refresh only. No alerts or paper entries.")
     record(
         f"Annual IV scores current for {done}/{len(rows)} symbols. Insufficient history {skipped}. Errors {errors}."
     )
