@@ -109,6 +109,21 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
 // Older saves have only the falling line.
 const liveBreak = S => S.brk !== undefined ? S.brk : ['breakout','confirmed'].includes(S.status) && S.bo ? {...S.bo, kind:'line', stage:S.status, level:lineAt(S.fall, lastIdx(S))} : null;
 const stageOf = S => liveBreak(S)?.stage || S.status;
+// ---------- stars and "check only" ----------
+const starred = t => store.get('stars', []).includes(t);
+const starButton = t => `<button class="star" aria-pressed="${starred(t)}" aria-label="Star ${esc(t)}" title="Star" onclick="event.stopPropagation();toggleStar('${t}')">${starred(t) ? '★' : '☆'}</button>`;
+function toggleStar(t){
+  store.set('stars', starred(t) ? store.get('stars', []).filter(x => x !== t) : [...store.get('stars', []), t]);
+  render();
+}
+const checkedAt = t => store.get('checkOnly', {})[t];
+const checkEnds = t => newsTime(new Date(Date.parse(checkedAt(t)) + 864e5).toISOString());
+async function keepStock(b, t){
+  b.disabled = true;
+  const err = await window.__keep(t);
+  if (err) { b.disabled = false; alert(err); } else render();
+}
+const checkNote = t => checkedAt(t) ? `<p class="card check-only"><span><b>Check only.</b> No messages and no practice trades. It leaves your list after ${checkEnds(t)}, unless you log a trade on it.</span> <button onclick="keepStock(this,'${t}')">Keep it</button></p>` : '';
 // The stage changed since the close before (daily.last_stage in the job).
 const isNewStage = S => S.wasStage != null && S.wasStage !== stageOf(S);
 const newBadge = t => isNewStage(DATA[t]) ? `<span class="pill new" title="Was: ${STATUS[DATA[t].wasStage] || ''}">New</span>` : '';
@@ -129,7 +144,7 @@ const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
 const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
 const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
 const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
-const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|goal:.*)$/.test(k);
+const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|stars|checkOnly|goal:.*)$/.test(k);
 const store = { get: (k, d) => { if(accountOnly(k))return window.__private[k]??d; try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
 function lineAt(L, i){ return L.a + L.slope * (i - L.A); }
@@ -302,9 +317,9 @@ function ticker(t){
     `<span class="mute">Earnings ${esc(C.next)} · ${reportText(t)}</span>` : '');
   const panel = (id,label,body) => `<details class="card fold" id="${id}"><summary>${label}</summary>${body}</details>`;
   const D = decision(t);
-  return `<div class="col stock-page"><div class="hero"><h1>${t}</h1><span class="mute">${esc(S.name)}</span><span class="big">$${f2(px)}</span><span class="${ch>=0?'good':'bad'}">${ch>=0?'▲':'▼'} ${Math.abs(ch*100).toFixed(1)}%</span></div>
+  return `<div class="col stock-page"><div class="hero"><h1>${t}</h1>${starButton(t)}<span class="mute">${esc(S.name)}</span><span class="big">$${f2(px)}</span><span class="${ch>=0?'good':'bad'}">${ch>=0?'▲':'▼'} ${Math.abs(ch*100).toFixed(1)}%</span></div>
   <p class="mute small">Close of ${esc(shortDay(barDate(t)))}. ${warning?`<b class="bad">${warning}.</b> `:''}${earnings}</p>
-  ${stockAnswer(t)}
+  ${checkNote(t)}${stockAnswer(t)}
   <div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">
       <div role="group" aria-label="Candle interval">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button aria-pressed="${tf===k}" class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}</div>
@@ -568,7 +583,7 @@ function tick(key, k, v){
 // ---------- add stock ----------
 function addPage(){
   if (!window.__user) return `<h1>Add a stock</h1><div class="card" style="max-width:520px;margin-top:14px"><p>Sign in first, so only you can change the list.</p><button class="primary" onclick="window.__signin && window.__signin()">Sign in</button></div>`;
-  const rows = window.__list.map(({ticker: t, error}) => `<div class="q manage-stock"><span><b>${t}</b></span><span>${DATA[t] ? `<button onclick="go('${t}')" class="link">Open chart</button>` : error ? `<span class="bad">${esc(error)}</span>` : '<span class="mute">Waiting for data (about 1 hour)</span>'}
+  const rows = window.__list.map(({ticker: t, error}) => `<div class="q manage-stock"><span><b>${t}</b>${checkedAt(t) ? ' <span class="pill check">Check only</span>' : ''}</span><span>${checkedAt(t) ? `<button onclick="keepStock(this,'${t}')">Keep it</button> ` : ''}${DATA[t] ? `<button onclick="go('${t}')" class="link">Open chart</button>` : error ? `<span class="bad">${esc(error)}</span>` : '<span class="mute">Loading. Usually 2 to 5 minutes, at most 1 hour</span> <button onclick="location.reload()">Look again</button>'}
     ${t === 'SPY' ? '' : `<button style="margin-left:10px" onclick="removeTicker('${t}')">Remove</button>`}</span></div>`).join('');
   return `<h1>Add a stock</h1><div class="mute" style="margin:4px 0 16px">Type the US ticker symbol, for example PLTR.</div>
     <div class="card" style="max-width:620px"><form onsubmit="addTicker(event)" style="display:flex;gap:8px"><input class="field" id="tk" aria-label="Ticker symbol" maxlength="10" placeholder="Symbol" autocapitalize="characters" required><button class="primary">Add</button></form>
@@ -581,7 +596,7 @@ async function addTicker(e){
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(t)) { $('#tkmsg').innerHTML = '<span class="bad">Letters only, like PLTR or BRK-B.</span>'; return; }
   const err = await window.__add(t);
   if (!err) render();
-  $('#tkmsg').innerHTML = err ? '<span class="bad"></span>' : `<span class="good">Added ${t}. Its chart shows within about 1 hour; refresh then.</span>`;
+  $('#tkmsg').innerHTML = err ? '<span class="bad"></span>' : `<span class="good">Added ${t}. Its chart usually comes in 2 to 5 minutes, at most 1 hour. Refresh then.</span>`;
   if (err) $('#tkmsg').firstChild.textContent = err;
 }
 async function removeTicker(t){
@@ -877,6 +892,7 @@ try {
 <script src="decision.js"></script>
 <script src="extras.js"></script>
 <script src="simple.js"></script>
+<script src="checks.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

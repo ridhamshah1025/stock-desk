@@ -41,13 +41,14 @@ class Automation(unittest.TestCase):
             self.assertIn("paused", report(QQQ=item))
 
     @patch("daily.db")
+    @patch("daily.check_marks", return_value=(None, {}))
     @patch("daily.changes", return_value=(["SPY"], [], [], {"SPY": stock()}))
     @patch("daily.time.sleep")
     @patch("fetch.one")
     @patch("sys.argv", ["daily"])
     @patch("sys.stderr")
     def test_partial_spy_cannot_replace_last_good_snapshot(
-        self, stderr, get, sleep, changes, db
+        self, stderr, get, sleep, changes, marks, db
     ):
         get.return_value = {"daily": [["2026-12-17", 1, 1, 1, 1, 1]] * 521, "info": {}}
         with self.assertRaisesRegex(SystemExit, "No verified SPY"):

@@ -375,24 +375,41 @@ function compareTable(){
     <div class="note">Daily changes use the previous session’s close. Pre-market and after-hours changes use the last close. Charts and verdicts use saved daily prices. IV uses the expiry closest to 90 days within 60–120 days. The 90-day move and one-year IV scores are estimates. Open Options IV for the history used.</div>`;
 }
 
+// Earnings by trading day, from the exchange calendar the job saves with SPY. Your stars and fresh breakouts come first.
+function earningsGroups(){
+  const s = DATA.SPY.sessions || [], next = s.filter(d => d >= TODAY), before = s.filter(d => d < TODAY);
+  return next.length < 10 || before.length < 5 ? null : {first: next[4], second: next[9], from: before.at(-5)};
+}
+const watched = t => starred(t) || !!liveBreak(DATA[t]);
+const watchedMark = t => (starred(t) ? ' <i class="starred">★</i>' : '') + (liveBreak(DATA[t]) ? ` <span class="pill ${stageOf(DATA[t])}">${STATUS[stageOf(DATA[t])]}</span>` : '');
 function calendarPage(){
   const up = upcomingEarnings(120);
   const past = TICK.filter(t => DATA[t].earn && DATA[t].earn.rows.length).map(t => ({t, ...DATA[t].earn.rows[0]})).sort((a, b) => b.d.localeCompare(a.d));
   const ev = econ();
   const conflicts = TICK.filter(dateConflict);
   const missing = TICK.filter(t=>!DATA[t].etf && (!DATA[t].co?.next || DATA[t].co.next < TODAY));
+  const G = earningsGroups(), byWatch = (a, b) => watched(b.t) - watched(a.t);
+  const reportRow = e => {
+        const n = DATA[e.t].earn?.next, {label, call} = reportInfo(e.t);
+        return `<button class="report-row" onclick="go('${e.t}')">
+          <span><b>${e.t}</b>${watchedMark(e.t)}<small>${e.in < 2 ? relativeDay(e.d) + ' · ' + dayName(e.d).split(', ').at(-1) : dayName(e.d)}</small></span>
+          <span>${esc(label)}${call ? '<small>' + esc(call) + '</small>' : ''}</span>
+          <span class="mute">EPS est. ${n?.d === e.d && n.est != null ? n.est.toFixed(2) : '—'}</span></button>`;
+      };
+  const ahead = up.filter(e => !dateConflict(e.t)), late = G ? ahead.filter(e => e.d > G.second) : [];
+  const group = (name, rows, none) => `<h3 class="sub">${name}</h3>${rows.join('') || `<p class="mute">${none}</p>`}`;
+  const doneRow = r => `<button class="report-row" onclick="go('${r.t}')"><span><b>${r.t}</b>${watchedMark(r.t)}<small>${dayName(r.d)}</small></span>
+    <span>Expected ${num(r.est, 2)} · Got <b>${num(r.act, 2)}</b> <b class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</b></span><span class="mute">That day ${arrow(r.day)}</span></button>`;
   return `<h1>Calendar</h1><div class="mute" style="margin:4px 0 16px">Eastern time · The saved schedule may be incomplete.</div>
     ${releasePanel(ev)}
     ${conflicts.map(t=>`<p class="warn">Verify ${esc(t)} earnings · Conflicting dates ${esc(DATA[t].co.next)} and ${esc(DATA[t].earn.next.d)}</p>`).join('')}
     ${missing.length ? '<p class="mute">Next earnings unknown · ' + missing.map(esc).join(', ') + '</p>' : ''}
     <div class="card earnings-list"><h2>Next earnings</h2>
-      ${up.filter(e=>!dateConflict(e.t)).map(e => {
-        const n = DATA[e.t].earn?.next, {label, call} = reportInfo(e.t);
-        return `<button class="report-row" onclick="go('${e.t}')">
-          <span><b>${e.t}</b><small>${e.in < 2 ? relativeDay(e.d) + ' · ' + dayName(e.d).split(', ').at(-1) : dayName(e.d)}</small></span>
-          <span>${esc(label)}${call ? '<small>' + esc(call) + '</small>' : ''}</span>
-          <span class="mute">EPS est. ${n?.d === e.d && n.est != null ? n.est.toFixed(2) : '—'}</span></button>`;
-      }).join('') || '<p class="mute">No matching dates in the next 120 days.</p>'}
+      ${!G ? ahead.map(reportRow).join('') || '<p class="mute">No matching dates in the next 120 days.</p>' : `<p class="mute small">Your stars and fresh breakouts come first.</p>
+      ${group('Next 5 trading days · to ' + dayName(G.first), ahead.filter(e => e.d <= G.first).sort(byWatch).map(reportRow), 'No report from your stocks.')}
+      ${group('The 5 days after · to ' + dayName(G.second), ahead.filter(e => e.d > G.first && e.d <= G.second).sort(byWatch).map(reportRow), 'No report from your stocks.')}
+      ${group('Last 5 trading days', past.filter(r => r.d >= G.from && r.d <= TODAY).sort(byWatch).map(doneRow), 'No report from your stocks.')}
+      ${late.length ? `<details id="later-earnings"><summary>Later: ${late.length} more</summary>${late.map(reportRow).join('')}</details>` : ''}`}
       <div class="note">Saved Yahoo schedule · Call times are separate from earnings releases. Check the company for updates.</div></div>
     <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Options expected</th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
       ${past.map(r => stockRow(r.t) + `<td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${movedCell(r.t, r)}${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>

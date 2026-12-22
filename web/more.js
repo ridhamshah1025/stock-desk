@@ -165,7 +165,28 @@ function putCard(t){
 }
 
 // ---------- stock finder ----------
+// Index members for the stocks on our list, checked on December 21, 2026. Update this list when a stock joins or leaves.
+const INDEXES = {
+  sp: ['S&P 500', 'AAPL AMD AMZN GOOGL META MSFT MU NVDA TSLA ORCL AVGO NFLX KO JPM BAC XOM COST WMT DIS BA UBER PLTR COIN'],
+  ndx: ['Nasdaq-100', 'AAPL AMD AMZN GOOGL META MSFT MU NVDA TSLA AVGO NFLX COST WMT PLTR'],
+  dow: ['Dow 30', 'AAPL AMZN GOOGL MSFT NVDA KO JPM WMT DIS BA']};
+const SIZES = {huge:['Over $200 billion', 2e11, Infinity], large:['$10 to $200 billion', 1e10, 2e11], mid:['$2 to $10 billion', 2e9, 1e10], small:['Under $2 billion', 0, 2e9]};
+const RSI_READS = {over:['Over 70 (ran up a lot)', S => S.rsi.at(-1) > 70], under:['Under 30 (fell a lot)', S => S.rsi.at(-1) < 30],
+  bull:['Bullish divergence, last 20 days', S => rsiSignals(S).some(q => q.bull && lastIdx(S) - q.b - 5 <= 20)],
+  bear:['Bearish divergence, last 20 days', S => rsiSignals(S).some(q => !q.bull && lastIdx(S) - q.b - 5 <= 20)]};
+const over821 = S => { const n = lastIdx(S); return S.e8[n] != null && S.e21[n] != null && S.c[n] > S.e8[n] && S.c[n] > S.e21[n]; };
+const names = o => Object.entries(o).map(([k, v]) => [k, v[0]]);
+// Lists to choose from: [key, name, choices, rule]. The first one shows at once, the others are under "More filters".
+const CHOICES = [
+  ['stage', 'Chart stage', () => ['confirmed','breakout','setting_up','below','failed'].map(k => [k, STATUS[k]]), (t, v) => stageOf(DATA[t]) === v],
+  ['rsi', 'RSI', () => names(RSI_READS), (t, v) => RSI_READS[v][1](DATA[t])],
+  ['size', 'Company size', () => names(SIZES), (t, v) => { const m = DATA[t].co?.mcap; return m != null && m >= SIZES[v][1] && m < SIZES[v][2]; }],
+  ['sector', 'Sector', () => [...new Set(TICK.map(t => DATA[t].sector).filter(Boolean))].sort().map(s => [s, SECTOR_NAME[SECTOR_FUND[s]] || s]), (t, v) => DATA[t].sector === v],
+  ['index', 'Index', () => [...names(INDEXES), ['etf', 'ETF (a fund)']], (t, v) => v === 'etf' ? !!DATA[t].etf : INDEXES[v][1].split(' ').includes(t)]];
 const FILTERS = [
+  ['star', 'Only my stars', t => starred(t)],
+  ['volume', 'Strong volume breakout', t => !!liveBreak(DATA[t])?.volOk],
+  ['ema', 'Above its 8 and 21 day average', t => over821(DATA[t])],
   ['strong', 'Strong company', t => verdicts(t).co?.[0] === 'Strong'],
   ['price', 'Fair price or lower', t => !!verdicts(t).price && verdicts(t).price[1] !== 'bad'],
   ['iv', '90-day IV under 50%', t => (stockIV(t).iv ?? Infinity) < 50],
@@ -173,6 +194,7 @@ const FILTERS = [
   ['clue', '3 or more clues', t => clueCount(DATA[t]) >= 3],
   ['knife', 'Not falling hard', t => !DATA[t].knife && !DATA[t].supBreak],
   ['pat', 'Bullish chart pattern', t => (DATA[t].patterns || []).some(p => p.bias === 'bull')]];
+const MAIN_FILTERS = 3;
 let picked = {};
 // Breakouts that failed in the last 15 trading days, the newest one per stock (rules.failed_breaks in the job).
 function failedCard(){
@@ -201,12 +223,22 @@ function pickFilter(k, v){
   render();
   document.getElementById('filter-'+k).focus({preventScroll:true});
 }
+function clearFilters(){ picked = {}; render(); }
+const matches = t => FILTERS.every(([k, , f]) => !picked[k] || f(t)) && CHOICES.every(([k, , , f]) => !picked[k] || f(t, picked[k]));
 function findPage(){
-  const rows = TICK.filter(t => FILTERS.every(([k, , f]) => !picked[k] || f(t)));
-  return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Choose filters for your watchlist. Prices use the saved close.</div>
-    <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input id="filter-${k}" type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
-    <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>90d IV %</th></tr>
-    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return stockRow(t) + `<td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>${failedCard()}`;
+  const rows = TICK.filter(matches), view = store.get('findView', 'cards'), on = Object.values(picked).filter(Boolean).length;
+  const list = ([k, name, options]) => `<label class="pick">${name}<select class="field" id="filter-${k}" onchange="pickFilter('${k}',this.value)"><option value="">Any</option>${options().map(([v, n]) => `<option value="${esc(v)}" ${picked[k] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const box = ([k, n]) => `<label><input id="filter-${k}" type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`;
+  const hidden = [...CHOICES.slice(1), ...FILTERS.slice(MAIN_FILTERS)].filter(([k]) => picked[k]).length;
+  return `<div class="col"><h1>Stock finder</h1><p class="mute">Choose filters for your list. Prices are from the saved close.</p>
+    <div class="card"><div class="filter-list">${list(CHOICES[0])}${FILTERS.slice(0, MAIN_FILTERS).map(box).join('')}</div>
+      <details id="more-filters"><summary>More filters${hidden ? ` <b>(${hidden} on)</b>` : ''}</summary><div class="filter-list">${CHOICES.slice(1).map(list).join('')}${FILTERS.slice(MAIN_FILTERS).map(box).join('')}</div>
+        <p class="mute small">Index lists were checked on December 21, 2026, for the stocks we had then. A newer stock is not in them yet.</p></details></div>
+    <div class="find-head"><b>${rows.length} of ${TICK.length} match</b><span>${on ? '<button class="link" onclick="clearFilters()">Clear filters</button>' : ''}
+      <span class="sc-chips" role="group" aria-label="Show as">${[['cards', 'Cards'], ['table', 'Table']].map(([k, n]) => `<button class="${view === k ? 'on' : ''}" aria-pressed="${view === k}" onclick="store.set('findView','${k}');render()">${n}</button>`).join('')}</span></span></div>
+    ${!rows.length ? '<p class="mute">No stock matches. Turn one filter off.</p>' : view === 'cards' ? `<div class="list">${rows.map(t => stockLine(t)).join('')}</div>` :
+    `<div class="card" style="overflow-x:auto"><table data-sort="find" aria-label="Stocks that match"><tr><th>Stock</th><th>Price</th><th>Stage</th><th>RSI</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>90d IV %</th></tr>
+    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return stockRow(t, starButton(t) + newBadge(t)) + `<td>${f2(S.c[lastIdx(S)])}</td><td data-v="${STAGE_ORDER.indexOf(stageOf(S))}">${STATUS[stageOf(S)]}</td><td>${num(S.rsi.at(-1), 0)}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>`}${failedCard()}</div>`;
 }
 
 // ---------- trade journal ----------

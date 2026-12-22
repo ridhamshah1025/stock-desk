@@ -56,13 +56,52 @@ def db(path, body=None, prefer=None, method=None):
     return http(f'{base}/rest/v1/{path}', body, h, method)
 
 
-def changes():
+CHECK_DAYS = 1          # a "check only" stock leaves the list after this many days
+
+
+def check_marks():
+    """(account, {ticker: time it was marked}) for the "check only" stocks. Never one with an open trade in the journal."""
+    rows = db('user_state?select=user_id,key,value&key=in.(checkOnly,journal)') or []
+    marks = [r for r in rows if r['key'] == 'checkOnly' and isinstance(r['value'], dict)]
+    if len(marks) != 1:                                 # no marks, or more than one account: touch nothing
+        return None, {}
+    uid = marks[0]['user_id']
+    journal = next((r['value'] for r in rows if r['key'] == 'journal' and r['user_id'] == uid), None) or []
+    held = {x.get('t') for x in journal if isinstance(x, dict) and watch.is_open(x)}
+    return uid, {t: at for t, at in marks[0]['value'].items() if t != 'SPY' and t not in held}
+
+
+def old_checks(marks, listed, now):
+    """The "check only" stocks on the list whose day is over. An unreadable time never removes a stock."""
+    out = []
+    for t, at in marks.items():
+        try:
+            age = now - dt.datetime.fromisoformat(str(at).replace('Z', '+00:00'))
+        except (ValueError, TypeError):
+            continue
+        if t in listed and age >= dt.timedelta(days=CHECK_DAYS):
+            out.append(t)
+    return sorted(out)
+
+
+def end_checks(uid, over):
+    """Take the finished checks off the list, then clear their marks."""
+    for t in over:
+        db(f'tickers?ticker=eq.{t}', method='DELETE')
+    saved = db(f'user_state?select=value&key=eq.checkOnly&user_id=eq.{uid}')
+    left = {t: at for t, at in ((saved[0]['value'] if saved else None) or {}).items() if t not in over}
+    watch.save(db, uid, 'checkOnly', left)
+    print('Check only, day over:', ', '.join(over))
+
+
+def changes(marks=None):
     """The stock list on the site vs what is saved: (list, to load, to delete, saved rows)."""
     rows = db('tickers?select=ticker,error')
-    want = [r['ticker'] for r in rows] or TICKERS
+    over = old_checks(marks or {}, {r['ticker'] for r in rows}, dt.datetime.now(dt.timezone.utc))
+    want = [r['ticker'] for r in rows if r['ticker'] not in over] or TICKERS
     old = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data&ticker=neq._pulse')}
     failed = {r['ticker'] for r in rows if r['error']}
-    return want, [t for t in want if t not in old and t not in failed], [t for t in old if t not in want], old
+    return want, [t for t in want if t not in old and t not in failed], [t for t in {**old, **dict.fromkeys(over)} if t not in want], old
 
 
 def already_saved(old, want, close):
@@ -100,6 +139,12 @@ def iv_history90(previous, current):
 def stage(d):
     """The newest live breakout (line or flat resistance), else where the stock is against its falling line."""
     return (d.get('brk') or {}).get('stage') or d.get('status')
+
+
+def around(cal, day):
+    """Trading days from two weeks before to five weeks after a close, for the earnings groups on the site."""
+    back, ahead = cal.sessions_window(str(day), -11), cal.sessions_window(str(day), 26)
+    return [str(x.date()) for x in [*back[:-1], *ahead]]
 
 
 def last_stage(d, previous):
@@ -188,7 +233,8 @@ def main():
                 db('tickers', {'ticker': t}, method='POST')
         print('Added', [t for t in add if t not in have] or 'none', '| already listed', [t for t in add if t in have] or 'none')
     if '--check' in sys.argv:
-        _, new, gone, _ = changes()
+        _, marks = check_marks()
+        _, new, gone, _ = changes(marks)
         print(len(new) + len(gone))
         return
     old, todo = {}, TICKERS
@@ -199,7 +245,10 @@ def main():
         from fetch import one as get
         from sessions import completed_session, close_window, fresh
         expected = completed_session(dt.datetime.now(events.ET))
-        want, new, gone, old = changes()
+        account, marks = check_marks()
+        want, new, gone, old = changes(marks)
+        if any(t in marks for t in gone):
+            end_checks(account, [t for t in gone if t in marks])
         if '--auto' in sys.argv and not new and not gone and already_saved(old, want, expected):
             record(f'Close {expected} is already saved. Nothing to do.')
             return
@@ -209,7 +258,7 @@ def main():
         if not todo:
             record('No charts to load.')
             return
-    raw, failed = {}, []
+    raw, failed, guests = {}, [], set() if local else set(marks)
     for t in dict.fromkeys(['SPY'] + todo):             # SPY first: beta and "vs SPY" need it
         try:
             raw[t] = get(t)
@@ -303,6 +352,7 @@ def main():
         for key in ('econ', 'econAt', 'sectors'):
             if key in old.get('SPY', {}):
                 out['SPY'][key] = old['SPY'][key]
+        out['SPY']['sessions'] = around(cal, out['SPY']['d'][-1])
         now = dt.datetime.now(events.ET)
         events.refresh(out['SPY'], http, now, next_week=True)
         if not local:
@@ -342,7 +392,7 @@ def main():
                                                 for t, d in out.items()], 'resolution=merge-duplicates')
         watch.save(db, uid, 'optPlans', {t:v for t,v in plans.items() if t in want})
         if not only_new:                                # the 15-minute job checks these levels all day
-            watch.save(db, uid, 'earlyList', watch.early_list(out, expected))
+            watch.save(db, uid, 'earlyList', watch.early_list({t: d for t, d in out.items() if t not in guests}, expected))
         record(f"Same-close IV {sum(bool(d.get('annualIV')) for d in out.values())}/{len(out)}. Hourly charts {sum(bool(d.get('h1')) for d in out.values())}/{len(out)}.")
     if only_new:
         record(f'Watchlist changes only. Added {len(out)} charts, removed {len(gone)}.')
@@ -352,7 +402,8 @@ def main():
     broken = [t for t in failed if t in old]
     extra, pause = [], None
     if send:
-        personal = planning.personal_rows(out, plans if uid else {})
+        # A "check only" stock sends no messages and starts no practice trades.
+        personal = planning.personal_rows({t: d for t, d in out.items() if t not in guests}, plans if uid else {})
         try:
             boards = {t: (y.get('options') or {}).get('board') or [] for t, y in raw.items()}
             extra, pause = watch.evening(db, {**{t:dict(d,optSetup={}) for t,d in old.items()}, **personal}, boards, expected)

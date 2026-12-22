@@ -35,7 +35,7 @@ function spark(c, w = 68, h = 28){
   const lo = Math.min(...c), hi = Math.max(...c);
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${c.map((v, i) => `${(2 + i * (w - 4) / (c.length - 1)).toFixed(1)},${(2 + (hi - v) / (hi - lo || 1) * (h - 4)).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--grey)" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
-const stockLine = (t, x = setupView(t)) => `<button class="row-link stock-line" onclick="go('${t}')"><span><b>${esc(t)}</b><small>${esc(plainWhy(t, x))}</small></span>${spark(DATA[t].c.slice(-30))}${answerWord(x?.verdict)}</button>`;
+const stockLine = (t, x = setupView(t)) => `<button class="row-link stock-line" onclick="go('${t}')"><span><b>${esc(t)}${starred(t) ? ' <i class="starred">★</i>' : ''}</b>${checkedAt(t) ? ' <span class="pill check">Check only</span>' : ''}<small>${esc(plainWhy(t, x))}</small></span>${spark(DATA[t].c.slice(-30))}${answerWord(x?.verdict)}</button>`;
 
 // ---------- which stocks may the app pick for sold puts? Match selection.good_to_own in the job ----------
 const goodToOwn = t => !!DATA[t] && !DATA[t].supBreak && (DATA[t].etf || verdicts(t).co?.[0] === 'Strong');
@@ -121,23 +121,23 @@ function simpleToday(){
 let stockFilter = 'All', stockFind = '';
 function stockList(){
   const q = stockFind.trim().toLowerCase(), order = {'Setup ready':0, 'Early':1, 'Wait':2, 'Skip':3}, want = {Ready:'Setup ready', Early:'Early', Wait:'Wait', Skip:'Skip'}[stockFilter];
-  const rows = TICK.map(t => [t, setupView(t)]).filter(([t, x]) => (!want || (x?.verdict || 'Wait') === want) && (t + ' ' + DATA[t].name).toLowerCase().includes(q)).sort((a, b) => (order[a[1]?.verdict] ?? 2) - (order[b[1]?.verdict] ?? 2) || a[0].localeCompare(b[0]));
+  const rows = TICK.map(t => [t, setupView(t)]).filter(([t, x]) => (stockFilter === '★' ? starred(t) : !want || (x?.verdict || 'Wait') === want) && (t + ' ' + DATA[t].name).toLowerCase().includes(q)).sort((a, b) => (order[a[1]?.verdict] ?? 2) - (order[b[1]?.verdict] ?? 2) || a[0].localeCompare(b[0]));
   const sym = stockFind.trim().toUpperCase(), pending = (window.__list || []).find(r => r.ticker === sym);
   if (rows.length) return rows.map(([t, x]) => stockLine(t, x)).join('');
-  if (!q) return '<p class="mute">No stock here today.</p>';
-  if (pending) return `<p>${esc(sym)} is on your list. ${esc(pending.error || 'Its chart comes in about 1 hour.')}</p>`;
+  if (!q) return stockFilter === '★' ? '<p class="mute">No stars yet. Open a stock and tap ☆ next to its name.</p>' : '<p class="mute">No stock here today.</p>';
+  if (pending) return `<p>${esc(sym)} is on your list. ${esc(pending.error || 'Its chart usually comes in 2 to 5 minutes, at most 1 hour.')}</p>${pending.error ? '' : '<button onclick="location.reload()">Look again</button>'}`;
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(sym)) return '<p class="mute">Not on your list. Type the short name, like PLTR.</p>';
-  return window.__user ? `<p>${esc(sym)} is not on your list.</p><button class="primary" onclick="addFound(this,'${esc(sym)}')">Add ${esc(sym)}</button>` : `<p>${esc(sym)} is not on this list. <button class="link" onclick="window.__signin&&window.__signin()">Sign in</button> to add it.</p>`;
+  return window.__user ? `<p>${esc(sym)} is not on your list.</p><div class="found"><button class="primary" onclick="addFound(this,'${esc(sym)}',true)">Just check ${esc(sym)}</button><button onclick="addFound(this,'${esc(sym)}')">Add to my list</button></div><p class="mute small">Just check: you see its chart and setup, and it leaves your list after 1 day. It sends no messages.</p>` : `<p>${esc(sym)} is not on this list. <button class="link" onclick="window.__signin&&window.__signin()">Sign in</button> to add it.</p>`;
 }
-async function addFound(b, t){ b.disabled = true; const err = await window.__add(t); if (err){ b.disabled = false; return alert(err); } $('#stock-list').innerHTML = stockList(); }
+async function addFound(b, t, once){ b.disabled = true; const err = await (once ? window.__check : window.__add)(t); if (err){ b.disabled = false; return alert(err); } $('#stock-list').innerHTML = stockList(); }
 function simpleStocks(){
   const all = TICK.map(t => setupView(t)?.verdict || 'Wait'), n = v => all.filter(x => x === v).length;
   return `<div class="col"><h1>Stocks</h1><input class="field sc-find" type="search" placeholder="Find or add a stock" aria-label="Find or add a stock" value="${esc(stockFind)}" oninput="stockFind=this.value;$('#stock-list').innerHTML=stockList()">
-    <div class="sc-chips" role="group" aria-label="Show">${[['All', TICK.length], ['Ready', n('Setup ready')], ['Early', n('Early')], ['Wait', n('Wait')], ['Skip', n('Skip')]].map(([k, c]) => `<button class="${stockFilter === k ? 'on' : ''}" aria-pressed="${stockFilter === k}" onclick="stockFilter='${k}';render()">${k} ${c}</button>`).join('')}</div>
+    <div class="sc-chips" role="group" aria-label="Show">${[['All', TICK.length], ['Ready', n('Setup ready')], ['Early', n('Early')], ['Wait', n('Wait')], ['Skip', n('Skip')], ['★', TICK.filter(starred).length]].map(([k, c]) => `<button class="${stockFilter === k ? 'on' : ''}" aria-pressed="${stockFilter === k}" ${k === '★' ? 'aria-label="My stars"' : ''} onclick="stockFilter='${k}';render()">${k} ${c}</button>`).join('')}</div>
     <div class="list" id="stock-list">${stockList()}</div>
     <p class="mute small">Ready: all 9 checks passed. Early: it broke out before the big trend agrees, so practice only, not tested. Wait: close, but one thing is missing. Skip: not today.</p>
     ${ideasCard()}
-    <h2>More tools</h2><div class="list">${[['setups', 'All option setups', 'Every check, earnings trades and each limit'], ['find', 'Stock finder', 'Filter by growth, price and chart'], ['sectors', 'Sectors', 'Which groups are strong now'], ['puts', 'Put finder', 'Compare puts to sell'], ['calendar', 'Calendar', 'Earnings and economic news'], ['add', 'My list', 'Add or remove stocks']].map(([k, a, b]) => `<button class="row-link" onclick="go('${k}')"><span><b>${a}</b><small>${b}</small></span><span>→</span></button>`).join('')}</div>
+    <h2>More tools</h2><div class="list">${[['setups', 'All option setups', 'Every check, earnings trades and each limit'], ['find', 'Stock finder', 'Filter by chart stage, RSI, size, sector and more'], ['sectors', 'Sectors', 'Which groups are strong now'], ['puts', 'Put finder', 'Compare puts to sell'], ['calendar', 'Calendar', 'Earnings and economic news'], ['add', 'My list', 'Add or remove stocks']].map(([k, a, b]) => `<button class="row-link" onclick="go('${k}')"><span><b>${a}</b><small>${b}</small></span><span>→</span></button>`).join('')}</div>
     <details class="card fold" id="compare"><summary>Compare all in a table</summary>${rsiList()}${compareTable()}</details></div>`;
 }
 
@@ -175,7 +175,7 @@ function whyPanel(t, x){
 function stockAnswer(t){
   const x = setupView(t), v = myView(t), pending = v && x && v !== x.bucket, verdict = !x ? 'Wait' : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict, [w, c, i] = ANSWER[verdict], ready = verdict === 'Setup ready', early = verdict === 'Early';
   const mine = readJournal() ? portfolio().filter(r => r.t === t) : [], ep = earnPlanOf(t);
-  return `<div class="card answer ${ready || early ? 'blue' : verdict === 'Wait' ? 'gold' : 'grey-edge'}"><h1 class="${c}">${i} ${{Ready:'Ready to trade', Early:'Early: practice only', Wait:'Wait', Skip:'Skip it today'}[w]}</h1><p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know", so no trade.' : `You think ${v.toLowerCase()}. The app looks for that trade tonight.`) : plainWhy(t, x))}.</p>${ready ? '' : `<p class="mute small">${window.__user ? 'You get a Telegram message by itself when this turns to Ready.' : 'The app checks it again after every close.'}</p>`}</div>
+  return `<div class="card answer ${ready || early ? 'blue' : verdict === 'Wait' ? 'gold' : 'grey-edge'}"><h1 class="${c}">${i} ${{Ready:'Ready to trade', Early:'Early: practice only', Wait:'Wait', Skip:'Skip it today'}[w]}</h1><p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know", so no trade.' : `You think ${v.toLowerCase()}. The app looks for that trade tonight.`) : plainWhy(t, x))}.</p>${ready ? '' : `<p class="mute small">${window.__user && !checkedAt(t) ? 'You get a Telegram message by itself when this turns to Ready.' : 'The app checks it again after every close.'}</p>`}</div>
     ${DATA[t].supBreak ? `<div class="card answer bad-edge lost"><b>${DATA[t].supBreak.stage === 'confirmed' ? 'Its support broke' : 'Careful: its support may be broken'}</b><p>${esc(lostText(DATA[t]))}. It is not back above $${f2(DATA[t].supBreak.top)} yet, so the app will not pick a sold put here by itself.</p></div>` : ''}
     ${mine.length ? `<h2>Your trade</h2>${mine.map(r => tradeCard(r) + manageTrade(t, r.x, r.i)).join('')}` : ''}
     ${ready ? ticket(t, x) : early ? practiceTicket(t, x) : ''}

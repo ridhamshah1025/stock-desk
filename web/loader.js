@@ -78,7 +78,7 @@
     for (const r of mine.data) {
       if (r.key === 'journal') window.__journal = r.value;
       else if (r.key === 'optPlans') window.__optPlans = r.value || {};
-      else if (/^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|goal:.*)$/.test(r.key)) window.__private[r.key]=r.value;
+      else if (/^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|stars|checkOnly|goal:.*)$/.test(r.key)) window.__private[r.key]=r.value;
       else localStorage.setItem('sd4:' + r.key, JSON.stringify(r.value));
     }
     window.__writeJournal = async value => {
@@ -95,16 +95,8 @@
         if (error) alert('Not saved: ' + error.message);
       }, 800);
     };
-    window.__add = async ticker => {
-      const { error } = await sb.from('tickers').insert({ ticker });
-      if (error) return error.code === '23505' ? ticker + ' is already on your list.' : error.message;
-      window.__list.push({ ticker, error: null });
-    };
-    window.__remove = async ticker => {
-      const { error } = await sb.from('tickers').delete().eq('ticker', ticker);
-      if (error) return error.message;
-      window.__list = window.__list.filter(t => t.ticker !== ticker);
-    };
+    const list$ = listActions(sb, owner, window);
+    [window.__add, window.__remove, window.__check, window.__keep] = [list$.add, list$.remove, list$.check, list$.keep];
     $('out').hidden = false;
     $('out').onclick = async () => {
       if (window.__journalBusy) return alert('Wait for your journal to finish saving.');
