@@ -37,7 +37,7 @@
   let sb, session, snap;
   try {
     const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-    sb = createClient(window.CFG.url, window.CFG.key);
+    sb = createClient(window.CFG.url, window.CFG.key, { global: { fetch: sendSmallSaves } });
     const auth = await sb.auth.getSession();
     if (auth.error) throw auth.error;
     session = auth.data.session;
@@ -87,14 +87,7 @@
       }, { onConflict: 'user_id,key' });
       if (error) throw error;
     };
-    const timers = {};
-    window.__save = (key, value) => {
-      clearTimeout(timers[key]);
-      timers[key] = setTimeout(async () => {
-        const { error } = await sb.from('user_state').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'user_id,key' });
-        if (error) alert('Not saved: ' + error.message);
-      }, 800);
-    };
+    window.__save = accountSaver(sb, alert);
     const list$ = listActions(sb, owner, window);
     [window.__add, window.__remove, window.__check, window.__keep] = [list$.add, list$.remove, list$.check, list$.keep];
     $('out').hidden = false;

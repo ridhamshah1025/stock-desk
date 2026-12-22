@@ -134,6 +134,34 @@ const table = name => {
 })();
 """
 
+SAVE_JS = """
+const { accountSaver, sendSmallSaves } = require(process.argv[1]);
+const rows = [], warnings = [], out = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+let slow = 0, fail = false;
+const sb = { from: () => ({ upsert: async row => {
+  const ms = slow; slow = 0; await wait(ms);
+  if (fail) { fail = false; return { error: { message: 'offline' } }; }
+  rows.push([row.key, row.value]); return {};
+} }) };
+(async () => {
+  const save = accountSaver(sb, m => warnings.push(m));
+  save('stars', ['AMZN'], true); await wait(20); out['at once'] = [...rows];
+  rows.length = 0; slow = 60; save('stars', ['AMZN'], true); save('stars', [], true); await wait(150); out['order'] = [...rows];
+  save('acc', 100); save('acc', 200); await wait(20); out['typing waits'] = rows.length;
+  await wait(900); out['typing saved once'] = rows.length === 3 && rows[2];
+  fail = true; save('stars', ['QQQ'], true); save('stars', ['SPY'], true); await wait(50);
+  out['warnings'] = warnings; out['after a failure'] = rows.at(-1);
+  const sent = []; global.fetch = (u, o) => sent.push(!!o.keepalive);
+  const state = 'https://x.test/rest/v1/user_state?on_conflict=user_id%2Ckey';
+  sendSmallSaves(state, { method: 'POST', body: '{}' });
+  sendSmallSaves(state, { method: 'POST', body: 'x'.repeat(5000) });
+  sendSmallSaves(state, { method: 'GET' });
+  sendSmallSaves('https://x.test/auth/v1/token', { method: 'POST', body: '{}' });
+  out['keepalive'] = sent;
+  console.log(JSON.stringify(out));
+})();
+"""
+
 
 @unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class SiteActions(unittest.TestCase):
@@ -152,6 +180,19 @@ class SiteActions(unittest.TestCase):
         self.assertEqual(got['remove'][1:3], [['SPY', 'SNOW', 'NET', 'OLD'], []])
         self.assertEqual(got['added on another device'][0], 'ELSE is already on your list.')
         self.assertEqual(got['added on another device'][2], [])
+
+    def test_a_star_saves_at_once_and_in_order(self):
+        import json
+        run = subprocess.run(['node', '-e', SAVE_JS, os.path.join(HERE, '..', 'web', 'checks.js')], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        got = json.loads(run.stdout)
+        self.assertEqual(got['at once'], [['stars', ['AMZN']]])
+        self.assertEqual(got['order'], [['stars', ['AMZN']], ['stars', []]])
+        self.assertEqual(got['typing waits'], 2)
+        self.assertEqual(got['typing saved once'], ['acc', 200])
+        self.assertEqual(got['warnings'], ['Not saved: offline'])
+        self.assertEqual(got['after a failure'], ['stars', ['SPY']])
+        self.assertEqual(got['keepalive'], [True, False, False, False])
 
 
 if __name__ == '__main__':

@@ -38,4 +38,22 @@ function listActions(sb, owner, win){
   };
   return { add, remove, check, keep };
 }
-if (typeof module !== 'undefined') module.exports = { listActions };
+// Settings wait 0.8 seconds, so typing does not send every letter. With now = true (a star) the save starts at once,
+// one after the other, so two quick taps cannot land in the wrong order.
+function accountSaver(sb, warn){
+  const timers = {};
+  let queue = Promise.resolve();
+  const put = async (key, value) => {
+    const { error } = await sb.from('user_state').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'user_id,key' });
+    if (error) warn('Not saved: ' + error.message);
+  };
+  return (key, value, now) => {
+    clearTimeout(timers[key]);
+    if (now) queue = queue.then(() => put(key, value));
+    else timers[key] = setTimeout(() => put(key, value), 800);
+  };
+}
+// The browser finishes a small save even when the page closes right after the tap. It allows this only for small requests.
+const sendSmallSaves = (url, o = {}) =>
+  fetch(url, o.method === 'POST' && String(url).includes('/user_state') && (o.body || '').length < 4000 ? { ...o, keepalive: true } : o);
+if (typeof module !== 'undefined') module.exports = { listActions, accountSaver, sendSmallSaves };

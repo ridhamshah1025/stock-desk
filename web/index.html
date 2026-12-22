@@ -110,10 +110,13 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
 const liveBreak = S => S.brk !== undefined ? S.brk : ['breakout','confirmed'].includes(S.status) && S.bo ? {...S.bo, kind:'line', stage:S.status, level:lineAt(S.fall, lastIdx(S))} : null;
 const stageOf = S => liveBreak(S)?.stage || S.status;
 // ---------- stars and "check only" ----------
-const starred = t => store.get('stars', []).includes(t);
+// Signed out, a star has no account to go to, so none show and a tap opens the sign-in box.
+const noAccount = () => !window.__user && !!window.__signin;
+const starred = t => !noAccount() && store.get('stars', []).includes(t);
 const starButton = t => `<button class="star" aria-pressed="${starred(t)}" aria-label="Star ${esc(t)}" title="Star" onclick="event.stopPropagation();toggleStar('${t}')">${starred(t) ? '★' : '☆'}</button>`;
 function toggleStar(t){
-  store.set('stars', starred(t) ? store.get('stars', []).filter(x => x !== t) : [...store.get('stars', []), t]);
+  if (noAccount()) return window.__signin();
+  store.set('stars', starred(t) ? store.get('stars', []).filter(x => x !== t) : [...store.get('stars', []), t], true);
   render();
 }
 const checkedAt = t => store.get('checkOnly', {})[t];
@@ -146,7 +149,7 @@ const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
 const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
 const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|stars|checkOnly|goal:.*)$/.test(k);
 const store = { get: (k, d) => { if(accountOnly(k))return window.__private[k]??d; try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
-  set: (k, v) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
+  set: (k, v, now) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v,now);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v, now); } };
 function lineAt(L, i){ return L.a + L.slope * (i - L.A); }
 function lastIdx(S){ return S.c.length - 1; }
 
