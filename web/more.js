@@ -24,7 +24,7 @@ function extraRows(S){
   const rows = [];
   if (S.market && S.market.length) rows.push(['Market', marketDown(S) ? 'bad' : S.market.every(m => m.t === 'Up') ? 'good' : 'mid', S.market.map(m => m.k + ' ' + (m.t || '—').toLowerCase()).join(' · ')]);
   if (S.bo) rows.push(['Breakout checks', S.bo.volOk && S.bo.strong ? 'good' : 'mid',
-    (S.bo.vol == null ? 'volume ?' : 'volume ' + S.bo.vol + '×' + (S.bo.volOk ? '' : ' (weak)')) + ' · ' + (S.bo.strong ? 'strong close' : 'weak close') + ' · ' + (S.bo.retest != null ? 'retest held' : 'no retest yet')]);
+    (S.bo.vol == null ? 'volume ?' : (S.bo.volOk ? 'strong volume ' : 'volume ') + S.bo.vol + '×' + (S.bo.volOk ? '' : ' (strong is 1.5×)')) + ' · ' + (S.bo.strong ? 'strong close' : 'weak close') + ' · ' + (S.bo.retest != null ? 'retest held' : 'no retest yet')]);
   return rows;
 }
 function evidenceCard(S){
@@ -87,6 +87,10 @@ function structureCard(t){
 }
 
 // ---------- chart layers ----------
+function weekBreak(S, W){
+  const b = S.weekly?.brk, at = d => W.findIndex(w => w.d >= d);
+  return b && at(b.d) >= 0 ? {...b, i:at(b.d), conf:b.conf ? at(b.conf) : null} : null;
+}
 function weeklyView(S){
   const W = [];
   S.d.forEach((d, i) => {
@@ -105,7 +109,25 @@ function weeklyView(S){
   const vavg = v.map((x, i) => i >= 9 ? v.slice(i - 9, i + 1).reduce((a, b) => a + b, 0) / 10 : null);
   const zones = ((S.weekly || {}).zones || []).map(z => ({...z, first: Math.max(0, W.findIndex(b => b.d >= z.d))}));
   return {d:col('d'), o:col('o'), h:col('h'), l:col('l'), c, v, vavg, rsi, e8:ema(8), e21:ema(21), e200:W.map(() => null), w200:col('w200'),
-    zones, divs:[], tails:[], fall:null, rise:null, patterns:[], candles:[], gaps:[], fib:null};
+    zones, flat:weekBreak(S, W), divs:[], tails:[], fall:null, rise:null, patterns:[], candles:[], gaps:[], fib:null};
+}
+// The flat level and small "Broke out" and "Confirmed" marks, for the line and for the flat resistance.
+function breakMarks(S, X, Y, i0, N, W, padR, lo, hi){
+  const line = S.fall && !S.fall.stale && S.fall.brk != null ? {i:S.fall.brk, conf:S.bo?.conf, kind:'line'} : null, used = [];
+  let g = '';
+  const mark = (i, word) => { if (i == null || i < i0 || i >= N) return;
+    const x = Math.min(Math.max(X(i), 30), W - padR - 30), near = used.filter(q => Math.abs(q[0] - x) < 62);
+    if (near.some(q => q[1] === word)) return;
+    let top = Y(S.h[i]);                                   // above every candle the word would cover
+    for (let j = i0; j < N; j++) if (Math.abs(X(j) - x) < 34) top = Math.min(top, Y(S.h[j]));
+    let y = Math.max(12, Math.min(top - 8, ...near.map(q => q[2] - 13)));
+    if (near.some(q => Math.abs(q[2] - y) < 12)) y = Math.max(...near.map(q => q[2])) + 13;
+    used.push([x, word, y]);
+    g += `<line x1="${X(i)}" x2="${X(i)}" y1="${y + 3}" y2="${Y(S.h[i]) - 1}" stroke="var(--blue)" stroke-width="1" opacity=".6"/><text class="brk-mark halo" text-anchor="middle" x="${x}" y="${y}" style="fill:var(--blue);font-weight:650">${word}</text>`; };
+  const F = S.flat;
+  if (F && F.stage !== 'failed' && F.level > lo && F.level < hi) g += `<line x1="${Math.max(0, X(Math.max(i0, F.i - 15)))}" x2="${W - padR}" y1="${Y(F.level)}" y2="${Y(F.level)}" stroke="var(--blue)" stroke-width="1.6" stroke-dasharray="7 4"/>`;
+  for (const b of [line, F && F.stage !== 'failed' ? F : null]) if (b){ mark(b.i, 'Broke out'); mark(b.conf, 'Confirmed'); }
+  return g;
 }
 function overlays(S, X, Y, i0, N, W, padR, lo, hi){
   let g = '';

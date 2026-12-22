@@ -103,7 +103,7 @@ function earlyCard(){
 function simpleToday(){
   const views = TICK.map(t => [t, setupView(t)]), wait = views.filter(([, x]) => x?.verdict === 'Wait'), cards = readJournal() ? openCards() : '<p class="bad">Your trades could not be loaded. Reload the page.</p>', news = (PULSE().items || []);
   const soonList = comingUp(), D = Object.fromEntries(TICK.map(t => [t, decision(t)])), saved = barDate('SPY'), aligned = TICK.filter(t => barDate(t) === saved), ranked = {confirmed:0, breakout:1, setting_up:2};
-  const shortlist = aligned.filter(t => D[t].word !== 'Skip' && !DATA[t].knife && Object.hasOwn(ranked, DATA[t].status)).sort((a, b) => ranked[DATA[a].status] - ranked[DATA[b].status]);
+  const shortlist = aligned.filter(t => D[t].word !== 'Skip' && !DATA[t].knife && Object.hasOwn(ranked, stageOf(DATA[t])) && !(breakAge(DATA[t]) > 15)).sort((a, b) => ranked[stageOf(DATA[a])] - ranked[stageOf(DATA[b])] || (breakAge(DATA[a]) ?? 99) - (breakAge(DATA[b]) ?? 99));
   return `<div class="col today"><p class="date-line">${dayName(TODAY)} · prices from ${shortDay(saved)}</p>
     ${answerBox()}${setupNudge()}
     ${cards ? `<h2>Your trades</h2>${cards}` : ''}

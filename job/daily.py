@@ -96,12 +96,16 @@ def iv_history90(previous, current):
     return dict(sorted(history.items())[-252:])
 
 
+def stage(d):
+    """The newest live breakout (line or flat resistance), else where the stock is against its falling line."""
+    return (d.get('brk') or {}).get('stage') or d.get('status')
+
+
 def digest(new, old, extra=(), pause=None):
     """Plain-text list of what changed. Map, not a signal."""
     lines, today = [], dt.date.today()
     for status_key, label in (('confirmed', 'Confirmed'), ('breakout', 'Breakout'), ('setting_up', 'Setting up')):
-        names = [t + ('' if old.get(t, {}).get('status') == status_key else ' (new)')
-                 for t, d in new.items() if d['status'] == status_key]
+        names = [t + ('' if stage(old.get(t, {})) == status_key else ' (new)') for t, d in new.items() if stage(d) == status_key]
         if names:
             lines.append(f'{label}: {", ".join(names)}')
     knife = [t for t, d in new.items() if d['group'] == 'knife']

@@ -459,6 +459,7 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 body.light .pill.confirmed{color:#056437}
 body.light .pill.breakout{color:#174e9a}
 body.light .pill.setting_up,body.light .pill.mid{color:#775000}
+.pill.volume{color:var(--ink)}
 .fold-note summary{cursor:pointer;font-size:13px;margin-top:8px}
 .fold-note p{font-size:12px;opacity:.8}
 .focus .q{padding:9px 0;gap:12px}

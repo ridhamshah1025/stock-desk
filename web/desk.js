@@ -278,29 +278,29 @@ function setupPanel(D, shortlist, aligned, old){
   // One list, one line per stock. Details live on the stock page and in the Stock finder.
   const SHOW = 5, when = d => d === TODAY ? 'today' : dayName(d);
   const line = t => {
-    const S = DATA[t], bo = S.bo && S.d[S.bo.i], high = S.bo && S.h[S.bo.i];
+    const S = DATA[t], b = liveBreak(S), bo = b && S.d[b.i], high = b && S.h[b.i];
     const level = S.fall && !S.fall.stale ? lineAt(S.fall, lastIdx(S)) : null;
-    const since = bo && bo !== S.d.at(-1) ? ' · ' + pct((S.c.at(-1) / S.c[S.bo.i] - 1) * 100) + ' since' : '';
-    return S.status === 'confirmed' ? `Confirmed. Broke out ${when(bo)}${since}`
-      : S.status === 'breakout' ? `Broke out ${when(bo)}. Confirmed if a day closes above $${f2(high)}`
+    const since = bo && bo !== S.d.at(-1) ? ' · ' + pct((S.c.at(-1) / S.c[b.i] - 1) * 100) + ' since' : '';
+    return b?.stage === 'confirmed' ? `Confirmed. Broke over ${overWhat(b)} ${when(bo)}${since}`
+      : b ? `Broke over ${overWhat(b)} ${when(bo)}. Confirmed if a day closes above $${f2(high)}`
       : S.status === 'setting_up' ? `${num(Math.abs(S.dist))}% under the line. Breaks out on a close above $${f2(level)}`
       : sentence(t);
   };
-  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${DATA[t].status}">${STATUS[DATA[t].status]}</span>
+  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${stageOf(DATA[t])}">${STATUS[stageOf(DATA[t])]}</span>${liveBreak(DATA[t])?.volOk ? ' <span class="pill volume">Strong volume</span>' : ''}
       <small>${esc(line(t))}</small></span><span class="v">$${f2(DATA[t].c.at(-1))}</span></button>`;
-  const near = aligned.filter(t => DATA[t].dist != null && DATA[t].status === 'below')
+  const near = aligned.filter(t => DATA[t].dist != null && stageOf(DATA[t]) === 'below')
     .sort((a, b) => Math.abs(DATA[a].dist) - Math.abs(DATA[b].dist)).slice(0, 3);
-  const n = st => shortlist.filter(t => DATA[t].status === st).length;
+  const n = st => shortlist.filter(t => stageOf(DATA[t]) === st).length;
   const counts = [['confirmed','Confirmed'], ['breakout','Breakout'], ['setting_up','Setting up']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(' · ');
   return `<section class="card focus">
-    <div class="section-head"><h2>Trendline breakouts</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
-    <p class="rule">Stocks breaking a falling trendline (a line across lower highs). Daily closes only.</p>
+    <div class="section-head"><h2>Breakouts</h2><button class="link" onclick="go('find')">Stock finder →</button></div>
+    <p class="rule">Stocks that closed over a falling line or over a flat resistance (a price that stopped them 2 times or more). Daily closes only.</p>
     ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? `<p><b>${counts}</b></p>${shortlist.slice(0, SHOW).map(row).join('')}
       ${shortlist.length > SHOW ? `<button class="link" onclick="go('find')">+${shortlist.length - SHOW} more in Stock finder →</button>` : ''}` :
       `<p class="mute">None today.</p>${near.length ? '<h3 class="sub">Closest</h3>' + near.map(row).join('') : ''}`}
     <details id="breakout-help" class="fold-note"><summary>What the words mean</summary>
-      <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line. <b>Confirmed</b>: a later day closed above the breakout day's high.
-      A map, not a buy signal: our test found no edge in the trendline breakout alone.</p></details>
+      <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line or the resistance. <b>Confirmed</b>: a day in the next 15 trading days closed above the breakout day's high. <b>Failed</b>: closed back under it. <b>Strong volume</b>: 1.5 times normal or more on the breakout day.
+      A map, not a buy signal: our test found no edge in the trendline breakout alone. The flat resistance breakout is not tested.</p></details>
   </section>`;
 }
 
@@ -328,7 +328,7 @@ function verdictText(t){
   let why = D.why;
   if (why === 'chart says wait') {
     const level = S.fall && !S.fall.stale ? lineAt(S.fall, N) : null;
-    why = S.status === 'breakout' && S.bo ? 'breakout, wait for a close above $' + f2(S.h[S.bo.i])
+    why = stageOf(S) === 'breakout' && liveBreak(S) ? 'breakout, wait for a close above $' + f2(S.h[liveBreak(S).i])
       : S.status === 'setting_up' && level ? 'near its line, needs a close above $' + f2(level)
       : S.status === 'failed' ? 'breakout failed'
       : (D.rows.find(r => r[0] === 'Chart now?')?.[2] || 'chart says wait').toLowerCase();
@@ -542,12 +542,12 @@ function stockIVCard(t){
 }
 function stockCards(t,D){
   const S=DATA[t], C=S.co, clues=S.clues||[], count=clueCount(S), V=verdicts(t);
-  const state=S.group==='knife'?'Wait for higher low':S.status==='setting_up'?'Near breakout':
-    S.status==='breakout'?'Wait for close':STATUS[S.status];
+  const lb=liveBreak(S), state=S.group==='knife'?'Wait for higher low':lb?.stage==='breakout'?'Wait for close':lb?STATUS[lb.stage]:
+    S.status==='setting_up'?'Near breakout':STATUS[S.status];
   const breakout=stockCard('breakout','Breakout',
     `<strong class="status-${D.word}">${D.word}</strong><small>${state}</small>`,
     `<b>${D.word} · ${esc(D.why)}</b><p>${esc(sentence(t))}.</p>
-     ${S.bo?.i!=null && S.status==='breakout'?`Wait for a daily close above $${f2(S.h[S.bo.i])}.`:
+     ${lb?.stage==='breakout'?`Wait for a daily close above $${f2(S.h[lb.i])}.`:
        S.fall && !S.fall.stale && S.fall.brk==null?`Falling line at the last close · $${f2(lineAt(S.fall,lastIdx(S)))}`:''}`,
     'View setup details');
   const clueCard=stockCard('clues','Chart clues',

@@ -1,6 +1,13 @@
 """Line / zone / status rules (copied from mock/build_mock_v3.py). A map, not a signal."""
 import statistics
 
+CONFIRM_DAYS = 15   # bars a breakout has to close above the breakout candle's high (days; weeks on the weekly chart: our choice)
+HOLD_DAYS = 7       # a close back under the level this soon after the confirming close: it did not hold
+KEEP_DAYS = CONFIRM_DAYS + HOLD_DAYS
+STRONG_VOLUME = 1.5  # times the 50-day average
+NEVER, BACK, NOT_HELD = 'Never confirmed', 'Closed back under the line', 'Confirmed, did not hold'
+LIVE = ('breakout', 'confirmed')
+
 
 def ema(a, n):
     out, k, e = [], 2 / (n + 1), a[0]
@@ -38,7 +45,7 @@ def pivots(a, hi, k=5):
 
 
 def trend_line(h, l, c, falling):
-    """Newest line: if a line broke more than 20 bars ago, search again from after that break."""
+    """Newest line: if a line broke more than KEEP_DAYS bars ago, search again from after that break."""
     start = max(0, len(c) - 250)
     L = None
     for _ in range(10):
@@ -46,7 +53,7 @@ def trend_line(h, l, c, falling):
         if M is None:
             break
         L = M
-        if M['brk'] is None or len(c) - 1 - M['brk'] <= 20:
+        if M['brk'] is None or len(c) - 1 - M['brk'] <= KEEP_DAYS:
             return L
         start = M['brk'] + 1
     if L is not None:
@@ -84,6 +91,50 @@ def one_line(h, l, c, falling, start, ka=5):
     return {'A': A, 'B': B, 'slope': slope, 'a': src[A], 'brk': brk, 'touches': touches}
 
 
+def stage(lv, k, h, c):
+    """Bar k closed above the level lv(bar). Returns (stage, why it failed, confirming bar, bar it failed on)."""
+    N, last = len(c), k + CONFIRM_DAYS
+    conf = next((e for e in range(k + 1, min(last + 1, N)) if c[e] > h[k]), None)
+    back = next((e for e in range(k + 1, N) if c[e] < lv(e)), None)
+    if conf is None or (back is not None and back < conf):
+        if back is not None and back <= last:
+            return 'failed', BACK, None, back
+        return ('breakout', None, None, None) if N - 1 < last else ('failed', NEVER, None, last)
+    if back is not None and (back <= conf + HOLD_DAYS or c[-1] < lv(N - 1)):
+        return 'failed', NOT_HELD, conf, back
+    return 'confirmed', None, conf, None
+
+
+def break_info(kind, lv, k, h, c):
+    st, why, conf, end = stage(lv, k, h, c)
+    return {'kind': kind, 'stage': st, 'why': why, 'level': round(lv(len(c) - 1), 2), 'i': k, 'conf': conf, 'end': end}
+
+
+def line_break(L, h, c):
+    """The falling line's own breakout, while it is recent."""
+    if not L or L.get('stale') or L['brk'] is None:
+        return None
+    return break_info('line', lambda x: L['a'] + L['slope'] * (x - L['A']), L['brk'], h, c)
+
+
+def flat_breaks(h, l, c, atr, look=25):
+    """Closes above a flat resistance (2 or more touches) in the last `look` bars, oldest first. Each day is replayed with
+    only the bars before it, and the level is frozen there: zones() works from today's price, so it calls a broken
+    resistance support."""
+    out, N = [], len(c)
+    for k in range(max(30, N - look), N):
+        a = max(0, k - 260)
+        tops = [z['hi'] for z in zones(h[a:k], l[a:k], c[a:k], atr[a:k]) if z['kind'] == 'R' and c[k - 1] <= z['hi'] < c[k]]
+        if tops:
+            out.append(break_info('flat', lambda x, top=max(tops): top, k, h, c))
+    return out
+
+
+def best_break(rows):
+    """The newest breakout that is still alive (not failed)."""
+    return max((b for b in rows if b and b['stage'] in LIVE), key=lambda b: (b['i'], b['kind'] == 'line'), default=None)
+
+
 def status(L, h, l, c, N):
     if L is None:
         return 'none', None
@@ -93,18 +144,7 @@ def status(L, h, l, c, N):
     if L['brk'] is None:
         dist = (lv_now / c[-1] - 1) * 100
         return ('setting_up' if dist <= 3 else 'below'), dist
-    k = L['brk']
-    lv = lambda x: L['a'] + L['slope'] * (x - L['A'])
-    conf = next((e for e in range(k + 1, min(k + 4, N)) if c[e] > h[k]), None)
-    back = next((e for e in range(k + 1, min(k + 6, N)) if c[e] < lv(e)), None)
-    dist = (c[-1] / lv_now - 1) * 100
-    if c[-1] < lv_now or (back is not None and (conf is None or back <= conf + 2)):
-        return 'failed', dist
-    if conf is not None:
-        return 'confirmed', dist
-    if N - 1 - k < 3:
-        return 'breakout', dist
-    return 'failed', dist
+    return line_break(L, h, c)['stage'], (c[-1] / lv_now - 1) * 100
 
 
 def zones(h, l, c, atr):

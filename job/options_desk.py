@@ -118,7 +118,11 @@ def facts(d, today):
         add(f"{p['t']} (same sector) " + (f"reported and moved {p['move']:+.0f}%" if p.get('move') is not None else f"reports {p['d']}")
             + ': it can move this stock too', 0)
     if d.get('group') == 'breakout':
-        add('Broke above its falling trendline', 1)
+        b = d.get('brk') or {}
+        if b.get('kind') == 'flat':                     # information only: it must not make a normal setup easier to pass
+            add(f"Broke above resistance ${b['level']:,.2f}", 0)
+        if b.get('kind') != 'flat' or d.get('status') in ('breakout', 'confirmed'):
+            add('Broke above its falling trendline', 1)
     if d.get('status') == 'failed':
         add('Trendline breakout failed', -1)
     if va:

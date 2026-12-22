@@ -13,6 +13,7 @@ from daily import db, http, trend
 from earnings import message_time
 from events import ET, FEED, selected
 from outcome import record, stop
+from rules import CONFIRM_DAYS
 from sessions import fresh, premarket, previous_close
 
 BENCH = ("SPY", "QQQ")
@@ -160,16 +161,21 @@ def report_day(s):
         return None
 
 
+def live_break(s):
+    """The newest breakout, falling line or flat resistance. Older saves only have the line's own checks."""
+    return s.get("brk") or s.get("bo") or {}
+
+
 def new_confirmation(s):
     # The first close above the breakout candle's high must be the last completed bar.
-    bo = s.get("bo") or {}
+    bo = live_break(s)
     i = bo.get("i")
     c = s["c"]
     if not (
-        s.get("status") == "confirmed"
+        bo.get("stage", s.get("status")) == "confirmed"
         and isinstance(i, int)
         and 0 <= i < len(c) - 1
-        and len(c) - 1 - i <= 3
+        and len(c) - 1 - i <= CONFIRM_DAYS
         and len(s.get("h", [])) == len(c)
     ):
         return False
@@ -209,14 +215,14 @@ def review_lines(valid, day):
         clues = sum(1 for clue in (s.get("clues") or []) if clue.get("ok"))
         stretch = s.get("stretch") or {}
         if not (
-            s["bo"].get("volOk") and clues >= 3 and stretch.get("pctile") is not None
+            live_break(s).get("volOk") and clues >= 3 and stretch.get("pctile") is not None
         ):
             continue
         if stretch["pctile"] >= 97 and stretch.get("now", 1) > 0:
             continue
         if all(trend(valid[b]["c"]) == "Down" for b in BENCH):
             continue
-        i = s["bo"]["i"]
+        i = live_break(s)["i"]
         review.append(
             (
                 -clues,

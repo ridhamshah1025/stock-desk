@@ -98,13 +98,19 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
 const DATA = window.__DATA;
 const TICK = Object.keys(DATA);
 const $ = s => document.querySelector(s);
-const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling line in the last 10 days.'],
+const GROUPS = [['breakout','Breakout','var(--up)','Closed above its falling line or its resistance in the last 15 days.'],
   ['setting','Setting up','var(--blue)','Within 3% under its falling line.'],
   ['knife','Falling knife (wait)','var(--dn)','Down 15%+ or 4 ATR from the 20-day high, no higher low yet.'],
   ['none','Nothing to do','var(--grey)','No setup today.']];
 const GCOL = Object.fromEntries(GROUPS.map(g => [g[0], g[2]]));
 const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Breakout', confirmed:'Confirmed', failed:'Failed breakout',
   old_break:'Old line, broken', none:'No falling line'};
+// The newest breakout that is still alive: a falling line or a flat resistance. Match rules.best_break in the job.
+// Older saves have only the falling line.
+const liveBreak = S => S.brk !== undefined ? S.brk : ['breakout','confirmed'].includes(S.status) && S.bo ? {...S.bo, kind:'line', stage:S.status, level:lineAt(S.fall, lastIdx(S))} : null;
+const stageOf = S => liveBreak(S)?.stage || S.status;
+const breakAge = S => { const b = liveBreak(S); return b ? lastIdx(S) - b.i : null; };
+const overWhat = b => b.kind === 'flat' ? 'resistance $' + f2(b.level) : 'its falling line';
 const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',setups:'All option setups',journal:'My trades',setup:'Set up'};
 function pageFromHash(){
   const key = location.hash.slice(1);
@@ -158,8 +164,8 @@ function decision(t){
   let ch;
   if (S.group === 'knife') ch = ['bad', 'Falling knife, wait'];
   else if (S.stretch.pctile >= 97 && S.stretch.now > 0) ch = ['bad', 'Very stretched up, don\'t chase'];
-  else if (S.status === 'confirmed') ch = ['good', 'Breakout confirmed'];
-  else if (S.status === 'breakout') ch = ['mid', 'Breakout, wait for the confirm close'];
+  else if (stageOf(S) === 'confirmed') ch = ['good', 'Breakout confirmed'];
+  else if (stageOf(S) === 'breakout') ch = ['mid', 'Breakout, wait for the confirm close'];
   else if (S.status === 'setting_up') ch = ['mid', 'Setting up, near its falling line'];
   else if (S.status === 'failed') ch = ['bad', 'Failed breakout'];
   else ch = ['mid', 'Nothing happening'];
@@ -176,13 +182,13 @@ function decision(t){
   rows.push([options ? 'Options checklist' : 'Shares checklist', done === n ? 'good' : 'mid', done + ' of ' + n + ' ticked']);
   // final word
   let word, why;
-  const soon = dE != null && dE >= 0 && dE <= 14, few = clueCount(S) < 3, thin = !S.bo?.volOk;
+  const soon = dE != null && dE >= 0 && dE <= 14, few = clueCount(S) < 3, thin = !(liveBreak(S) || S.bo)?.volOk;
   if (priceDateWarning(t)) { word = 'Watch'; why = 'check the price date'; }
   else if (C && V.co[0] === 'Weak') { word = 'Skip'; why = 'company is weak'; }
   else if (C && V.price[3]) { word = 'Skip'; why = 'price is dear for its profits'; }
   else if (!S.etf && (dE == null || dE < 0 || dateConflict(t)) && !(S.earn?.rows?.[0]?.d && days(S.earn.rows[0].d, TODAY) <= 7)) { word = 'Watch'; why = 'verify the next earnings date'; }
   else if (ch[0] === 'good' && !thin && !few && !marketDown(S) && !soon && done === n) { word = 'Ready'; why = 'ready for your own final look'; }
-  else { word = 'Watch'; why = soon ? 'earnings first' : ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had weak volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : 'finish your checklist'; }
+  else { word = 'Watch'; why = soon ? 'earnings first' : ch[0] !== 'good' ? 'chart says wait' : thin ? 'break had no strong volume' : few ? 'too few clues' : marketDown(S) ? 'market is falling' : 'finish your checklist'; }
   return {word, why, rows, mk};
 }
 function decisionBox(t, D){
@@ -205,7 +211,7 @@ function sentence(t){
   const sup = S.zones.filter(z => z.kind === 'S')[0];
   if (S.group === 'knife') parts.push('falling hard: ' + S.dropPct.toFixed(0) + '% off its 20-day high, wait');
   else if (S.status === 'setting_up') parts.push(S.dist.toFixed(1) + '% under its falling line');
-  else if (S.status === 'confirmed' || S.status === 'breakout') parts.push('broke its falling line');
+  else if (liveBreak(S)) parts.push('broke over ' + overWhat(liveBreak(S)));
   else if (S.status === 'below') parts.push('under a falling line, ' + S.dist.toFixed(0) + '% away');
   else if (S.status === 'failed') parts.push('broke its falling line, then fell back under it');
   else parts.push('no falling line');
@@ -275,11 +281,11 @@ function analystSummary(C){
 function ticker(t){
   const S = DATA[t], N = lastIdx(S), px = S.c[N], ch = px / S.c[N-1] - 1, C = S.co;
   const sup = S.zones.filter(z => z.kind === 'S')[0], res = S.zones.filter(z => z.kind === 'R')[0];
-  const st = STATUS[S.status], d = S.dist;
-  const title = tf === 'W' ? `${t} · Weekly price history` : `${t} · ${st}` + (d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% to trendline' : pct(d)+' vs the line'}` : '');
+  const lb = liveBreak(S), wb = S.weekly?.brk, st = STATUS[stageOf(S)], d = lb?.kind === 'flat' ? (px / lb.level - 1) * 100 : S.dist;
+  const title = tf === 'W' ? `${t} · ` + (wb ? `Weekly ${STATUS[wb.stage].toLowerCase()} over ${overWhat(wb)}` : 'Weekly price history') : `${t} · ${st}` + (lb ? ` · ${pct(d)} vs ${overWhat(lb)}` : d != null && !['old_break','none'].includes(S.status) ? ` · ${S.status==='setting_up'||S.status==='below' ? d.toFixed(1)+'% to trendline' : pct(d)+' vs the line'}` : '');
   const beta = S.beta >= 1.3 ? `${S.beta} (moves more than the market)` : S.beta <= 0.8 ? `${S.beta} (calmer than the market)` : `${S.beta} (about like the market)`;
   const line = S.fall && !S.fall.stale && S.fall.brk == null ? lineAt(S.fall,N) : null;
-  const confirm = S.status==='breakout' && S.bo?.i!=null ? S.h[S.bo.i] : null;
+  const confirm = lb?.stage==='breakout' ? S.h[lb.i] : null;
   const level = v => v == null ? '—' : '$'+f2(v);
   const zone = z => z ? level(z.lo)+'–'+f2(z.hi) : '—';
   const sx = S.stretch, stTxt = sx.pctile >= 97 ? 'very stretched, take some profit' : sx.pctile >= 90 ? 'stretched' : 'normal';
@@ -341,7 +347,7 @@ function ticker(t){
     <div>Resistance touches</div><div>${res?.n ?? '—'}</div>
     <div>Breakout reference</div><div>${confirm!=null?'Breakout candle high':line!=null?'Falling line at last close':res?'Top of resistance':'—'}</div>
     <div>Invalidation</div><div>${sup?'Daily close below support':'—'}</div>
-    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high.</div></div>
+    <div>Rule used</div><div>Confirm first: a daily close past the level, then a close past the breakout candle's high within 15 trading days. A close back under the level = failed.</div></div>
     <div class="ladder"><h2>All price levels</h2>${ladder(S)}</div>
     <p class="note">Daily lines and zones use swing points with five candles on each side. The two-year test of this breakout rule found no edge.</p></details>
   </details>
@@ -618,7 +624,8 @@ function chart(t){
     g += `<line x1="${X(a)}" y1="${Y(lineAt(L,a))}" x2="${X(b)}" y2="${Y(lineAt(L,b))}" stroke="${col}" stroke-width="2"/>`;
     g += `<line x1="${X(b)}" y1="${Y(lineAt(L,b))}" x2="${X(end)}" y2="${Y(lineAt(L,end))}" stroke="${col}" stroke-width="2" stroke-dasharray="2 4"/>`;
     [L.A, L.B].forEach((p, k) => { if (p >= i0) g += `<circle cx="${X(p)}" cy="${Y(lineAt(L,p))}" r="4" fill="none" stroke="${col}" stroke-width="1.5"/><text x="${X(p)+6}" y="${Y(lineAt(L,p))+(col==='var(--dn)'?-6:14)}">${k?'B':'A'}</text>`; });
-    if (L.brk != null && L.brk >= i0 && L.brk<N) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
+    if (L.brk != null && L.brk >= i0 && L.brk<N && L !== S.fall) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
+  if (layers.line) g += breakMarks(S, X, Y, i0, N, W, padR, lo, hi);
   g += `</g><line x1="0" x2="${W-padR}" y1="${Y(S.c[N-1])}" y2="${Y(S.c[N-1])}" stroke="var(--mute)" stroke-dasharray="1 3"/><rect x="${W-padR+2}" y="${Y(S.c[N-1])-9}" width="${padR-4}" height="18" rx="4" fill="var(--ink)"/><text x="${W-padR+6}" y="${Y(S.c[N-1])+4}" style="fill:var(--card);font-weight:600">${S.c[N-1].toFixed(2)}</text>`;
   let v = '';
   if (layers.vol) { let vm = 1; for (let i = i0; i < N; i++) vm = Math.max(vm, S.v[i]);

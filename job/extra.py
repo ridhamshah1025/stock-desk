@@ -1,7 +1,7 @@
 """Candle patterns, chart patterns, gaps, Fibonacci, weekly view, breakout checks, clue count, P/E history.
 All of it is a map, not a signal: none of these rules was tested on money."""
 import datetime as dt
-from rules import ema, atr14, pivots, zones
+from rules import ema, atr14, pivots, zones, trend_line, line_break, flat_breaks, best_break, KEEP_DAYS, STRONG_VOLUME
 
 
 # ---------- candle patterns (same rules as the TradingView indicator) ----------
@@ -221,6 +221,28 @@ def fib(h, l, c):
 
 
 # ---------- weekly ----------
+def week_done(day):
+    """True when `day` is the last trading day of its week."""
+    this = dt.date.fromisoformat(day)
+    try:
+        from sessions import xc
+        after = xc.get_calendar('XNYS').next_session(day).date()
+    except Exception:
+        after = this + dt.timedelta(days=3 if this.weekday() == 4 else 1)
+    return after.isocalendar()[:2] != this.isocalendar()[:2]
+
+
+def weekly_break(W, done):
+    """The same line and flat checks on finished weeks only. A week that is still open can change its close."""
+    W = W if done else W[:-1]
+    h, l, c = ([b[k] for b in W] for k in 'hlc')
+    if len(c) < 40:
+        return None
+    b = best_break([line_break(trend_line(h, l, c, True), h, c), *flat_breaks(h, l, c, atr14(h, l, c))])
+    return b and {'kind': b['kind'], 'stage': b['stage'], 'level': b['level'], 'd': W[b['i']]['d'],
+                  'conf': W[b['conf']]['d'] if b['conf'] is not None else None}
+
+
 def weekly(d, o, h, l, c):
     W = []
     for i, ds in enumerate(d):
@@ -236,22 +258,27 @@ def weekly(d, o, h, l, c):
         z['d'] = W[z.pop('first')]['d']
     e8, e21 = ema(wc, 8), ema(wc, 21)
     up = e8[-1] is not None and e21[-1] is not None and e8[-1] > e21[-1]
-    return {'zones': zs, 'momentum': 'up' if up else 'down'}
+    return {'zones': zs, 'momentum': 'up' if up else 'down', 'brk': weekly_break(W, week_done(d[-1]))}
 
 
 # ---------- breakout checks, clue count ----------
+def volume(k, v, vavg):
+    """Volume on the break candle against normal. volOk = strong, 1.5 times normal or more."""
+    ratio = round(v[k] / vavg[k], 1) if vavg[k] else None
+    return {'vol': ratio, 'volOk': bool(ratio and ratio >= STRONG_VOLUME)}
+
+
 def breakout(fall, o, h, l, c, v, vavg, atr):
     """Volume on the break candle and whether price came back to the line and held."""
     if not fall or fall.get('brk') is None or fall.get('stale'):
         return None
     N, k = len(c), fall['brk']
-    if N - 1 - k > 20:
+    if N - 1 - k > KEEP_DAYS:
         return None
     lv = lambda x: fall['a'] + fall['slope'] * (x - fall['A'])
-    ratio = round(v[k] / vavg[k], 1) if vavg[k] else None
     strong = h[k] > l[k] and (c[k] - l[k]) / (h[k] - l[k]) >= 0.6
     retest = next((i for i in range(k + 1, N) if l[i] <= lv(i) + 0.3 * atr[i] and c[i] > lv(i)), None)
-    return {'i': k, 'vol': ratio, 'volOk': bool(ratio and ratio >= 1.3), 'strong': bool(strong), 'retest': retest}
+    return {'i': k, **volume(k, v, vavg), 'strong': bool(strong), 'retest': retest}
 
 
 def clues(h, l, c, v, o, vavg, e8, e21, zs, divs, tails, pats, atr):
