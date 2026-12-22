@@ -19,7 +19,7 @@ from events import ET
 from fetch import news
 from morning import review_lines
 from outcome import record, stop
-from sessions import close_at, fresh, premarket, previous_close
+from sessions import close_at, fresh, premarket, premarket_day, previous_close
 from yfinance.exceptions import YFException
 
 FEED_ERRORS = (
@@ -163,17 +163,17 @@ def scheduled():
     if not previous:
         record("Exchange closed. No refresh scheduled.")
         return
-    if not dt.time(8, 30) <= now.time() < dt.time(9, 30):
-        stop("Missed premarket window. No refresh saved.")
     rows = db("snapshot?select=ticker,data,updated_at&ticker=neq._pulse")
     data = {r["ticker"]: r["data"] for r in rows}
     spy = data.get("SPY")
-    if not fresh(spy, previous):
-        stop("SPY close missing or stale. No refresh saved.")
-    brief = spy.get("brief", {})
-    if brief.get("at", "")[:10] == str(now.date()) and brief.get("mode") == "premarket":
+    # GitHub starts its backup timer hours late. That is only a failure when nothing was saved today.
+    if premarket_day(spy) == str(now.date()):
         record("Already refreshed today. No duplicate write.")
         return
+    if not dt.time(8, 30) <= now.time() < dt.time(9, 30):
+        stop("Missed premarket window. No refresh saved.")
+    if not fresh(spy, previous):
+        stop("SPY close missing or stale. No refresh saved.")
     version = next(r["updated_at"] for r in rows if r["ticker"] == "SPY")
     events.refresh(spy, http, now)
     spy["brief"] = collect(data, close_at(str(previous)), now)

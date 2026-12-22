@@ -150,9 +150,12 @@ class Scheduled(TestCase):
     def test_late_and_repeated(self, db, refresh, collect):
         with patch("market.dt.datetime", wraps=dt.datetime) as clock:
             clock.now.return_value = NOW.replace(hour=10)
+            db.return_value = [{"ticker": "SPY", "updated_at": "v", "data": stock()}]
             with self.assertRaisesRegex(SystemExit, "Missed"):
                 market.scheduled()
-            db.assert_not_called()
+            collect.assert_not_called()
+            db.assert_called_once()
+            db.reset_mock()
             db.return_value = [
                 {
                     "ticker": "SPY",
@@ -168,6 +171,45 @@ class Scheduled(TestCase):
             with self.assertRaisesRegex(SystemExit, "late"):
                 market.scheduled()
             self.assertEqual(db.call_count, 2)
+
+    @patch("market.collect")
+    @patch("market.db")
+    def test_late_backup_fails_only_after_a_real_miss(self, db, collect):
+        today, before = str(NOW.date()), str(PREV)
+        morning = {"at": NOW.isoformat(), "mode": "premarket"}
+        evening = {"at": NOW.replace(hour=16).isoformat(), "mode": "evening"}
+        saved = [
+            stock(brief=morning),
+            stock(brief=evening, premarketOn=today),
+            stock(d=["2026-12-17"], brief=evening, premarketOn=today),
+        ]
+        missed = [
+            stock(brief=evening),
+            stock(brief=evening, premarketOn=before),
+            stock(brief=dict(morning, at=before + "T08:47-05:00")),
+            {},
+        ]
+        with patch("market.dt.datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = NOW.replace(hour=16, minute=52)
+            for data in saved:
+                db.return_value = [{"ticker": "SPY", "updated_at": "v", "data": data}]
+                market.scheduled()
+            for data in missed:
+                db.return_value = [{"ticker": "SPY", "updated_at": "v", "data": data}]
+                with self.assertRaisesRegex(SystemExit, "Missed"):
+                    market.scheduled()
+        collect.assert_not_called()
+        self.assertTrue(all("method" not in c.kwargs for c in db.call_args_list))
+
+    def test_evening_job_remembers_the_morning_refresh(self):
+        first = market.premarket_day(
+            {"brief": {"at": "2026-12-17T08:47-05:00", "mode": "premarket"}}
+        )
+        self.assertEqual(first, "2026-12-17")
+        after = {"brief": {"at": "2026-12-17T16:38-05:00", "mode": "evening"}}
+        self.assertEqual(market.premarket_day({**after, "premarketOn": first}), first)
+        self.assertIsNone(market.premarket_day(after))
+        self.assertIsNone(market.premarket_day(None))
 
     @patch("market.db")
     def test_preview_never_writes(self, db):

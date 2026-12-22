@@ -31,6 +31,14 @@ def completed_session(now):
     return day.date()
 
 
+def premarket_day(spy):
+    """Last day a premarket refresh was saved. The evening job carries it past its own update."""
+    brief = (spy or {}).get("brief") or {}
+    if brief.get("mode") == "premarket":
+        return brief.get("at", "")[:10]
+    return (spy or {}).get("premarketOn")
+
+
 def premarket(info, now, close):
     """Reject stale or future premarket prints. Never use post-market as a fallback."""
     stamp = dt.datetime.fromtimestamp(info["preMarketTime"], ET)

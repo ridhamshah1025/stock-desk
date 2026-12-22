@@ -306,7 +306,7 @@ def main():
     from_sector = {}
     if not local:
         from fetch import SECTOR as from_sector
-    from sessions import close_window
+    from sessions import close_window, premarket_day
     uid, state = (None,{}) if local else watch.owner_rows(db)
     plans = dict(state.get('optPlans') or {})
     from sessions import xc
@@ -383,6 +383,7 @@ def main():
     # One Telegram summary per close, even when the backup run or a manual rerun also runs.
     send = not only_new and old.get('SPY', {}).get('digestOn') != str(expected)
     if 'SPY' in out:
+        out['SPY']['premarketOn'] = premarket_day(old.get('SPY'))    # this run replaces the morning news
         out['SPY']['digestOn'] = str(expected) if send else old.get('SPY', {}).get('digestOn')
     if out:
         now = dt.datetime.now(dt.timezone.utc).isoformat()
