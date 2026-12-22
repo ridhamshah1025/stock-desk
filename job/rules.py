@@ -130,6 +130,20 @@ def flat_breaks(h, l, c, atr, look=25):
     return out
 
 
+def failed_breaks(h, l, c, atr, days=15):
+    """Breakouts that failed in the last `days` bars, newest failure first. The falling line is also looked up as it stood
+    8, 15 and 22 bars ago, because trend_line moves on to a newer line after a while."""
+    N = len(c)
+    rows, seen = flat_breaks(h, l, c, atr, look=KEEP_DAYS + days), set()
+    for cut in (0, 8, 15, 22):
+        m = N - cut
+        L = trend_line(h[:m], l[:m], c[:m], True) if m > 60 else None
+        if L and L['brk'] is not None and L['brk'] not in seen:
+            seen.add(L['brk'])
+            rows.append(line_break(dict(L, stale=False), h, c))
+    return sorted((b for b in rows if b['stage'] == 'failed' and b['end'] >= N - days), key=lambda b: (-b['end'], -b['i']))
+
+
 def best_break(rows):
     """The newest breakout that is still alive (not failed)."""
     return max((b for b in rows if b and b['stage'] in LIVE), key=lambda b: (b['i'], b['kind'] == 'line'), default=None)

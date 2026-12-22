@@ -59,6 +59,12 @@ function moveTiles(t){
   return `<div class="tiles">${tiles}</div><div class="note" style="margin:0 0 14px">A normal day for ${t} moves about <b>${usualDay(S).toFixed(1)}%</b> (average of the last 20 days).${S.ext ? ` After hours: <b class="${tone(S.ext.pct)}">$${f2(S.ext.p)} ${arrow(S.ext.pct)}</b>.` : ''}</div>`;
 }
 
+// The move the options priced in, saved each night before the report (daily.earn_moves). Yahoo can shift a report by a day or two.
+function savedMove(t, d){
+  const M = DATA[t].earnMoves || {}, key = Object.keys(M).filter(k => Math.abs(days(k, d)) <= 3).sort((a, b) => Math.abs(days(a, d)) - Math.abs(days(b, d)))[0];
+  return key ? M[key] : null;
+}
+const movedCell = (t, r) => { const v = savedMove(t, r.d); return v == null ? '<td class="mute">not saved</td>' : `<td>±${v}%${r.day == null ? '' : `<small class="mute"> ${Math.abs(r.day) > v ? 'moved more' : 'moved less'}</small>`}</td>`; };
 function earnCard(t){
   const S = DATA[t], E = S.earn;
   if (!E) return `<div class="card"><h2>Earnings</h2><div class="mute">${S.etf ? 'A fund has no earnings report.' : 'Loads with the next nightly update.'}</div></div>`;
@@ -67,10 +73,11 @@ function earnCard(t){
   return `<div class="card"><h2>Earnings</h2>
     <div class="q"><span class="mute">Next report</span><span class="v">${next ? esc(next) + ' · ' + reportText(t) : dateConflict(t) ? 'Verify earnings date' : 'Date unknown'}</span></div>
     <div class="q"><span class="mute">Expected profit per share</span><span class="v">${next && E.next?.d === next && E.next.est != null ? E.next.est.toFixed(2) : '—'}</span></div>
+    <div class="q"><span class="mute">Move the options expect now</span><span class="v">${next && savedMove(t, next) != null ? '±' + savedMove(t, next) + '%' : 'Shows in the 10 days before'}</span></div>
     <div class="q"><span class="mute">Usual move after a report: at the open / that day</span><span class="v">${avg('gap')} / ${avg('day')}</span></div>
-    <div class="scroll"><table><tr><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
-    ${E.rows.map(r => `<tr><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
-    <div class="note">Moves are measured from the last close before the report. "Next open" is the first jump; "That day" is the close of that day. A beat can still fall.</div></div>`;
+    <div class="scroll"><table><tr><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Options expected</th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
+    ${E.rows.map(r => `<tr><td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${movedCell(t, r)}${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
+    <div class="note">"Options expected" is the move the option prices showed on the evening before the report day. The app saves it since December 2026. Moves are measured from the last close before the report. "Next open" is the first jump; "That day" is the close of that day. A beat can still fall.</div></div>`;
 }
 function newsTime(at){
   if (!at || !at.includes('T') || !Number.isFinite(Date.parse(at))) return at || 'Time unknown';
@@ -286,7 +293,7 @@ function setupPanel(D, shortlist, aligned, old){
       : S.status === 'setting_up' ? `${num(Math.abs(S.dist))}% under the line. Breaks out on a close above $${f2(level)}`
       : sentence(t);
   };
-  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${stageOf(DATA[t])}">${STATUS[stageOf(DATA[t])]}</span>${liveBreak(DATA[t])?.volOk ? ' <span class="pill volume">Strong volume</span>' : ''}
+  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${stageOf(DATA[t])}">${STATUS[stageOf(DATA[t])]}</span> ${newBadge(t)}${liveBreak(DATA[t])?.volOk ? ' <span class="pill volume">Strong volume</span>' : ''}
       <small>${esc(line(t))}</small></span><span class="v">$${f2(DATA[t].c.at(-1))}</span></button>`;
   const near = aligned.filter(t => DATA[t].dist != null && stageOf(DATA[t]) === 'below')
     .sort((a, b) => Math.abs(DATA[a].dist) - Math.abs(DATA[b].dist)).slice(0, 3);
@@ -298,6 +305,7 @@ function setupPanel(D, shortlist, aligned, old){
     ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? `<p><b>${counts}</b></p>${shortlist.slice(0, SHOW).map(row).join('')}
       ${shortlist.length > SHOW ? `<button class="link" onclick="go('find')">+${shortlist.length - SHOW} more in Stock finder →</button>` : ''}` :
       `<p class="mute">None today.</p>${near.length ? '<h3 class="sub">Closest</h3>' + near.map(row).join('') : ''}`}
+    <button class="link" onclick="go('find');document.getElementById('failed-list').scrollIntoView()">Breakouts that failed →</button>
     <details id="breakout-help" class="fold-note"><summary>What the words mean</summary>
       <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line or the resistance. <b>Confirmed</b>: a day in the next 15 trading days closed above the breakout day's high. <b>Failed</b>: closed back under it. <b>Strong volume</b>: 1.5 times normal or more on the breakout day.
       A map, not a buy signal: our test found no edge in the trendline breakout alone. The flat resistance breakout is not tested.</p></details>
@@ -352,17 +360,18 @@ function stockQuote(t){
 function stockRow(t, badge=''){
   return `<tr onclick="if(!event.target.closest('a'))go('${t}')"><td><a data-route href="#${t}"><b>${esc(t)}</b></a> ${badge}</td>`;
 }
+const STAGE_ORDER = ['none','old_break','below','failed','setting_up','breakout','confirmed'];
 function compareTable(){
   const ivCell = (v, exp) => `<td class="${v == null ? '' : v < 50 ? 'good' : 'bad'}" title="${exp ? 'Expiry ' + exp : ''}">${num(v)}</td>`;
   const rows = TICK.map(t => { const S = DATA[t], q = stockQuote(t), x = q.ext, vol=stockIV(t);
-    return stockRow(t,warnBadge(t)) + `<td title="${esc(q.at)}">${f2(q.price)}</td>${cell(q.change)}` + ivCell(vol.iv, vol.exp)
+    return stockRow(t,newBadge(t)+warnBadge(t)) + `<td title="${esc(q.at)}">${f2(q.price)}</td>${cell(q.change)}` + ivCell(vol.iv, vol.exp)
       + (x ? `<td class="${tone(x.pct)}">${arrow(x.pct)} <small class="mute">${x.kind === 'pre-market' ? 'pre' : 'after'} · $${num(x.p, 2)}</small></td>` : '<td class="mute">—</td>')
       + `<td>${vol.rank??'—'}</td><td>${vol.percentile==null?'—':vol.percentile+'%'}</td><td>${vol.move==null?'—':'±$'+f2(vol.move)}</td>` + ivCell(...leapsIV(t))
-      + `<td>${usualDay(S).toFixed(1)}%</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
+      + `<td>${usualDay(S).toFixed(1)}%</td><td data-v="${STAGE_ORDER.indexOf(stageOf(S))}">${STATUS[stageOf(S)]}</td><td class="verdict">${verdictText(t)}</td></tr>`; }).join('');
   const at = window.__PULSE?.at;
   return `<p class="mute">${at ? 'Quotes checked ' + esc(newsTime(at)) + ' · Prices may be delayed.' : 'Saved close · '+esc(barDate('SPY'))}</p>
-    <div class="card comparisons"><div class="table-hint">Tap a stock for its chart <span>Swipe for more →</span></div>
-      <table aria-label="Compare stocks"><tr><th>Stock</th><th>Price</th><th>1 day</th><th>90d IV %</th><th>Pre / after hours</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>LEAPS IV %</th><th>Normal day</th><th>Verdict</th></tr>${rows}</table></div>
+    <div class="card comparisons"><div class="table-hint">Tap a column name to sort it. New: its stage changed since the close before <span>Swipe for more →</span></div>
+      <table aria-label="Compare stocks" data-sort="compare"><tr><th>Stock</th><th>Price</th><th>1 day</th><th>90d IV %</th><th>Pre / after hours</th><th>IV rank</th><th>IV percentile</th><th>90d move</th><th>LEAPS IV %</th><th>Normal day</th><th>Stage</th><th>Verdict</th></tr>${rows}</table></div>
     <div class="note">Daily changes use the previous session’s close. Pre-market and after-hours changes use the last close. Charts and verdicts use saved daily prices. IV uses the expiry closest to 90 days within 60–120 days. The 90-day move and one-year IV scores are estimates. Open Options IV for the history used.</div>`;
 }
 
@@ -385,8 +394,8 @@ function calendarPage(){
           <span class="mute">EPS est. ${n?.d === e.d && n.est != null ? n.est.toFixed(2) : '—'}</span></button>`;
       }).join('') || '<p class="mute">No matching dates in the next 120 days.</p>'}
       <div class="note">Saved Yahoo schedule · Call times are separate from earnings releases. Check the company for updates.</div></div>
-    <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
-      ${past.map(r => stockRow(r.t) + `<td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
+    <div class="card scroll" style="margin-top:14px"><h2>Last results · Expected vs actual</h2><table><tr><th>Stock</th><th>Reported</th><th>Expected</th><th>Came</th><th></th><th>Options expected</th><th>Next open</th><th>That day</th><th>5 days</th><th>1 month</th></tr>
+      ${past.map(r => stockRow(r.t) + `<td>${r.d}</td><td>${num(r.est, 2)}</td><td>${num(r.act, 2)}</td><td class="${tone(r.sp)}">${r.sp == null ? '' : r.sp >= 0 ? 'beat' : 'miss'}</td>${movedCell(r.t, r)}${cell(r.gap)}${cell(r.day)}${cell(r.w)}${cell(r.m)}</tr>`).join('')}</table></div>
 `;
 }
 

@@ -459,7 +459,14 @@ div.agenda-item{padding:11px 0;border-top:1px solid var(--line)}
 body.light .pill.confirmed{color:#056437}
 body.light .pill.breakout{color:#174e9a}
 body.light .pill.setting_up,body.light .pill.mid{color:#775000}
-.pill.volume{color:var(--ink)}
+.pill.volume,.pill.new{color:var(--ink)}
+.th-sort{background:none;border:0;padding:4px 0;margin:0;font:inherit;color:inherit;min-height:32px;cursor:pointer;white-space:nowrap;text-align:inherit}
+th[aria-sort=ascending] .th-sort::after{content:' ▲';color:var(--blue)}th[aria-sort=descending] .th-sort::after{content:' ▼';color:var(--blue)}
+#failed-list{margin-top:14px;scroll-margin-top:70px}#failed-list .row-link>span:first-child{flex:1;min-width:0}#failed-list small{display:block;color:var(--mute)}
+.sector-head{display:flex;justify-content:space-between;gap:12px}.sector-head small{display:block;color:var(--mute)}.sector-head .when{text-align:right}
+.sector-bar{height:8px;border-radius:4px;background:var(--grid);margin:10px 0;position:relative}
+.sector-bar i{position:absolute;left:50%;top:0;bottom:0;background:var(--up);border-radius:0 4px 4px 0}.sector-bar i.down{left:auto;right:50%;background:var(--dn);border-radius:4px 0 0 4px}
+.sector-stocks{display:flex;flex-wrap:wrap;gap:6px}.sector-stocks button{padding:6px 10px;border-radius:9px;min-height:36px}
 .fold-note summary{cursor:pointer;font-size:13px;margin-top:8px}
 .fold-note p{font-size:12px;opacity:.8}
 .focus .q{padding:9px 0;gap:12px}

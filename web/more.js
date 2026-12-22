@@ -174,6 +174,28 @@ const FILTERS = [
   ['knife', 'Not falling hard', t => !DATA[t].knife && !DATA[t].supBreak],
   ['pat', 'Bullish chart pattern', t => (DATA[t].patterns || []).some(p => p.bias === 'bull')]];
 let picked = {};
+// Breakouts that failed in the last 15 trading days, the newest one per stock (rules.failed_breaks in the job).
+function failedCard(){
+  const rows = TICK.filter(t => DATA[t].brkLog?.length).map(t => ({t, ...DATA[t].brkLog[0]})).sort((a, b) => b.end.localeCompare(a.end) || a.t.localeCompare(b.t));
+  const again = r => { const b = liveBreak(DATA[r.t]); return b && DATA[r.t].d[b.i] >= r.end ? ' It broke out again since.' : ''; };
+  return `<div class="card" id="failed-list" tabindex="-1"><h2>Breakouts that failed</h2><p class="mute">Last 15 trading days. Tap one to see its chart.</p>
+    ${!TICK.some(t => DATA[t].brkLog) ? '<p class="mute">Comes with the next evening update.</p>' : rows.map(r => `<button class="row-link" onclick="go('${r.t}')"><span><b>${esc(r.t)}</b> ${esc(r.why)}
+      <small>Broke over ${r.kind === 'line' ? 'its falling line' : 'resistance $' + f2(r.level)} on ${niceDay(r.d)}, failed on ${niceDay(r.end)}.${again(r)}</small></span><span class="when">→</span></button>`).join('') || '<p class="mute">None failed.</p>'}</div>`;
+}
+// ---------- sectors ----------
+const SECTOR_FUND = {'Technology':'XLK', 'Communication Services':'XLC', 'Consumer Cyclical':'XLY', 'Consumer Defensive':'XLP', 'Healthcare':'XLV', 'Financial Services':'XLF',
+  'Industrials':'XLI', 'Energy':'XLE', 'Utilities':'XLU', 'Real Estate':'XLRE', 'Basic Materials':'XLB'};   // match fetch.SECTOR in the job
+const SECTOR_NAME = {XLK:'Tech', XLF:'Banks and finance', XLV:'Health', XLE:'Energy', XLY:'Things people want', XLP:'Things people need', XLU:'Power and water', XLRE:'Real estate', XLI:'Industry', XLB:'Materials', XLC:'Media and phone'};
+function sectorsPage(){
+  const s = DATA.SPY.sectors, top = s ? Math.max(...s.rows.map(r => Math.abs(r.vs)), .1) : 1;
+  const mine = k => TICK.filter(t => SECTOR_FUND[DATA[t].sector] === k).sort((a, b) => STAGE_ORDER.indexOf(stageOf(DATA[b])) - STAGE_ORDER.indexOf(stageOf(DATA[a])));
+  return `<div class="col"><h1>Sectors</h1><p class="mute">Which groups of stocks are strong now. We compare 11 sector funds with SPY over 5 trading days.</p>
+    ${!s ? '<div class="card"><p>Comes with the next evening update, after 4:35 PM ET.</p></div>' : `<p class="mute small">Close of ${niceDay(s.asof)} · SPY ${arrow(s.spy)} in 5 days</p>
+    ${s.rows.map((r, i) => { const list = mine(r.k); return `<div class="card sector"><div class="sector-head"><span><b>${i + 1}. ${SECTOR_NAME[r.k] || esc(r.name)}</b><small>${r.k} · ${arrow(r.p5)} in 5 days · ${arrow(r.p20)} in 20 days</small></span><span class="when"><b class="${tone(r.vs)}">${pct(r.vs)}</b><small>vs SPY</small></span></div>
+      <div class="sector-bar"><i class="${r.vs < 0 ? 'down' : ''}" style="width:${(Math.abs(r.vs) / top * 50).toFixed(1)}%"></i></div>
+      ${list.length ? `<div class="sector-stocks">${list.map(t => `<button onclick="go('${t}')"><b>${esc(t)}</b> <small class="mute">${STATUS[stageOf(DATA[t])]}</small></button>`).join('')}</div>` : '<p class="mute small">You have no stock in this group.</p>'}</div>`; }).join('')}`}
+    <p class="mute small">A strong group helps a breakout. It does not promise anything.</p></div>`;
+}
 function pickFilter(k, v){
   picked[k] = v;
   render();
@@ -184,7 +206,7 @@ function findPage(){
   return `<h1>Stock finder</h1><div class="mute" style="margin:4px 0 14px">Choose filters for your watchlist. Prices use the saved close.</div>
     <div class="card filter-list">${FILTERS.map(([k, n]) => `<label><input id="filter-${k}" type="checkbox" ${picked[k] ? 'checked' : ''} onchange="pickFilter('${k}',this.checked)">${n}</label>`).join('')}</div>
     <div class="card" style="margin-top:14px;overflow-x:auto"><h2>${rows.length} of ${TICK.length} match</h2><table><tr><th>Stock</th><th>Price</th><th>Decision</th><th>Clues</th><th>Company</th><th>Price check</th><th>90d IV %</th></tr>
-    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return stockRow(t) + `<td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>`;
+    ${rows.map(t => { const S = DATA[t], V = verdicts(t); return stockRow(t) + `<td>${f2(S.c[lastIdx(S)])}</td><td>${decision(t).word}</td><td>${clueCount(S)}/5</td><td>${V.co ? V.co[0] : 'ETF'}</td><td>${V.price ? V.price[0] : '—'}</td><td>${num(stockIV(t).iv)}</td></tr>`; }).join('')}</table></div>${failedCard()}`;
 }
 
 // ---------- trade journal ----------

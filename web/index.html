@@ -109,11 +109,14 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
 // Older saves have only the falling line.
 const liveBreak = S => S.brk !== undefined ? S.brk : ['breakout','confirmed'].includes(S.status) && S.bo ? {...S.bo, kind:'line', stage:S.status, level:lineAt(S.fall, lastIdx(S))} : null;
 const stageOf = S => liveBreak(S)?.stage || S.status;
+// The stage changed since the close before (daily.last_stage in the job).
+const isNewStage = S => S.wasStage != null && S.wasStage !== stageOf(S);
+const newBadge = t => isNewStage(DATA[t]) ? `<span class="pill new" title="Was: ${STATUS[DATA[t].wasStage] || ''}">New</span>` : '';
 const breakAge = S => { const b = liveBreak(S); return b ? lastIdx(S) - b.i : null; };
 // A support that gave way (rules.support_break in the job). Older saves do not have it.
 const lostText = S => { const b = S.supBreak; return b ? `Closed under its support $${f2(b.level)} on ${niceDay(b.date)}${b.heavy ? ' with heavy volume' : ''}${b.conf ? `, then lower again on ${niceDay(b.conf)}` : ''}` : ''; };
 const overWhat = b => b.kind === 'flat' ? 'resistance $' + f2(b.level) : 'its falling line';
-const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',setups:'All option setups',journal:'My trades',setup:'Set up'};
+const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',sectors:'Sectors',setups:'All option setups',journal:'My trades',setup:'Set up'};
 function pageFromHash(){
   const key = location.hash.slice(1);
   return Object.hasOwn(pages,key) || TICK.includes(key) || (key.startsWith('learn:') && School.has(key)) ? key : 'home';
@@ -705,7 +708,34 @@ document.addEventListener('click',e=>{
   e.preventDefault();
   go(link.hash.slice(1));
 });
+// Tap a column name to sort. The choice stays until the page is reloaded.
+const tableSort = {};
+function sortValue(row, i){
+  const cell = row.cells[i], text = (cell?.dataset.v ?? cell?.textContent ?? '').trim();
+  if (!text || text === '—') return null;
+  const plain = text.replace(/^▼ */, '-').replace(/^▲ */, '').replace('−', '-').replace(/[$,±+]/g, '');
+  return /^-?\d/.test(plain) && !/^\d{4}-\d\d/.test(plain) ? parseFloat(plain) : plain.toLowerCase();
+}
+function sortTable(table){
+  const want = tableSort[table.dataset.sort], rows = [...table.rows].slice(1);
+  [...table.rows[0].cells].forEach((th, i) => th.setAttribute('aria-sort', want?.i === i ? (want.up ? 'ascending' : 'descending') : 'none'));
+  if (!want) return;
+  rows.map((r, n) => [sortValue(r, want.i), n, r]).sort(([a, m], [b, n]) =>
+    a === null || b === null ? (a === null) - (b === null) || m - n
+      : (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))) * (want.up ? 1 : -1) || m - n)
+    .forEach(([, , r]) => r.parentNode.append(r));
+}
+function sortBy(button){
+  const th = button.closest('th'), table = th.closest('table'), i = th.cellIndex, was = tableSort[table.dataset.sort];
+  const words = typeof [...table.rows].slice(1).map(r => sortValue(r, i)).find(v => v !== null) === 'string';
+  tableSort[table.dataset.sort] = was?.i === i ? {i, up:!was.up} : {i, up:words};
+  sortTable(table);
+}
 function prepareControls(main){
+  for (const table of main.querySelectorAll('table[data-sort]')){
+    for (const th of table.rows[0].cells) if (th.textContent.trim()) th.innerHTML = `<button class="th-sort" onclick="sortBy(this)">${th.innerHTML}</button>`;
+    sortTable(table);
+  }
   // Keep headings and explanations stationary when swiping across wide tables.
   for (const table of main.querySelectorAll('table')){
     const frame = document.createElement('div');
@@ -744,7 +774,7 @@ function render(){
     b.classList.toggle('on', b.dataset.t === top);
     if (b.dataset.t === top) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  $('#main').innerHTML = cur === 'home' ? simpleToday() : cur === 'stocks' ? simpleStocks() : cur === 'setup' ? setupQuestions() : cur.startsWith('learn:') ? School.page(cur) : cur === 'calendar' ? calendarPage() : cur === 'guide' ? School.home() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'puts' ? putFinder() : cur === 'setups' ? setupsPage() : cur === 'journal' ? simpleTrades() : DATA[cur] ? ticker(cur) : simpleToday();
+  $('#main').innerHTML = cur === 'home' ? simpleToday() : cur === 'stocks' ? simpleStocks() : cur === 'setup' ? setupQuestions() : cur.startsWith('learn:') ? School.page(cur) : cur === 'calendar' ? calendarPage() : cur === 'guide' ? School.home() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'sectors' ? sectorsPage() : cur === 'puts' ? putFinder() : cur === 'setups' ? setupsPage() : cur === 'journal' ? simpleTrades() : DATA[cur] ? ticker(cur) : simpleToday();
   if (samePage) {
     for (const panel of main.querySelectorAll('details[open][id]')) panel.open = open.includes(panel.id);
   }

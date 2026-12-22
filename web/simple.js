@@ -137,7 +137,7 @@ function simpleStocks(){
     <div class="list" id="stock-list">${stockList()}</div>
     <p class="mute small">Ready: all 9 checks passed. Early: it broke out before the big trend agrees, so practice only, not tested. Wait: close, but one thing is missing. Skip: not today.</p>
     ${ideasCard()}
-    <h2>More tools</h2><div class="list">${[['setups', 'All option setups', 'Every check, earnings trades and each limit'], ['find', 'Stock finder', 'Filter by growth, price and chart'], ['puts', 'Put finder', 'Compare puts to sell'], ['calendar', 'Calendar', 'Earnings and economic news'], ['add', 'My list', 'Add or remove stocks']].map(([k, a, b]) => `<button class="row-link" onclick="go('${k}')"><span><b>${a}</b><small>${b}</small></span><span>→</span></button>`).join('')}</div>
+    <h2>More tools</h2><div class="list">${[['setups', 'All option setups', 'Every check, earnings trades and each limit'], ['find', 'Stock finder', 'Filter by growth, price and chart'], ['sectors', 'Sectors', 'Which groups are strong now'], ['puts', 'Put finder', 'Compare puts to sell'], ['calendar', 'Calendar', 'Earnings and economic news'], ['add', 'My list', 'Add or remove stocks']].map(([k, a, b]) => `<button class="row-link" onclick="go('${k}')"><span><b>${a}</b><small>${b}</small></span><span>→</span></button>`).join('')}</div>
     <details class="card fold" id="compare"><summary>Compare all in a table</summary>${rsiList()}${compareTable()}</details></div>`;
 }
 

@@ -240,6 +240,35 @@ def merge(primary, extra):
     return [out[k] for k in sorted(out)]
 
 
+SECTORS = dict(
+    XLK="Tech",
+    XLF="Financials",
+    XLV="Health",
+    XLE="Energy",
+    XLY="Discretionary",
+    XLP="Staples",
+    XLU="Utilities",
+    XLRE="Real estate",
+    XLI="Industrials",
+    XLB="Materials",
+    XLC="Communication",
+)
+
+
+def sector_moves(day, load):
+    """The 11 sector funds, best 5-day change against SPY first. None when a close is missing: never rank half a list
+    or mix dates."""
+    days = [str(x.date()) for x in xc.get_calendar("XNYS").sessions_window(str(day), -21)]
+    closes = load(["SPY", *SECTORS])
+    move = lambda s, n: (closes[s][days[-1]] / closes[s][days[-1 - n]] - 1) * 100
+    try:
+        rows = [{"k": s, "name": name, "p5": round(move(s, 5), 2), "p20": round(move(s, 20), 2), "vs": round(move(s, 5) - move("SPY", 5), 2)}
+                for s, name in SECTORS.items()]
+        return {"asof": days[-1], "spy": round(move("SPY", 5), 2), "rows": sorted(rows, key=lambda r: -r["vs"])}
+    except KeyError:
+        return None
+
+
 def context(now, previous, issues):
     """Once per completed session. Never mix dates in the sector comparison."""
     import yfinance as yf
@@ -247,19 +276,7 @@ def context(now, previous, issues):
     day = str(completed_session(now))
     if previous.get("day") == day and previous.get("complete"):
         return previous
-    sectors = dict(
-        XLK="Tech",
-        XLF="Financials",
-        XLV="Health",
-        XLE="Energy",
-        XLY="Discretionary",
-        XLP="Staples",
-        XLU="Utilities",
-        XLRE="Real estate",
-        XLI="Industrials",
-        XLB="Materials",
-        XLC="Communication",
-    )
+    sectors = SECTORS
     symbols = ["^VIX", "^TNX", *sectors]
     values = dict(previous.get("values", {})) if previous.get("day") == day else {}
     before = str(xc.get_calendar("XNYS").previous_session(day).date())

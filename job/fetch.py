@@ -250,6 +250,18 @@ def closes(sym):
     return [round(x, 4) for x in yf.Ticker(sym).history(period="2y", interval="1d", auto_adjust=False)["Close"].dropna()]
 
 
+def dated_closes(symbols):
+    """{symbol: {day: close}} for the last two months, with tonight's close filled in when Yahoo leaves it blank."""
+    out = {}
+    for sym in symbols:
+        t = yf.Ticker(sym)
+        h = t.history(period="2mo", interval="1d", auto_adjust=False)
+        if len(h) and pd.isna(h["Close"].iloc[-1]):
+            fill_last(h, t.info)
+        out[sym] = {str(i)[:10]: round(float(x), 4) for i, x in h["Close"].dropna().items()}
+    return out
+
+
 def hourly(t):
     try:
         hh = t.history(period="1mo", interval="60m", auto_adjust=False).dropna(subset=["Open","High","Low","Close"])

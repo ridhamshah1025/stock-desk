@@ -16,6 +16,7 @@ import events
 import structure
 import put_finder
 import options_desk
+import earn_trade
 import planning
 import watch
 import cautions
@@ -99,6 +100,26 @@ def iv_history90(previous, current):
 def stage(d):
     """The newest live breakout (line or flat resistance), else where the stock is against its falling line."""
     return (d.get('brk') or {}).get('stage') or d.get('status')
+
+
+def last_stage(d, previous):
+    """The stage at the close before this one, for the "New" mark. A second run on the same close keeps the first answer.
+    Saves from before the flat breakouts are not compared: the rule changed, not the stock."""
+    if not previous.get('d') or 'brk' not in previous:
+        return None
+    return previous.get('wasStage') if previous['d'][-1] == d['d'][-1] else stage(previous)
+
+
+def earn_moves(d, previous, board, today):
+    """{report day: % move the options priced in}, one value per report, the last eight reports."""
+    moves = dict(previous.get('earnMoves') or {})
+    try:
+        got = earn_trade.expected_move(d, board, today)
+        if got:
+            moves[got[0]] = got[1]
+    except (KeyError, ValueError, TypeError, IndexError) as e:
+        print('Expected move unavailable', type(e).__name__, file=sys.stderr)
+    return dict(sorted(moves.items())[-8:])
 
 
 def digest(new, old, extra=(), pause=None):
@@ -274,15 +295,23 @@ def main():
         last = dt.date.fromisoformat(d['d'][-1])
         d['mood'], d['exDiv'] = mood, cautions.ex_dividend(raw[t]['info'], last)
         d['peers'] = cautions.peers(t, {**old, **out}, last)
+        d['wasStage'] = last_stage(d, previous)
+        d['earnMoves'] = earn_moves(d, previous, (raw[t].get('options') or {}).get('board'), last)
         d['planAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
         d['optSetup'], plans[t] = planning.prepare(t,d,raw[t],dt.date.fromisoformat(d['d'][-1]),{**old,**out},state)
     if 'SPY' in out:                                    # the week's economy events travel with SPY
-        for key in ('econ', 'econAt'):
+        for key in ('econ', 'econAt', 'sectors'):
             if key in old.get('SPY', {}):
                 out['SPY'][key] = old['SPY'][key]
         now = dt.datetime.now(events.ET)
         events.refresh(out['SPY'], http, now, next_week=True)
         if not local:
+            try:
+                import awareness
+                from fetch import dated_closes
+                out['SPY']['sectors'] = awareness.sector_moves(out['SPY']['d'][-1], dated_closes) or out['SPY'].get('sectors')
+            except Exception as exc:
+                print('Sector ranking unavailable', type(exc).__name__, file=sys.stderr)
             try:
                 from market import close_at, collect
                 start = close_at(out['SPY']['d'][-1])

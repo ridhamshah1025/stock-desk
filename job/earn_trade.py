@@ -115,6 +115,23 @@ def builds(kind, bucket, b, spot, em, iv, budget):
     return [m for m in out if m]
 
 
+def front(board, leave, today):
+    """The first expiry that covers the report, with only the quotes that traded today."""
+    b = min((b for b in board or [] if b["exp"] >= leave and b["days"] <= 20), key=lambda b: b["days"], default=None)
+    return b and dict(b, **{s: [r for r in b[s] if len(r) > 6 and r[6] == str(today)] for s in ("calls", "puts")})
+
+
+def expected_move(d, board, today):
+    """(report day, % move the options price in) at tonight's close. Saved every night until the report, so the last value
+    is the one from the close before the news. From the report day on, the price already knows."""
+    report = (d.get("earn") or {}).get("next") or {}
+    if d.get("etf") or not report.get("d") or not 0 < (dt.date.fromisoformat(report["d"]) - today).days <= 10:
+        return None
+    b = front(board, times(report)[1], today)
+    iv = od.atm_iv(b, d["c"][-1]) if b else None
+    return (report["d"], round(100 * iv * math.sqrt(max(b["days"], 1) / 365), 1)) if iv else None
+
+
 def plan(d, board, today, room, setup):
     """The plan for one stock, or None when no report is close. `room` is the normal risk room in dollars."""
     report = (d.get("earn") or {}).get("next") or {}
@@ -123,12 +140,11 @@ def plan(d, board, today, room, setup):
     enter, leave = times(report)
     if enter <= str(today):                         # tonight's run is already past the last chance to enter
         return None
-    b = min((b for b in board or [] if b["exp"] >= leave and b["days"] <= 20), key=lambda b: b["days"], default=None)
+    b = fresh = front(board, leave, today)
     past = [abs(r["day"]) for r in d["earn"].get("rows") or [] if r.get("day") is not None][:8]
     out = {"asof": str(today), "report": report["d"], "session": report.get("session"), "enterBy": enter, "exitOn": leave,
            "past": past[:4], "checks": [], "main": None}
     chk = lambda k, ok, txt: out["checks"].append({"k": k, "ok": bool(ok), "txt": txt})
-    fresh = dict(b, **{s: [r for r in b[s] if len(r) > 6 and r[6] == str(today)] for s in ("calls", "puts")}) if b else None
     spot = d["c"][-1]
     iv = od.atm_iv(fresh, spot) if fresh else None
     sure = report.get("session") in ("before", "after") and not report.get("estimated")
