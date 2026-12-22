@@ -126,6 +126,9 @@ def digest(new, old, extra=(), pause=None):
         b = d.get('iv90History', {}).get(d['d'][-1])
         if a and b and (a < 50) != (b < 50):
             lines.append(f'{t} 90-day IV crossed 50: {a} -> {b}')
+    early = watch.early_lines(watch.early_list(new, today))
+    if early:
+        lines.append('Close to breaking out (early, practice only, not tested):\n' + '\n'.join('· ' + x for x in early))
     ready = options_desk.digest_lines(new)
     if ready and pause:
         lines.append(f'Options setups ready: {len(ready)}, hidden while paused ({pause}).')
@@ -301,6 +304,8 @@ def main():
         db('iv_history?on_conflict=day,ticker', [{'day': d['d'][-1], 'ticker': t, 'iv30': d['opt']['iv30'], 'iv1y': d['opt']['iv1y']}
                                                 for t, d in out.items()], 'resolution=merge-duplicates')
         watch.save(db, uid, 'optPlans', {t:v for t,v in plans.items() if t in want})
+        if not only_new:                                # the 15-minute job checks these levels all day
+            watch.save(db, uid, 'earlyList', watch.early_list(out, expected))
         record(f"Same-close IV {sum(bool(d.get('annualIV')) for d in out.values())}/{len(out)}. Hourly charts {sum(bool(d.get('h1')) for d in out.values())}/{len(out)}.")
     if only_new:
         record(f'Watchlist changes only. Added {len(out)} charts, removed {len(gone)}.')

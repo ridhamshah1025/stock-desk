@@ -118,7 +118,7 @@ const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
 const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
 const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
 const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
-const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|goal:.*)$/.test(k);
+const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|goal:.*)$/.test(k);
 const store = { get: (k, d) => { if(accountOnly(k))return window.__private[k]??d; try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
   set: (k, v) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v); } };
 function lineAt(L, i){ return L.a + L.slope * (i - L.A); }

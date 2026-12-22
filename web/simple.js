@@ -90,6 +90,16 @@ function setupNudge(){
   if (!window.__user) return `<button class="row-link nudge" onclick="window.__signin&&window.__signin()"><span><b>Sign in to see your own trades</b><small>This page shows an example account of $10,000</small></span><span>→</span></button>`;
   return optSettings().easy ? '' : `<button class="row-link nudge" onclick="go('setup')"><span><b>Set up once: 3 questions</b><small>Then the app sets all your limits by itself</small></span><span>→</span></button>`;
 }
+// The stocks closest to a breakout, one level each. Match watch.early_list in the job.
+const earlyPicks = (most = 5) => TICK.filter(t => DATA[t].early?.length && !DATA[t].knife && barDate(t) === barDate('SPY')).map(t => ({t, ...DATA[t].early[0]}))
+  .sort((a, b) => a.atrs - b.atrs || b.n - a.n || (a.t < b.t ? -1 : 1)).slice(0, most);
+function earlyCard(){
+  if (priceDateWarning('SPY') || !TICK.some(t => DATA[t].early)) return '';
+  const rows = earlyPicks().map(r => { const now = stockQuote(r.t).price, over = now > r.level, holds = over && now === DATA[r.t].c.at(-1);
+    return `<button class="row-link" onclick="go('${r.t}')"><span><b>${esc(r.t)}</b><small>${holds ? 'Breaks out if the next close stays above this' : over ? `Over it now at $${f2(now)}. Not proven until the 4 PM close` : `Needs a close above its ${r.kind === 'line' ? 'falling line' : 'resistance'}`}</small></span><span class="when"><b>$${f2(r.level)}</b><small>${holds ? 'has to hold' : over ? 'over it' : num((r.level / now - 1) * 100) + '% away'}</small></span></button>`; });
+  return `<h2>Close to breaking out</h2><div class="list">${rows.join('') || '<p class="mute">No stock is close tonight.</p>'}</div>
+    <p class="mute small">Practice only. We did not test these early alerts.${rows.length && window.__user ? ' You get a Telegram message when one goes over its price.' : ''}</p>`;
+}
 function simpleToday(){
   const views = TICK.map(t => [t, setupView(t)]), wait = views.filter(([, x]) => x?.verdict === 'Wait'), cards = readJournal() ? openCards() : '<p class="bad">Your trades could not be loaded. Reload the page.</p>', news = (PULSE().items || []);
   const soonList = comingUp(), D = Object.fromEntries(TICK.map(t => [t, decision(t)])), saved = barDate('SPY'), aligned = TICK.filter(t => barDate(t) === saved), ranked = {confirmed:0, breakout:1, setting_up:2};
@@ -97,6 +107,7 @@ function simpleToday(){
   return `<div class="col today"><p class="date-line">${dayName(TODAY)} · prices from ${shortDay(saved)}</p>
     ${answerBox()}${setupNudge()}
     ${cards ? `<h2>Your trades</h2>${cards}` : ''}
+    ${earlyCard()}
     ${wait.length ? `<h2>Almost ready</h2><div class="list">${wait.slice(0, 5).map(([t, x]) => stockLine(t, x)).join('')}</div>` : ''}
     <h2>Coming up</h2><div class="list">${soonList.map(e => `<button class="row-link" onclick="go('${e.go || 'calendar'}')"><span><b>${esc(e.t)}</b><small>${e.sub}${e.n > 1 ? ` · ${e.n} reports` : ''}</small></span><small class="when">${esc(e.when)}</small></button>`).join('') || '<p class="mute">Nothing big in the next days.</p>'}</div>
     <h2>Market</h2><div class="list">${['SPY', 'QQQ'].filter(t => DATA[t]).map(t => { const w = trendWhy(t).word; return `<button class="row-link stock-line" onclick="go('${t}')"><span><b>${t}</b><small>${t === 'SPY' ? '500 big US companies' : 'Big tech companies'}</small></span>${spark(DATA[t].c.slice(-30))}<b class="word ${w === 'Up' ? 'good' : w === 'Down' ? 'bad' : 'mute'}">${{Up:'▲ Trend up', Down:'▼ Trend down', Mixed:'◆ Mixed'}[w] || 'No data'}</b></button>`; }).join('')}</div>

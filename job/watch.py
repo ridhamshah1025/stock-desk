@@ -19,7 +19,7 @@ MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
 KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans','scanPrefs','acc','risk',
-        'priceAlerts', 'levelSent')
+        'priceAlerts', 'levelSent', 'earlyList')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -463,6 +463,48 @@ def save(db, uid, k, v):
            'resolution=merge-duplicates')
 
 
+# ---------- early alerts: stocks close to breaking out ----------
+
+EARLY_DAYS = 4                 # calendar days a saved level stays useful (covers a long weekend)
+EARLY_NOTE = 'Early: not proven until the 4 PM close.'
+WALL = {'line': 'line', 'flat': 'resistance'}
+
+
+def early_list(snaps, asof, most=5):
+    """The stocks closest to a breakout, one level each. Falling knives stay out. Same rule as earlyPicks() in web/simple.js."""
+    rows = [dict(d['early'][0], t=t, asof=str(asof)) for t, d in snaps.items() if d.get('early') and not d.get('knife')]
+    rows.sort(key=lambda r: (r['atrs'], -r['n'], r['t']))
+    return [{k: r[k] for k in ('t', 'kind', 'level', 'gap', 'asof')} for r in rows[:most]]
+
+
+def early_lines(rows):
+    return [f"{r['t']} close above ${r['level']:,.2f} ({r['gap']:.1f}% away, {WALL[r['kind']]})" for r in rows]
+
+
+def early_over(st, prices, today):
+    """[(item, price)] for saved early levels the price is over now."""
+    out = []
+    for r in st.get('earlyList') or []:
+        px, level, made = num(prices.get(r.get('t'))), num(r.get('level')), day(r.get('asof'))
+        if px and level and made and 0 <= (today - made).days <= EARLY_DAYS and r.get('kind') in WALL and px > level:
+            out.append((r, px))
+    return out
+
+
+def before_open(pulse, now):
+    """Pre-market prices from the 15-minute job, only when they were read in the last 45 minutes."""
+    out = {}
+    for t, q in ((pulse or {}).get('quotes') or {}).items():
+        ext = q.get('ext') or {}
+        try:
+            age = now - dt.datetime.fromisoformat(q['at'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ext.get('kind') == 'pre-market' and dt.timedelta() <= age <= dt.timedelta(minutes=45):
+            out[t] = ext.get('p')
+    return out
+
+
 def open_alerts(journal, snaps, today, quotes):
     found = []
     for x in journal:
@@ -516,17 +558,22 @@ def evening(db, snaps, boards, today):
     return lines, p['pause']
 
 
-def morning(db, snaps, today):
+def morning(db, snaps, today, prices=None):
     uid, st = owner_rows(db)
     sent = dict(st.get('watchSent') or {})
     if sent.get('_morning') == str(today):
         return None
     found = [a for a in open_alerts(st.get('journal') or [], snaps, today, Quotes()) if a[1]]
-    if not found:
+    over = early_over(st, prices or {}, today)
+    if not found and not over:
         return None
     sent['_morning'] = str(today)
     save(db, uid, 'watchSent', sent)
-    return '\n'.join([f'Before the open {today}: {len(found)} thing(s) to act on'] + ['⚠ ' + t for _, _, t in found])
+    lines = [f'Before the open {today}: {len(found)} thing(s) to act on'] + ['⚠ ' + t for _, _, t in found] if found else []
+    if over:
+        lines += ['Already above the line before the open (practice only, not tested):'] + [
+            f"· {r['t']} ${px:,.2f}, over its {WALL[r['kind']]} ${r['level']:,.2f}. {EARLY_NOTE}" for r, px in over]
+    return '\n'.join(lines)
 
 
 def ready_now(snaps,st,close,today):
@@ -587,6 +634,9 @@ def level_hits(st, quotes, today):
         if px and level and (px >= level if a.get('dir') == 'above' else px <= level):
             out.append((f"price|{a.get('id') or a['t'] + str(level)}", True,
                         f"{a['t']} is now ${px:,.2f}: {'at or over' if a.get('dir') == 'above' else 'at or under'} your alert ${level:,.2f}."))
+    for r, px in early_over(st, {t: q.get('p') for t, q in quotes.items()}, today):
+        out.append((f"early|{r['t']}|{r['kind']}|{r['asof']}", True,
+                    f"{r['t']} is over its {WALL[r['kind']]} ${r['level']:,.2f} (now ${px:,.2f}). {EARLY_NOTE}"))
     for t, s in (st.get('optPlans') or {}).items():       # tonight's ready setups: the better entry price is here
         tm, px = (s or {}).get('timing') or {}, num((quotes.get(t) or {}).get('p'))
         if not px or s.get('verdict') != 'Setup ready' or (today - (day(s.get('asof')) or today)).days > 4:
@@ -671,10 +721,12 @@ def main():
         return
     from daily import db, telegram
     import events
-    snaps = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data') if not r['ticker'].startswith('_')}
-    today = dt.datetime.now(events.ET).date()
+    rows = {r['ticker']: r['data'] for r in db('snapshot?select=ticker,data')}
+    snaps = {t: d for t, d in rows.items() if not t.startswith('_')}
+    now = dt.datetime.now(events.ET)
+    today = now.date()
     if '--morning' in sys.argv:
-        text = morning(db, snaps, today)
+        text = morning(db, snaps, today, before_open(rows.get('_pulse'), now))
     else:
         uid, st = owner_rows(db)
         sent = dict(st.get('watchSent') or {})

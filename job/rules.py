@@ -135,6 +135,21 @@ def zones(h, l, c, atr):
     return [{'kind': g['kind'], 'lo': r(g['lo']), 'hi': r(g['hi']), 'n': g['n'], 'first': g['first']} for g in sup + res]
 
 
+def near_break(L, zs, c, atr, N):
+    """Levels a close could break on the NEXT day (bar N, not today's bar): the falling line, and the top of the
+    nearest resistance that was touched 2 or more times. Near = at most 2 ATR and at most 10% away. A line that
+    falls under today's close by tomorrow is the nearest of all: the price only has to hold (distance 0)."""
+    px, A, found = c[-1], atr[-1], []
+    if L and not L.get('stale') and L['brk'] is None:
+        found.append(('line', L['a'] + L['slope'] * (N - L['A']), L['touches']))
+    wall = min((z for z in zs if z['kind'] == 'R' and z['n'] >= 2 and z['hi'] > px), key=lambda z: z['hi'], default=None)
+    if wall:
+        found.append(('flat', wall['hi'], wall['n']))
+    out = [{'kind': k, 'level': round(v, 2), 'gap': round(max(0, v / px - 1) * 100, 2), 'atrs': round(max(0, v - px) / A, 2), 'n': n}
+           for k, v, n in found if A > 0 and v > 0 and v - px <= min(2 * A, 0.10 * px)]
+    return sorted(out, key=lambda x: (x['atrs'], -x['n']))
+
+
 def beta(x, spy, n=250):
     sc = dict(zip(spy['d'], spy['c']))
     ds = [d for d in x['d'] if d in sc][-n - 1:]
