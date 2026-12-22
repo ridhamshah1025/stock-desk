@@ -211,7 +211,7 @@ def prepare(t, d, raw, today, snaps, state):
     private["prefs"] = (state.get("scanPrefs") or {}).get(t) or {}
     private["portfolio"] = {"room": room, "limit": reason, "cash": ctx["cash"]}
     if private.get("main") and private["main"]["size"] == 0 and private["main"]["name"] not in selection.OWN:
-        private["why"] = f"{reason} · ${room:,.2f} available"
+        private["why"] = f"{reason} · ${room / 2 if private.get('early') else room:,.2f} available"
     return public, private
 
 

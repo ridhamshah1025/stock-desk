@@ -140,7 +140,8 @@ def plan(d, board, today, room, setup):
     priced = 100 * em / spot
     kind = read(priced, past)
     word = {"small": "It usually moves less than priced in", "big": "It usually moves more than priced in"}.get(kind)
-    bucket = setup.get("bucket") if any(c["k"] == "Reason" and c["ok"] for c in setup.get("checks") or []) else None
+    # An early breakout is practice only: it never gives an earnings trade its direction.
+    bucket = setup.get("bucket") if not setup.get("early") and any(c["k"] == "Reason" and c["ok"] for c in setup.get("checks") or []) else None
     out.update(priced=round(priced, 1), move=round(em, 2), kind=kind, exp=b["exp"])
     text = f"Options price in ±{priced:.0f}% (±${em:,.2f}). Last {len(past[:4])} reports: " + ", ".join(f"{m:.0f}%" for m in past[:4])
     ok = bool(kind or bucket in ("Up", "Down")) and len(past) >= 4

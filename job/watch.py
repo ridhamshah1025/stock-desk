@@ -312,7 +312,7 @@ def paper_open(t, s, today):
         actual = planning.loss(trade)
         if name in selection.SHARES:
             actual = m['maxLoss'] + 100*((m['net']-entry) if m['credit'] else (entry-m['net']))
-        if actual is None or actual<=0 or (name not in selection.OWN and actual>s['portfolio']['room']+1e-7):
+        if actual is None or actual<=0 or (name not in selection.OWN and actual>s['portfolio']['room']/(2 if s.get('early') else 1)+1e-7):
             return None
     d = s.get('direction') or {}
     lo, hi = {'Up': (d.get('wrong'), None), 'Down': (None, d.get('wrong')), 'Range': (d.get('lo'), d.get('hi'))}.get(s.get('bucket'), (None, None))
@@ -325,7 +325,7 @@ def paper_open(t, s, today):
             'target': round(good, 2), 'stop': round(bad, 2),
             'overlay': name in selection.SHARES, 'reserve': m.get('cash') if name==selection.CSP else 0,
             'timeStop': str(min(day(q['exp']) for q in ls) - dt.timedelta(days=days_left)),
-            'wrongLo': lo, 'wrongHi': hi, 'why': s.get('reason')}
+            'wrongLo': lo, 'wrongHi': hi, 'why': s.get('reason'), **({'early': True} if s.get('early') else {})}
 
 
 def paper_event(t, p, today):
@@ -391,11 +391,13 @@ def paper_step(paper, snaps, today, quotes):
         if p:
             trades.append(p)
             lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f}. Out after the report ({p['timeStop']}).")
-    busy = {p['t'] for p in trades if not p.get('closed') and not p.get('unresolved') and not p.get('event')}
+    # Early trades are counted apart, so one of them never takes the place of a normal practice trade.
+    busy = {(p['t'], bool(p.get('early'))) for p in trades if not p.get('closed') and not p.get('unresolved') and not p.get('event')}
     reserved = sum(p.get('reserve') or 0 for p in trades if not p.get('closed') and not p.get('unresolved'))
     for t, d in snaps.items():
         s = d.get('optSetup') or {}
-        if s.get('verdict') == 'Setup ready' and s.get('main') and s['main'].get('size',1) >= 1 and t not in busy:
+        early = s.get('verdict') == 'Early'
+        if s.get('verdict') in ('Setup ready', 'Early') and s.get('main') and s['main'].get('size',1) >= 1 and (t, early) not in busy:
             p = paper_open(t, s, today)
             if p and p.get('reserve') and p['reserve']+reserved>(s.get('portfolio') or {}).get('cash',0):
                 p=None
@@ -404,11 +406,13 @@ def paper_step(paper, snaps, today, quotes):
             else:
                 reserved+=p.get('reserve') or 0
                 trades.append(p)
-                lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f} ({'collect' if p['credit'] else 'pay'} ${p['entry'] * 100:,.0f}, 1 contract)")
+                lines.append(f"Paper opened {t} {p['name']} at ${p['entry']:,.2f} ({'collect' if p['credit'] else 'pay'} ${p['entry'] * 100:,.0f}, 1 contract)"
+                             + (' · early, not tested, counted apart' if early else ''))
     closed = [p for p in trades if p.get('closed')][-300:]
     trades = closed+[p for p in trades if not p.get('closed')]
-    paper.update(asof=str(today), trades=trades, stats=stats(trades),
-                 byStrategy={n:stats([p for p in trades if p['name']==n]) for n in sorted({p['name'] for p in trades})})
+    normal = [p for p in trades if not p.get('early')]       # only these count toward the 20 practice trades
+    paper.update(asof=str(today), trades=trades, stats=stats(normal), early=stats([p for p in trades if p.get('early')]),
+                 byStrategy={n:stats([p for p in normal if p['name']==n]) for n in sorted({p['name'] for p in normal})})
     return paper, lines
 
 
@@ -427,6 +431,13 @@ def stats_line(st):
         return f"Paper log: {st.get('open', 0) if st else 0} open, none closed yet (judge after 20-30)."
     return (f"Paper log: {st['n']} closed, {st['open']} open · win {st['winRate']}% · avg win ${st['avgWin'] or 0:,.0f}, "
             f"avg loss ${st['avgLoss'] or 0:,.0f} · ${st['perTrade']:,.0f} a trade" + (' (too few to judge yet)' if st['n'] < 20 else ''))
+
+
+def early_stats_line(st):
+    if not st or not (st.get('n') or st.get('open')):
+        return None
+    return (f"Early practice trades (not tested, counted apart): {st['n']} closed, {st['open']} open"
+            + (f" · {'+' if st['perTrade'] >= 0 else '−'}${abs(st['perTrade']):,.0f} a trade" if st['n'] else ''))
 
 
 # ---------- reading and writing the owner's rows ----------
@@ -707,6 +718,7 @@ def sunday(snaps, st, today):
     lines.append(f'Open trades: {len(opened)}' + (' · to act on:\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in found) if found else ''))
     lines += process_lines(p)
     lines.append(stats_line((st.get('paper') or {}).get('stats')))
+    lines += filter(None, [early_stats_line((st.get('paper') or {}).get('early'))])
     return '\n'.join(lines)
 
 

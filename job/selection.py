@@ -288,6 +288,8 @@ def evaluate(d, info, rank, choices, today, room, ctx, common):
             return "Update or clear your expired scan target"
         if d.get("knife") or bucket == "Don't know":
             return "Wait for a clear stock setup"
+        if info.get("early") and name in OWN:
+            return "Early ideas use limited-loss trades only"
         if rank is None:
             return "Missing IV rank for this close"
         if move and name not in MOVES:

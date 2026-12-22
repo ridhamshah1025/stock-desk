@@ -32,6 +32,7 @@ main{padding:26px 20px 70px;max-width:1080px}
 button.row-link:hover span b{color:var(--blue)}
 .row-link .when{text-align:right;white-space:nowrap}
 .word{font-size:14px;white-space:nowrap;min-width:64px;text-align:right}
+.early{color:var(--blue)}
 .spark{width:68px;height:28px;flex:none}
 .track{position:relative;height:10px;border-radius:5px;background:var(--grid);margin:34px 0 8px}
 .track i{position:absolute;top:-4px;width:18px;height:18px;border-radius:50%;background:var(--ink);border:3px solid var(--card);transform:translateX(-50%)}

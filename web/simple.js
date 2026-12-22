@@ -1,6 +1,6 @@
 // The simple pages: one answer first, details when you tap.
 // Today: what do I do now? Stocks: ready, wait or skip? My trades: hold or get out? Set up: 3 questions, once.
-const ANSWER = {'Setup ready':['Ready', 'good', '✓'], 'Wait':['Wait', 'pending', '●'], 'Skip':['Skip', 'mute', '✕']};
+const ANSWER = {'Setup ready':['Ready', 'good', '✓'], 'Early':['Early', 'early', '◐'], 'Wait':['Wait', 'pending', '●'], 'Skip':['Skip', 'mute', '✕']};
 const shortDay = d => new Date(d + 'T12:00Z').toLocaleDateString('en-US', {month:'short', day:'numeric', timeZone:'UTC'});
 const longDay = d => new Date(d + 'T12:00Z').toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'});
 const whole = v => (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
@@ -18,9 +18,10 @@ function betText(x){
 function plainWhy(t, x = setupView(t)){
   if (!x) return 'Waiting for the first check tonight';
   if (x.verdict === 'Setup ready') return betText(x) + '. All 9 checks passed';
+  if (x.verdict === 'Early') return `It broke out, but the ${/daily/.test(x.direction?.why) ? 'daily' : 'big'} trend is not up yet. Practice only`;
   const w = x.why || '', bad = (x.checks || []).filter(c => !c.ok), size = (x.main?.maxLoss && /^0 contract/.test(w)) || (w.match(/most it can lose \$([\d.]+)/) || [])[1];
   if (/Paused/.test(w)) return 'Trading is paused this week';
-  if (size) return `Too big: it can lose ${whole(x.main?.maxLoss || +size)}, your limit is ${whole(optSettings().account * optSettings().risk / 100)}`;
+  if (size) return `Too big: it can lose ${whole(x.main?.maxLoss || +size)}, your limit is ${whole(optSettings().account * optSettings().risk / (x.early ? 200 : 100))}`;
   if (/disagree/.test(w)) return 'Weekly and daily charts disagree';
   if (/knife/i.test(w)) return 'It is falling too fast';
   if (/Too few open|wide bid|bid-ask gap/.test(w)) return 'Its options are hard to buy and sell';
@@ -78,13 +79,13 @@ function comingUp(){
 }
 function answerBox(){
   const old = priceDateWarning('SPY'), pause = pauseReason(), act = (readJournal() ? portfolio() : []).filter(needsAction);
-  const views = TICK.map(t => [t, setupView(t)]), ready = views.filter(([, x]) => x?.verdict === 'Setup ready');
+  const views = TICK.map(t => [t, setupView(t)]), ready = views.filter(([, x]) => x?.verdict === 'Setup ready'), early = views.filter(([, x]) => x?.verdict === 'Early');
   const box = (tone, head, body) => `<div class="card answer ${tone}"><h1>${head}</h1>${body}</div>`;
   if (old) return box('gold', 'Prices are old', '<p>Do not trade from this page now. It will update by itself after the next close.</p>');
   if (act.length) return box('bad-edge', act.length === 1 ? '1 trade needs you' : `${act.length} trades need you`, act.map(r => `<p><b>${esc(r.t)}</b>: ${esc(needsAction(r))}</p><button class="primary" onclick="go('journal')">See my trades</button>`).slice(0, 1).join('') + (act.length > 1 ? `<p class="mute">Also: ${act.slice(1).map(r => esc(r.t)).join(', ')}</p>` : ''));
   if (pause) return box('gold', 'Take a break', `<p>${esc(pause[0].toUpperCase() + pause.slice(1))}. No new trades now. Look at your last trades first.</p><button class="primary" onclick="go('journal')">See my trades</button>`);
   if (ready.length){ const [t, x] = ready[0], m = x.main; return box('blue', ready.length === 1 ? '1 trade is ready' : `${ready.length} trades are ready`, `<p><b>${esc(t)}</b>: ${betText(x).toLowerCase()}.</p><p>You can lose ${whole(m.maxLoss * m.size)} at most.</p><button class="primary" onclick="go('${t}')">See the trade</button>${ready.length > 1 ? `<p class="mute more-ready">Also ready: ${ready.slice(1).map(([q]) => `<button class="link" onclick="go('${q}')">${esc(q)}</button>`).join(' ')}</p>` : ''}`); }
-  return box('good-edge', 'Nothing to do today', readJournal()?.some(openTrade) ? '<p>Your open trades are fine. There is no new trade today.</p>' : `<p>The app checked all ${TICK.length} stocks. None passed all 9 checks. Waiting is a good trade too.</p>`);
+  return box('good-edge', 'Nothing to do today', (readJournal()?.some(openTrade) ? '<p>Your open trades are fine. There is no new trade today.</p>' : `<p>The app checked all ${TICK.length} stocks. None is ready. Waiting is a good trade too.</p>`) + (early.length ? `<p class="mute more-ready">Early, for practice only: ${early.map(([q]) => `<button class="link" onclick="go('${q}')">${esc(q)}</button>`).join(' ')}</p>` : ''));
 }
 function setupNudge(){
   if (!window.__user) return `<button class="row-link nudge" onclick="window.__signin&&window.__signin()"><span><b>Sign in to see your own trades</b><small>This page shows an example account of $10,000</small></span><span>→</span></button>`;
@@ -119,8 +120,8 @@ function simpleToday(){
 // ---------- Stocks ----------
 let stockFilter = 'All', stockFind = '';
 function stockList(){
-  const q = stockFind.trim().toLowerCase(), order = {'Setup ready':0, 'Wait':1, 'Skip':2}, want = {Ready:'Setup ready', Wait:'Wait', Skip:'Skip'}[stockFilter];
-  const rows = TICK.map(t => [t, setupView(t)]).filter(([t, x]) => (!want || (x?.verdict || 'Wait') === want) && (t + ' ' + DATA[t].name).toLowerCase().includes(q)).sort((a, b) => (order[a[1]?.verdict] ?? 1) - (order[b[1]?.verdict] ?? 1) || a[0].localeCompare(b[0]));
+  const q = stockFind.trim().toLowerCase(), order = {'Setup ready':0, 'Early':1, 'Wait':2, 'Skip':3}, want = {Ready:'Setup ready', Early:'Early', Wait:'Wait', Skip:'Skip'}[stockFilter];
+  const rows = TICK.map(t => [t, setupView(t)]).filter(([t, x]) => (!want || (x?.verdict || 'Wait') === want) && (t + ' ' + DATA[t].name).toLowerCase().includes(q)).sort((a, b) => (order[a[1]?.verdict] ?? 2) - (order[b[1]?.verdict] ?? 2) || a[0].localeCompare(b[0]));
   const sym = stockFind.trim().toUpperCase(), pending = (window.__list || []).find(r => r.ticker === sym);
   if (rows.length) return rows.map(([t, x]) => stockLine(t, x)).join('');
   if (!q) return '<p class="mute">No stock here today.</p>';
@@ -132,9 +133,9 @@ async function addFound(b, t){ b.disabled = true; const err = await window.__add
 function simpleStocks(){
   const all = TICK.map(t => setupView(t)?.verdict || 'Wait'), n = v => all.filter(x => x === v).length;
   return `<div class="col"><h1>Stocks</h1><input class="field sc-find" type="search" placeholder="Find or add a stock" aria-label="Find or add a stock" value="${esc(stockFind)}" oninput="stockFind=this.value;$('#stock-list').innerHTML=stockList()">
-    <div class="sc-chips" role="group" aria-label="Show">${[['All', TICK.length], ['Ready', n('Setup ready')], ['Wait', n('Wait')], ['Skip', n('Skip')]].map(([k, c]) => `<button class="${stockFilter === k ? 'on' : ''}" aria-pressed="${stockFilter === k}" onclick="stockFilter='${k}';render()">${k} ${c}</button>`).join('')}</div>
+    <div class="sc-chips" role="group" aria-label="Show">${[['All', TICK.length], ['Ready', n('Setup ready')], ['Early', n('Early')], ['Wait', n('Wait')], ['Skip', n('Skip')]].map(([k, c]) => `<button class="${stockFilter === k ? 'on' : ''}" aria-pressed="${stockFilter === k}" onclick="stockFilter='${k}';render()">${k} ${c}</button>`).join('')}</div>
     <div class="list" id="stock-list">${stockList()}</div>
-    <p class="mute small">Ready: all 9 checks passed. Wait: close, but one thing is missing. Skip: not today.</p>
+    <p class="mute small">Ready: all 9 checks passed. Early: it broke out before the big trend agrees, so practice only, not tested. Wait: close, but one thing is missing. Skip: not today.</p>
     ${ideasCard()}
     <h2>More tools</h2><div class="list">${[['setups', 'All option setups', 'Every check, earnings trades and each limit'], ['find', 'Stock finder', 'Filter by growth, price and chart'], ['puts', 'Put finder', 'Compare puts to sell'], ['calendar', 'Calendar', 'Earnings and economic news'], ['add', 'My list', 'Add or remove stocks']].map(([k, a, b]) => `<button class="row-link" onclick="go('${k}')"><span><b>${a}</b><small>${b}</small></span><span>→</span></button>`).join('')}</div>
     <details class="card fold" id="compare"><summary>Compare all in a table</summary>${rsiList()}${compareTable()}</details></div>`;
@@ -155,6 +156,14 @@ function ticket(t, x){
     <button class="primary" onclick="placeTrade('${t}')">I placed this trade</button>
     <p class="mute small">The app never places orders for you. <button class="link" onclick="go('learn:${School.slug(m.name)}')">What is a ${esc(m.name.toLowerCase())}?</button></p></div>`;
 }
+// Early idea: what the app follows with pretend money. No order steps and no "I placed this trade" button.
+function practiceTicket(t, x){
+  const m = x.main, n = m.size;
+  return `<h2>The practice trade</h2><div class="card ticket"><p class="practice"><b>Practice only. Not tested.</b> Do not use real money for this one.</p>
+    <p>${esc(legText(m))} · ${longDay(m.exp)}</p>
+    <div class="sc-facts"><div><small>Most it can lose</small><b class="bad">${whole(m.maxLoss * n)}</b></div><div><small>Size</small><b>Half of normal</b></div></div>
+    <p><b>It ends</b> if ${esc(t)} closes under $${f2(x.direction.wrong)}, the price it broke over.</p>${warnList(x)}${practiceState(t)}</div>`;
+}
 function whyPanel(t, x){
   if (!x?.checks?.length) return '';
   const ok = x.checks.filter(c => c.ok).length, PLAIN = {'Direction':'Clear direction', 'Reason':'Enough reasons', 'Options price':'IV is known', 'Strategy':'A strategy fits', 'Contract':'Good strikes and dates', 'Easy to trade':'Easy to buy and sell', 'Earnings':'No earnings in the way', 'Market and sector':'Market agrees', 'Size and exits':'Fits your money'};
@@ -164,11 +173,11 @@ function whyPanel(t, x){
     <details class="study-fold"><summary>I see it differently</summary><p class="mute">Pick your direction. Tonight the app looks for a trade that fits it.</p><div class="tools" role="group" aria-label="My direction for ${esc(t)}">${DIR_VIEWS.map(k => `<button aria-pressed="${myView(t) === k}" class="${myView(t) === k ? 'on' : ''}" onclick="setView('${t}', ${myView(t) === k ? 'null' : `'${k.replace("'", "\\'")}'`})">${esc({Range:'Sideways'}[k] || k)}</button>`).join('')}</div></details></div>`;
 }
 function stockAnswer(t){
-  const x = setupView(t), v = myView(t), pending = v && x && v !== x.bucket, verdict = !x ? 'Wait' : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict, [w, c, i] = ANSWER[verdict], ready = verdict === 'Setup ready';
+  const x = setupView(t), v = myView(t), pending = v && x && v !== x.bucket, verdict = !x ? 'Wait' : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict, [w, c, i] = ANSWER[verdict], ready = verdict === 'Setup ready', early = verdict === 'Early';
   const mine = readJournal() ? portfolio().filter(r => r.t === t) : [], ep = earnPlanOf(t);
-  return `<div class="card answer ${ready ? 'blue' : verdict === 'Wait' ? 'gold' : 'grey-edge'}"><h1 class="${c}">${i} ${{Ready:'Ready to trade', Wait:'Wait', Skip:'Skip it today'}[w]}</h1><p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know", so no trade.' : `You think ${v.toLowerCase()}. The app looks for that trade tonight.`) : plainWhy(t, x))}.</p>${ready ? '' : `<p class="mute small">${window.__user ? 'You get a Telegram message by itself when this turns to Ready.' : 'The app checks it again after every close.'}</p>`}</div>
+  return `<div class="card answer ${ready || early ? 'blue' : verdict === 'Wait' ? 'gold' : 'grey-edge'}"><h1 class="${c}">${i} ${{Ready:'Ready to trade', Early:'Early: practice only', Wait:'Wait', Skip:'Skip it today'}[w]}</h1><p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know", so no trade.' : `You think ${v.toLowerCase()}. The app looks for that trade tonight.`) : plainWhy(t, x))}.</p>${ready ? '' : `<p class="mute small">${window.__user ? 'You get a Telegram message by itself when this turns to Ready.' : 'The app checks it again after every close.'}</p>`}</div>
     ${mine.length ? `<h2>Your trade</h2>${mine.map(r => tradeCard(r) + manageTrade(t, r.x, r.i)).join('')}` : ''}
-    ${ready ? ticket(t, x) : ''}
+    ${ready ? ticket(t, x) : early ? practiceTicket(t, x) : ''}
     ${ep ? `<button class="row-link nudge" onclick="jumpStockSection('opt-setup')"><span><b>Earnings trade: ${earnState(t, ep).ready ? 'ready, half size' : 'wait'}</b><small>Reports ${niceDay(ep.report)}</small></span><span>↓</span></button>` : ''}`;
 }
 

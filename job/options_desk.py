@@ -9,6 +9,7 @@ import math
 
 import cautions
 import hour_chart
+from rules import CONFIRM_DAYS, LIVE
 
 RATE = 0.04
 SELL = (30, 45, 38, 21)        # selling premium: days min, max, aim, shortest allowed when dodging earnings
@@ -83,6 +84,11 @@ def direction(d):
     if width <= max(0.10, 5 * atr / px):
         return dict(out, bucket='Range', lo=round(lo40, 2), hi=round(hi40, 2),
                     why=f'Held between ${lo40:,.2f} and ${hi40:,.2f} for 40 days')
+    b = d.get('brk') or {}
+    if b.get('stage') in LIVE and 0 <= len(c) - 1 - b['i'] <= CONFIRM_DAYS and px > b['level']:
+        # Not proven: practice only, half the risk, never "Setup ready" (see build). A close back under the level ends it.
+        return dict(out, bucket='Up', early=True, wrong=b['level'],
+                    why=f"Broke out, {'daily' if week == 'up' else 'weekly'} trend not up yet")
     return dict(out, bucket="Don't know", why=f'Weekly trend {week or "unclear"}, daily {(day or "unclear").lower()}: they disagree')
 
 
@@ -566,11 +572,13 @@ VIEWS = ('Up', 'Down', 'Range', "Don't know")
 
 def own_view(d, info, view):
     """The user's own direction replaces the app's read; the 'wrong' level follows the new side."""
-    if view not in VIEWS or view == info['bucket']:
+    early = info.get('early')                          # an early read is not the app's full "Up": the user's own view replaces it
+    if view not in VIEWS or (view == info['bucket'] and not early):
         return info
+    read = 'Early up' if early else info['bucket']
     h, l = d['h'], d['l']
     out = {k: info.get(k) for k in ('week', 'day', 'support', 'resistance')}
-    out.update(bucket=view, app=info['bucket'], why=f"Your view: {view} (the app read {info['bucket']}: {info['why']})")
+    out.update(bucket=view, app=read, why=f"Your view: {view} (the app read {read}: {info['why']})")
     if view == 'Up':
         out['wrong'] = round(info.get('support') or min(l[-20:]), 2)
     elif view == 'Down':
@@ -595,7 +603,9 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None, ctx=
         board = [dict(b, **{side:[r for r in b[side] if len(r)>6 and r[6]==str(today)]
                             for side in ('calls','puts')}) for b in board]
     info = dict(own_view(d, direction(d), view), px=d['c'][-1])
-    bucket = info['bucket']
+    bucket, early = info['bucket'], bool(info.get('early'))
+    if early:
+        risk = risk / 2
     annual = d.get('annualIV') or {}
     iv_rank = annual.get('rank') if annual.get('asOf', d['d'][-1]) == d['d'][-1] else None
     if not isinstance(iv_rank, (int,float)) or not 0 <= iv_rank <= 100:
@@ -683,17 +693,17 @@ def build(d, board, today, account=10000, risk=0.02, view=None, saved=None, ctx=
     chk('Size and exits', size >= 1, 'Nothing to size' if not main else
         f"{one} (sets aside ${main['cash']:,.0f} each; could lose ${main['maxLoss']:,.0f} each if the stock went to zero)" if main['name'] == selection.CSP else
         f"{one} (100 of your shares each; they can still lose up to ${main['maxLoss']:,.0f} per 100)" if main['name'] in selection.SHARES else
-        f"{one} (risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)")
+        f"{one} ({'half ' if early else ''}risk ${account * risk:,.0f}, most it can lose ${main['maxLoss']:,} each)")
     if bucket == "Don't know" or (main and not next(c for c in checks if c['k'] == 'Easy to trade')['ok']) or (main and size < 1):
         verdict = 'Skip'
     elif all(c['ok'] for c in checks):
-        verdict = 'Setup ready'
+        verdict = 'Early' if early else 'Setup ready'
     else:
         verdict = 'Wait'
     first = ('Direction', 'Easy to trade', 'Size and exits') if verdict == 'Skip' else ()
     failed = sorted([c for c in checks if not c['ok']], key=lambda c: c['k'] not in first)
     return {'ranking':ranking,'revision':d.get('planAt'), 'asof': d['d'][-1], 'verdict': verdict, 'why': failed[0]['txt'] if failed else sentence,
-            'bucket': bucket, 'direction': info, 'reason': sentence, 'pro': pro, 'con': con, 'facts': fs,
+            'bucket': bucket, 'early': early, 'direction': info, 'reason': sentence, 'pro': pro, 'con': con, 'facts': fs,
             'ivRank': iv_rank, 'strategy': want, 'main': main and dict(main, exits=exits(main, today), size=size,
                                                                         example=EXAMPLES.get(main['name'])),
             'choices': [dict(t, exits=exits(t, today)) for t in choices], 'checks': checks,
