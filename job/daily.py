@@ -111,6 +111,10 @@ def digest(new, old, extra=(), pause=None):
     knife = [t for t, d in new.items() if d['group'] == 'knife']
     if knife:
         lines.append('Falling knife (wait): ' + ', '.join(knife))
+    lost = [f"{t} ${d['supBreak']['level']:,.2f}" for t, d in new.items()
+            if d.get('supBreak') and d['d'][-1] in (d['supBreak']['date'], d['supBreak'].get('conf'))]
+    if lost:
+        lines.append('Closed under support today (no sold puts): ' + ', '.join(lost))
     soon = []
     for t, d in new.items():
         nxt = (d['co'] or {}).get('next')

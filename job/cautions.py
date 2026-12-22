@@ -83,6 +83,11 @@ def warnings(d, main, info, ctx, today):
     st = d.get("stretch") or {}
     if st.get("now") is not None and st.get("p90") and abs(st["now"]) >= st["p90"] and side == ("Up" if st["now"] > 0 else "Down"):
         add("stretch", f"Already {abs(st['now']):.0f}% {'above' if st['now'] > 0 else 'below'} its 21-day average, further than on 90% of days. Wait for a pullback.")
+    lost = d.get("supBreak")
+    if lost and side in ("Up", "Range"):
+        add("support", f"It closed under its support ${lost['level']:,.2f} on {dt.date.fromisoformat(lost['date']):%b %-d}"
+            + (" with heavy volume" if lost.get("heavy") else "") + (", then lower again" if lost["stage"] == "confirmed" else "")
+            + f", and it is not back above ${lost['top']:,.2f}. Waiting is fine.")
     if not main:
         return out
     if not main["credit"]:

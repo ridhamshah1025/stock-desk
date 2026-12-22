@@ -38,7 +38,7 @@ function spark(c, w = 68, h = 28){
 const stockLine = (t, x = setupView(t)) => `<button class="row-link stock-line" onclick="go('${t}')"><span><b>${esc(t)}</b><small>${esc(plainWhy(t, x))}</small></span>${spark(DATA[t].c.slice(-30))}${answerWord(x?.verdict)}</button>`;
 
 // ---------- which stocks may the app pick for sold puts? Match selection.good_to_own in the job ----------
-const goodToOwn = t => !!DATA[t] && (DATA[t].etf || verdicts(t).co?.[0] === 'Strong');
+const goodToOwn = t => !!DATA[t] && !DATA[t].supBreak && (DATA[t].etf || verdicts(t).co?.[0] === 'Strong');
 const mayBuy = t => !!(scanPrefs(t).buy || (optSettings().autoPuts && goodToOwn(t)));
 
 // ---------- open trades as simple cards ----------
@@ -176,6 +176,7 @@ function stockAnswer(t){
   const x = setupView(t), v = myView(t), pending = v && x && v !== x.bucket, verdict = !x ? 'Wait' : v === "Don't know" ? 'Skip' : pending ? 'Wait' : x.verdict, [w, c, i] = ANSWER[verdict], ready = verdict === 'Setup ready', early = verdict === 'Early';
   const mine = readJournal() ? portfolio().filter(r => r.t === t) : [], ep = earnPlanOf(t);
   return `<div class="card answer ${ready || early ? 'blue' : verdict === 'Wait' ? 'gold' : 'grey-edge'}"><h1 class="${c}">${i} ${{Ready:'Ready to trade', Early:'Early: practice only', Wait:'Wait', Skip:'Skip it today'}[w]}</h1><p>${esc(pending ? (v === "Don't know" ? 'You chose "Don\'t know", so no trade.' : `You think ${v.toLowerCase()}. The app looks for that trade tonight.`) : plainWhy(t, x))}.</p>${ready ? '' : `<p class="mute small">${window.__user ? 'You get a Telegram message by itself when this turns to Ready.' : 'The app checks it again after every close.'}</p>`}</div>
+    ${DATA[t].supBreak ? `<div class="card answer bad-edge lost"><b>${DATA[t].supBreak.stage === 'confirmed' ? 'Its support broke' : 'Careful: its support may be broken'}</b><p>${esc(lostText(DATA[t]))}. It is not back above $${f2(DATA[t].supBreak.top)} yet, so the app will not pick a sold put here by itself.</p></div>` : ''}
     ${mine.length ? `<h2>Your trade</h2>${mine.map(r => tradeCard(r) + manageTrade(t, r.x, r.i)).join('')}` : ''}
     ${ready ? ticket(t, x) : early ? practiceTicket(t, x) : ''}
     ${ep ? `<button class="row-link nudge" onclick="jumpStockSection('opt-setup')"><span><b>Earnings trade: ${earnState(t, ep).ready ? 'ready, half size' : 'wait'}</b><small>Reports ${niceDay(ep.report)}</small></span><span>↓</span></button>` : ''}`;

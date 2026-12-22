@@ -152,6 +152,23 @@ def intrinsic(ls, px):
 
 # ---------- 1. open-trade alerts ----------
 
+def needs_up(x, px):
+    """True when a falling stock hurts this trade."""
+    kind = x.get('kind')
+    if kind in ('shares', 'call', 'put', 'cc') or num(x.get('wrongLo')):
+        return True
+    if kind == 'longput' or num(x.get('wrongHi')) or not px:
+        return False
+    ls = legs(x)
+    return bool(ls) and intrinsic(ls, px * 0.9) < max(intrinsic(ls, px), intrinsic(ls, px * 1.1))
+
+
+def support_text(b):
+    return (f"the stock closed under its support ${b['level']:,.2f}" + (' with heavy volume' if b.get('heavy') else '')
+            + (', then closed lower again (confirmed)' if b['stage'] == 'confirmed' else ' (warning, not confirmed yet)')
+            + '. This trade needs it to stay up: check your exit plan.')
+
+
 def alerts(x, snap, today, quotes):
     """[(key, urgent, text)] for one open journal trade."""
     out = []
@@ -170,6 +187,9 @@ def alerts(x, snap, today, quotes):
         add('event', True, 'the report is out. Your plan: close this trade now, win or lose.')
     if day(x.get('by')) and day(x['by']) <= today:
         add('goal', False, 'your target date arrived. Recheck the reason for holding.')
+    lost = snap.get('supBreak')
+    if lost and (today - day(lost.get('conf') or lost['date'])).days <= 5 and needs_up(x, px):      # news, not an old break
+        add(f"support-{lost['date']}-{lost['stage']}", False, support_text(lost))
     if x.get('kind') == 'shares':
         if px and stop and px <= stop:
             add('stop', True, f'closed ${px:,.2f}, at or below your stop ${stop:,.2f}')
@@ -239,11 +259,11 @@ def alerts(x, snap, today, quotes):
 
 
 def fresh(found, sent, today, urgent_only=False):
-    """Alerts not sent recently. Urgent ones repeat each day, calm ones every REPEAT days."""
+    """Alerts not sent recently. Urgent ones repeat each day, calm ones every REPEAT days, a broken support never."""
     keep = []
     for k, urgent, text in found:
         last = day(sent.get(k))
-        if urgent_only and not urgent:
+        if (urgent_only and not urgent) or (last and ':support-' in k):
             continue
         if last is None or (today - last).days >= (1 if urgent else REPEAT):
             keep.append((k, urgent, text))
@@ -561,7 +581,7 @@ def evening(db, snaps, boards, today):
     if new:
         lines.append('Open trades (course exits; check live prices):\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in new))
         sent.update({k: str(today) for k, _, _ in new})
-        save(db, uid, 'watchSent', {k: v for k, v in sent.items() if (today - day(v)).days < 30})
+        save(db, uid, 'watchSent', {k: v for k, v in sent.items() if (today - day(v)).days < (90 if ':support-' in k else 30)})
     lines += plines
     p = process(journal, today, st.get('optSettings'))
     if p['pause']:

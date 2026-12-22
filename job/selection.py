@@ -174,8 +174,8 @@ def expiry_weeks(rows):
 
 def good_to_own(d):
     """May the app pick this stock for a sold put by itself? A fund, or a company that passes at least
-    4 of 5 checks. The same rule as verdicts() in web/index.html."""
-    if not d:
+    4 of 5 checks. The same rule as verdicts() in web/index.html. Not after it closed under its support."""
+    if not d or d.get("supBreak"):
         return False
     if d.get("etf"):
         return True

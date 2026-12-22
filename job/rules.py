@@ -135,6 +135,31 @@ def best_break(rows):
     return max((b for b in rows if b and b['stage'] in LIVE), key=lambda b: (b['i'], b['kind'] == 'line'), default=None)
 
 
+UNDER = 0.99         # a support break is a close 1% or more under the zone
+SUPPORT_DAYS = 30    # a break stays on the page this long, unless the price closes back above the zone (our choice)
+
+
+def support_break(h, l, c, v, vavg, atr):
+    """The support that gave way. Warning: a close 1% or more under a zone with 2 or more touches. Confirmed: a later close
+    1% or more under that day's low, within CONFIRM_DAYS. A close back above the zone clears it, and so does a warning that
+    is never confirmed. Each day is replayed with only the bars before it, like flat_breaks. Returns the worst one, or None."""
+    N, found = len(c), []
+    for k in range(max(30, N - SUPPORT_DAYS), N):
+        a = max(0, k - 260)
+        lost = [z for z in zones(h[a:k], l[a:k], c[a:k], atr[a:k]) if z['kind'] == 'S' and c[k] <= UNDER * z['lo'] < c[k - 1]]
+        if not lost:
+            continue
+        z = min(lost, key=lambda q: q['lo'])
+        if any(c[e] > z['hi'] for e in range(k + 1, N)):
+            continue
+        conf = next((e for e in range(k + 1, min(k + CONFIRM_DAYS + 1, N)) if c[e] <= UNDER * l[k]), None)
+        if conf is None and N - 1 - k >= CONFIRM_DAYS:
+            continue
+        found.append({'stage': 'confirmed' if conf else 'warning', 'level': z['lo'], 'top': z['hi'], 'i': k, 'conf': conf,
+                      'heavy': bool(vavg[k] and v[k] >= STRONG_VOLUME * vavg[k])})
+    return max(found, key=lambda b: (b['stage'] == 'confirmed', b['i']), default=None)
+
+
 def status(L, h, l, c, N):
     if L is None:
         return 'none', None

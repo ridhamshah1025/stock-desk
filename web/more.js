@@ -171,7 +171,7 @@ const FILTERS = [
   ['iv', '90-day IV under 50%', t => (stockIV(t).iv ?? Infinity) < 50],
   ['sup', 'Near support', t => (DATA[t].clues || [])[0]?.ok],
   ['clue', '3 or more clues', t => clueCount(DATA[t]) >= 3],
-  ['knife', 'Not a falling knife', t => !DATA[t].knife],
+  ['knife', 'Not falling hard', t => !DATA[t].knife && !DATA[t].supBreak],
   ['pat', 'Bullish chart pattern', t => (DATA[t].patterns || []).some(p => p.bias === 'bull')]];
 let picked = {};
 function pickFilter(k, v){

@@ -110,6 +110,8 @@ const STATUS = {setting_up:'Setting up', below:'Under the line', breakout:'Break
 const liveBreak = S => S.brk !== undefined ? S.brk : ['breakout','confirmed'].includes(S.status) && S.bo ? {...S.bo, kind:'line', stage:S.status, level:lineAt(S.fall, lastIdx(S))} : null;
 const stageOf = S => liveBreak(S)?.stage || S.status;
 const breakAge = S => { const b = liveBreak(S); return b ? lastIdx(S) - b.i : null; };
+// A support that gave way (rules.support_break in the job). Older saves do not have it.
+const lostText = S => { const b = S.supBreak; return b ? `Closed under its support $${f2(b.level)} on ${niceDay(b.date)}${b.heavy ? ' with heavy volume' : ''}${b.conf ? `, then lower again on ${niceDay(b.conf)}` : ''}` : ''; };
 const overWhat = b => b.kind === 'flat' ? 'resistance $' + f2(b.level) : 'its falling line';
 const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',setups:'All option setups',journal:'My trades',setup:'Set up'};
 function pageFromHash(){
@@ -163,6 +165,7 @@ function decision(t){
   // 3 chart
   let ch;
   if (S.group === 'knife') ch = ['bad', 'Falling knife, wait'];
+  else if (S.supBreak && !(liveBreak(S) && S.d[liveBreak(S).i] > S.supBreak.date)) ch = ['bad', S.supBreak.stage === 'confirmed' ? 'Support broke, confirmed' : 'Closed under its support'];
   else if (S.stretch.pctile >= 97 && S.stretch.now > 0) ch = ['bad', 'Very stretched up, don\'t chase'];
   else if (stageOf(S) === 'confirmed') ch = ['good', 'Breakout confirmed'];
   else if (stageOf(S) === 'breakout') ch = ['mid', 'Breakout, wait for the confirm close'];

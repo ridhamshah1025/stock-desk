@@ -85,6 +85,7 @@ def context(s):
         return None, "No daily support below price"
     if (
         s["knife"]
+        or s.get("supBreak")
         or s["status"] == "failed"
         or (
             event

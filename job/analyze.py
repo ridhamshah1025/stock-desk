@@ -3,7 +3,7 @@ import datetime as dt
 from zoneinfo import ZoneInfo
 import extra
 import earnings
-from rules import ema, sma, atr14, pivots, trend_line, status, zones, near_break, line_break, flat_breaks, best_break, beta, CONFIRM_DAYS
+from rules import ema, sma, atr14, pivots, trend_line, status, zones, near_break, line_break, flat_breaks, best_break, support_break, beta, CONFIRM_DAYS
 
 ETF = {'SPY', 'QQQ'}
 KEEP = 750   # daily bars sent to the page (3 years)
@@ -319,6 +319,9 @@ def build(t, y, x, spy, sec=None):
     flats = flat_breaks(h, l, c, atr)
     flat = best_break(flats) or (flats[-1] if flats else None)
     brk = best_break([line_break(fall, h, c), flat])     # the newest breakout still alive, line or flat
+    lost = support_break(h, l, c, v, vavg, atr)
+    lost = lost and {k: lost[k] for k in ('stage', 'level', 'top', 'heavy')} | {
+        'date': x['d'][lost['i']], 'conf': x['d'][lost['conf']] if lost['conf'] else None}
     drop10 = (max(c[-21:-1]) - c[-1]) / atr[-1]
     drop_pct = (1 - c[-1] / max(c[-21:-1])) * 100
     knife = (drop10 >= 4 or drop_pct >= 15) and c[-1] < e21[-1] and s50[-1] and c[-1] < s50[-1] and min(l[-3:]) <= min(l[-10:])
@@ -359,7 +362,7 @@ def build(t, y, x, spy, sec=None):
     return {**out_x, 'earn': None if etf else reactions(y, x), 'news': y.get('news') or [], 'ext': after_hours(y, x), 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
             'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'nweeks': nweeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
             'atr': round(atr[-1], 2), 'fall': sh(fall), 'rise': sh(rise), 'status': st, 'dist': None if dist is None else round(dist, 2),
-            'zones': zs, 'early': early, 'flat': shift(flat), 'brk': shift(brk), 'group': group, 'knife': bool(knife), 'dropPct': round(drop_pct, 1),
+            'zones': zs, 'early': early, 'flat': shift(flat), 'brk': shift(brk), 'supBreak': lost, 'group': group, 'knife': bool(knife), 'dropPct': round(drop_pct, 1),
             'stretch': stretch, 'divs': [{'kind': q['kind'], 'a': q['a'] - cut, 'b': q['b'] - cut} for q in divs],
             'tails': [{'i': q['i'] - cut, 'k': q['k']} for q in tl if q['i'] - cut >= 0],
             'lo52': lo52, 'hi52': hi52, 'pos52': round((c[-1] - lo52) / (hi52 - lo52), 2), 'beta': round(b, 2),
