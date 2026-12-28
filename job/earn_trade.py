@@ -132,6 +132,48 @@ def expected_move(d, board, today):
     return (report["d"], round(100 * iv * math.sqrt(max(b["days"], 1) / 365), 1)) if iv else None
 
 
+def straddle(d, board, today):
+    """What a call plus a put costs at the strike nearest the price, for the first expiry after the report: the move
+    traders pay for. Shown on the calendar and in the messages. The trade plan keeps its own estimate (expected_move)."""
+    report = (d.get("earn") or {}).get("next") or {}
+    if d.get("etf") or not report.get("d") or not 0 < (dt.date.fromisoformat(report["d"]) - today).days <= 10:
+        return None
+    leave, spot = times(report)[1], d["c"][-1]
+    b = front(board, leave, today)
+    if not b:
+        return None
+    base = {"d": report["d"], "at": str(today)}
+    if (dt.date.fromisoformat(b["exp"]) - dt.date.fromisoformat(leave)).days > 10:
+        return dict(base, none=True)                    # no weekly options: the price holds much more than the report
+    mid = {s: {r[0]: (r[1] + r[2]) / 2 for r in b[s] if r[1] and r[2] and r[2] >= r[1]} for s in ("calls", "puts")}
+    k = min(mid["calls"].keys() & mid["puts"].keys(), key=lambda x: abs(x - spot), default=None)
+    if k is None or abs(k / spot - 1) > 0.05:
+        return None                                     # no price near the stock: say "not found", never guess
+    usd = mid["calls"][k] + mid["puts"][k]
+    return dict(base, usd=round(usd, 2), pct=round(100 * usd / spot, 1), exp=b["exp"])
+
+
+def straddle_text(d):
+    now = d.get("earnNow") or {}
+    if now.get("d") != ((d.get("earn") or {}).get("next") or {}).get("d"):
+        now = {}
+    return ("no weekly options" if now.get("none") else
+            f"options expect ±${now['usd']:,.2f} (±{now['pct']}%) by {now['exp']}, prices of {now['at']}" if now else
+            "options move not found")
+
+
+def report_line(t, d, when):
+    """One stock for the "reports this week" messages: day, time, price, the move the options price in, the last moves."""
+    from earnings import message_time
+
+    earn = d.get("earn") or {}
+    planned = (earn.get("next") or {}).get("d")
+    time = message_time(d) if planned == when else f"another source says {planned}, check it" if planned else "time unknown"
+    past = [f"{r['day']:+.1f}%" for r in (earn.get("rows") or [])[:4] if r.get("day") is not None]
+    return ' · '.join([f"{t} {dt.date.fromisoformat(when):%a %b} {int(when[8:])}", time, f"${d['c'][-1]:,.2f}", straddle_text(d),
+                       *([f"last {len(past)} moves {', '.join(past)}"] if past else [])])
+
+
 def plan(d, board, today, room, setup):
     """The plan for one stock, or None when no report is close. `room` is the normal risk room in dollars."""
     report = (d.get("earn") or {}).get("next") or {}

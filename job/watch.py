@@ -13,13 +13,14 @@ import json
 import os
 import sys
 import selection
+from earn_trade import report_line
 from collections import Counter
 
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
             'Held past my exit or time stop', 'Earnings inside the trade by surprise', 'Paid too much (IV high)',
             'Hard-to-trade option (wide spread)', 'Revenge or boredom trade', 'Against the trend']
 KEYS = ('journal', 'optSettings', 'paper', 'watchSent', 'dirView', 'optPlans','scanPrefs','acc','risk',
-        'priceAlerts', 'levelSent', 'earlyList')
+        'priceAlerts', 'levelSent', 'earlyList', 'nearLine')
 REPEAT = 3            # days before a calm alert repeats; urgent ones repeat each day
 
 
@@ -726,8 +727,8 @@ def sunday(snaps, st, today):
     for t, d in snaps.items():
         nxt = ((d.get('earn') or {}).get('next') or {}).get('d') or (d.get('co') or {}).get('next')
         if day(nxt) and today <= day(nxt) <= end:
-            earn.append(f'{t} {nxt}')
-    lines.append('Earnings this week: ' + (', '.join(sorted(earn, key=lambda s: s.split()[1])) or 'none on your list'))
+            earn.append((nxt, t))
+    lines.append('Earnings this week: ' + ('\n' + '\n'.join('· ' + report_line(t, snaps[t], nxt) for nxt, t in sorted(earn)) if earn else 'none on your list'))
     econ = [e for e in (snaps.get('SPY') or {}).get('econ') or [] if e.get('impact') == 'High' and day(e.get('d'))
             and today <= day(e['d']) <= end]
     if econ:

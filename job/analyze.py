@@ -49,18 +49,6 @@ def tails(o, h, l, c, v, vavg, start):
     return out
 
 
-def weekly_ema(d, c, n=200):
-    """EMA of weekly closes (last close of each week), stepped onto daily bars."""
-    wk, idx = [], []
-    for i, ds in enumerate(d):
-        y, w, _ = dt.date.fromisoformat(ds).isocalendar()
-        if wk and wk[-1][0] == (y, w): wk[-1] = ((y, w), c[i])
-        else: wk.append(((y, w), c[i]))
-        idx.append(len(wk) - 1)
-    e = ema([x[1] for x in wk], n)
-    return [e[j] for j in idx], len(wk)
-
-
 # ---------- company numbers ----------
 def ser(block, *names):
     for n in names:
@@ -309,7 +297,7 @@ def build(t, y, x, spy, sec=None):
     N = len(c)
     atr = atr14(h, l, c)
     e8, e21, e200 = ema(c, 8), ema(c, 21), ema(c, 200)
-    w200, nweeks = weekly_ema(x['d'], c, 200)
+    w200, weeks = extra.long_line(y.get('older'), x)
     s50 = sma(c, 50); vavg = [round(z) if z else None for z in sma(v, 50)]
     r = rsi14(c)
     fall, rise = trend_line(h, l, c, True), trend_line(h, l, c, False)
@@ -362,7 +350,7 @@ def build(t, y, x, spy, sec=None):
     if fb:
         fb = fb | {'a': fb['a'] - cut, 'b': fb['b'] - cut}
     return {**out_x, 'earn': None if etf else reactions(y, x), 'news': y.get('news') or [], 'ext': after_hours(y, x), 'name': y['info'].get('longName') or y['info'].get('shortName') or t, 'etf': etf,
-            'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'nweeks': nweeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
+            'e8': e8[-KEEP:], 'e21': e21[-KEEP:], 'e200': e200[-KEEP:], 'w200': w200[-KEEP:], 'weeks': weeks, 'vavg': vavg[-KEEP:], 'rsi': r[-KEEP:],
             'atr': round(atr[-1], 2), 'fall': sh(fall), 'rise': sh(rise), 'status': st, 'dist': None if dist is None else round(dist, 2),
             'zones': zs, 'early': early, 'flat': shift(flat), 'brk': shift(brk), 'supBreak': lost, 'brkLog': log, 'group': group, 'knife': bool(knife), 'dropPct': round(drop_pct, 1),
             'stretch': stretch, 'divs': [{'kind': q['kind'], 'a': q['a'] - cut, 'b': q['b'] - cut} for q in divs],

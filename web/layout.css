@@ -14,7 +14,6 @@ header .main:hover{color:var(--ink)}
 main,.card,.chartrow>*,.field,.dec>*,.grid2>*,.grid3>*,.grid4>*{min-width:0}
 main{margin:0 auto}
 main:focus{outline:none}
-#main:has(.dashboard){max-width:1040px}
 .card:has(>table){overflow-x:auto}
 .card .q,.card .setup,.news a{overflow-wrap:anywhere}
 .card .q>span{min-width:0}
@@ -177,10 +176,6 @@ main:focus{outline:none}
 .setup-levels small{margin:0;font-weight:400}
 .setup-link .warn{display:inline-block;margin-top:8px}
 @media(max-width:720px){
-  .comparisons .warn{display:block;width:fit-content;max-width:104px;white-space:normal;margin-top:3px}
-  .comparisons{padding-inline:6px}
-  .comparisons td:first-child,.comparisons th:first-child{max-width:121px}
-  .comparisons td{padding-block:10px}
   .dashboard button.agenda-item{padding-block:8px}
   .setup-levels{font-size:14px}
 }
@@ -204,7 +199,6 @@ p.warn{white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px
 
 /* Shared controls across Stocks, Learn, Calendar and the trading tools. */
 .stock-tools{margin:0 0 12px}
-.table-hint{display:none}
 .table-view{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;font-variant-numeric:tabular-nums}
 .table-view tr[onclick]{cursor:pointer}
 .table-view tr[onclick]:is(:hover,:focus-within) td{background:var(--grid)}
@@ -268,15 +262,6 @@ body:has(#login:not([hidden])){overflow:hidden}
   [data-page="stocks"] .tools button{flex:auto}
   .stock-tools{display:grid;grid-template-columns:1fr 1fr;gap:7px}
   .stock-tools button{font-size:14px}
-  .table-hint{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;padding:0 6px 5px}
-  .table-hint span{color:var(--blue)}
-  .comparisons .table-view :is(th,td){padding-inline:5px}
-  .comparisons .table-view{container-type:inline-size}
-  .comparisons .table-view :is(th,td):first-child{min-width:24cqi}
-  .comparisons .table-view th:nth-child(2){min-width:25cqi}
-  .comparisons .table-view th:nth-child(3){min-width:23cqi}
-  .comparisons .table-view th:nth-child(4){min-width:28cqi}
-  .comparisons .warn{max-width:78px}
 }
 @media(max-width:370px){
   .journal-form label:has(#j_d),.journal-form label:has(#j_q){grid-column:1/-1}
@@ -410,7 +395,7 @@ body:has(#login:not([hidden])){overflow:hidden}
 .put-link{padding:10px 14px;width:100%;font-weight:600}
 .put-link span,.put-head span{margin-left:auto;font-weight:400;font-size:13px}
 .put-link span,.put-finder summary{color:var(--blue)}
-.put-finder{max-width:1000px;margin:auto;overflow-wrap:anywhere}
+.put-finder{margin:auto;overflow-wrap:anywhere}
 .put-finder h1{margin:6px 0;font-size:clamp(22px,3vw,28px);letter-spacing:-.6px}
 .put-finder p{max-width:72ch;margin:6px 0}
 .put-finder h2{margin:16px 0 10px}
@@ -476,8 +461,6 @@ th[aria-sort=ascending] .th-sort::after{content:' ▲';color:var(--blue)}th[aria
   .dashboard .seg button:not(.link){min-height:44px}
 }
 
-.comparisons td.verdict{text-align:right;white-space:nowrap}
-.comparisons td.verdict small{display:block;color:var(--grey);font-size:11px;margin-top:2px}
 
 /* Stock chart */
 .chart-card{scroll-margin-top:115px}

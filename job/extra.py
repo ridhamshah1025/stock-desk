@@ -1,7 +1,7 @@
 """Candle patterns, chart patterns, gaps, Fibonacci, weekly view, breakout checks, clue count, P/E history.
 All of it is a map, not a signal: none of these rules was tested on money."""
 import datetime as dt
-from rules import ema, atr14, pivots, zones, trend_line, line_break, flat_breaks, best_break, KEEP_DAYS, STRONG_VOLUME
+from rules import ema, atr14, pivots, zones, trend_line, line_break, flat_breaks, best_break, KEEP_DAYS, STRONG_VOLUME, slow_ema
 
 
 # ---------- candle patterns (same rules as the TradingView indicator) ----------
@@ -243,15 +243,39 @@ def weekly_break(W, done):
                   'conf': W[b['conf']]['d'] if b['conf'] is not None else None}
 
 
-def weekly(d, o, h, l, c):
+def week_of(day):
+    return dt.date.fromisoformat(day).isocalendar()[:2]
+
+
+def week_bars(d, o, h, l, c, v=None):
+    """Daily prices as one candle per week. 'd' is the first trading day of the week."""
     W = []
     for i, ds in enumerate(d):
-        y, w, _ = dt.date.fromisoformat(ds).isocalendar()
-        if W and W[-1]['k'] == (y, w):
+        k = week_of(ds)
+        if W and W[-1]['k'] == k:
             b = W[-1]
-            b['h'], b['l'], b['c'] = max(b['h'], h[i]), min(b['l'], l[i]), c[i]
+            b['h'], b['l'], b['c'], b['v'] = max(b['h'], h[i]), min(b['l'], l[i]), c[i], b['v'] + (v[i] if v else 0)
         else:
-            W.append({'k': (y, w), 'd': ds, 'o': o[i], 'h': h[i], 'l': l[i], 'c': c[i]})
+            W.append({'k': k, 'd': ds, 'o': o[i], 'h': h[i], 'l': l[i], 'c': c[i], 'v': v[i] if v else 0})
+    return W
+
+
+LONG_WEEKS, SHOW_WEEKS = 200, 260      # the 200-week line, and the five years of candles the page gets
+
+
+def long_line(older, x):
+    """(the 200-week line for each daily bar of x, what the page shows). `older` = daily rows from before x, so the line
+    has enough history. Fewer than 200 weeks of prices: no line, never an estimate."""
+    full = {k: [r[j] for r in older or []] + x[k] for j, k in enumerate('dohlcv')}
+    W = week_bars(*(full[k] for k in 'dohlcv'))
+    line = slow_ema([b['c'] for b in W], LONG_WEEKS)
+    at = {b['k']: v for b, v in zip(W, line)}
+    rows = [[b['d'], *(round(b[k], 2) for k in 'ohlc'), int(b['v']), v] for b, v in zip(W, line)]
+    return [at[week_of(d)] for d in x['d']], {'n': len(W), 'rows': rows[-SHOW_WEEKS:]}
+
+
+def weekly(d, o, h, l, c):
+    W = week_bars(d, o, h, l, c)
     wh, wl, wc = [b['h'] for b in W], [b['l'] for b in W], [b['c'] for b in W]
     zs = zones(wh, wl, wc, atr14(wh, wl, wc))
     for z in zs:

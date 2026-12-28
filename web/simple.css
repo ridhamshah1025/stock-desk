@@ -1,4 +1,4 @@
-/* The simple look: one column, one answer first. Loaded after layout.css. */
+/* The simple look: one answer first. Two columns on a big screen, one on a phone. Loaded after layout.css. */
 :root{--bg:#0b0f13;--card:#141b22;--ink:#e8eef3;--mute:#9dabb8;--line:#28333e;--grid:#1d2731;--blue:#7db9ff;--up:#3fd3a2;--dn:#ff8077;--gold:#f0bd55;--grey:#8b9aa8;--onfill:#0b0f13}
 body.light{--bg:#eff3f6;--card:#fff;--ink:#14212b;--mute:#566775;--line:#d8e0e6;--grid:#e6edf2;--blue:#1d5fd1;--up:#0b7450;--dn:#b0332b;--gold:#8a5700;--grey:#6d7e8b;--onfill:#fff}
 body{font-size:16px;line-height:1.5}
@@ -7,10 +7,27 @@ header .main{border:0;border-radius:8px;padding:8px 14px}
 header .main.on{background:var(--grid);border:0}
 #asof{font-size:13px}
 #setup-btn,#in,#out,#theme{background:var(--grid);border:0;border-radius:8px;padding:8px 12px;font-size:14px;min-height:38px}
-main{padding:26px 20px 70px;max-width:1080px}
-.col{max-width:680px;margin:0 auto}
+main{padding:26px 20px 70px;max-width:1400px}
+.col{max-width:760px;margin:0 auto}
+.col.full{max-width:none}
+.col p,.col .lead{max-width:80ch}
+.why-box,.ticket,.numbers{container-type:inline-size}
+.why-box>h2,.ticket>h2,.numbers>h2{font-size:18px!important}
+.why-box .idea{font-size:17px}
+.col .practice{max-width:none}
+.wrong-line{border-left:4px solid var(--dn);padding:2px 0 2px 12px;margin:14px 0!important}
+.win-math{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px}
+.win-math small{display:block;color:var(--mute);font-size:13px;line-height:1.3}.win-math b{font-size:19px;letter-spacing:-.3px}
+@media(max-width:999px){
+  .why-short{display:none}
+  .stock-page .two{display:flex;flex-direction:column}
+  .stock-page .two>div{display:contents}
+  .stock-page .two>div>*{order:3}
+  .stock-page .two>div>.answer{order:0}.stock-page .two>div>.mine{order:1}.stock-page .two>div>.why-box{order:2}
+  .stock-page .two>div>.chartrow{order:4}.stock-page .two>div>.key-levels{order:5}
+}
 .col>h1,.school h1{font-size:32px;line-height:1.12;letter-spacing:-.8px;margin:2px 0 10px;text-wrap:balance}
-.col>h2,.school>h2,#sc-home>h2,#sc-found>h2{font-size:18px;margin:28px 0 10px;letter-spacing:-.2px}
+.col>h2,.two>div>h2,.mine>h2,.school>h2,#sc-home>h2,#sc-found>h2{font-size:18px;margin:28px 0 10px;letter-spacing:-.2px}
 .col p{margin:0 0 10px}.col .lead{font-size:17px;color:var(--mute);margin:0 0 16px}
 .small{font-size:14px}
 .card{border-radius:14px;padding:16px;margin-bottom:12px}
@@ -28,7 +45,7 @@ main{padding:26px 20px 70px;max-width:1080px}
 .list>p{margin:12px 0}
 .row-link{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:11px 0;min-height:58px}
 .row-link>span:first-child{flex:1;min-width:0}.row-link b{font-weight:650}.row-link span b{display:block}.row-link small{display:block;color:var(--mute);font-size:14px;line-height:1.35}
-.list .row-link:last-child{border-bottom:0}.col>.row-link,#sc-home>.row-link{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0}
+.list .row-link:last-child{border-bottom:0}.col>.row-link,.two>div>.row-link,#sc-home>.row-link{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:12px 0}
 button.row-link:hover span b{color:var(--blue)}
 .row-link .when{text-align:right;white-space:nowrap}
 .word{font-size:14px;white-space:nowrap;min-width:64px;text-align:right}
@@ -40,8 +57,9 @@ button.row-link:hover span b{color:var(--blue)}
 .track em{position:absolute;top:-28px;transform:translateX(-50%);font-style:normal;font-weight:650;font-size:14px;white-space:nowrap}
 .ends{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:var(--mute);margin-bottom:12px}
 .trade-card h2{font-size:18px;margin:0}.trade-card h2 .mute{font-weight:450;font-size:15px}.trade-card.act{border-color:var(--dn)}
-.nine{display:flex;gap:5px;margin:4px 0 12px}.nine i{flex:1;height:9px;border-radius:3px;background:var(--up)}.nine i.x{background:var(--dn)}.nine i.off{background:var(--grid)}
-.why-two{display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:15px}.why-two p{margin:5px 0}
+.nine{display:flex;gap:5px;margin:4px 0 12px}.nine i{flex:1;height:9px;border-radius:3px;background:var(--up)}.nine i.miss{background:var(--dn)}.nine i.off{background:var(--grid)}
+.why-two{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px;font-size:15px}.why-two p{margin:5px 0;padding-left:20px;text-indent:-20px}.why-two p.mute{padding:0;text-indent:0}
+@container(max-width:430px){.why-two{grid-template-columns:1fr}.win-math{grid-template-columns:1fr 1fr}}
 .ticket ol{margin:0 0 12px;padding-left:22px}.ticket li{margin:7px 0}
 .wide{width:100%;padding:13px;border-radius:11px}
 .sc-facts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 14px}
@@ -126,7 +144,6 @@ dialog label{display:block;margin:10px 0;font-size:15px}
   .cal-bar{grid-template-columns:98px 1fr minmax(52px,auto);gap:8px;font-size:14px}
   .sc-facts b{font-size:18px}
   .fold summary small{display:none}
-  .why-two{grid-template-columns:1fr}
   .word{min-width:58px}
   .stock-line .spark{width:52px}
 }
@@ -136,3 +153,142 @@ dialog label{display:block;margin:10px 0;font-size:15px}
 dialog .field,dialog input[type=number]{width:100%;font-size:17px}
 dialog .primary{width:100%;margin-top:6px}dialog button[type=button]{width:100%;margin-top:8px;min-height:44px;border-radius:11px}
 @media(max-width:720px){.fold summary:after{margin-left:auto}}
+
+/* ---------- Stocks: one list ---------- */
+.st-top{display:flex;align-items:center;justify-content:space-between;gap:0 24px;flex-wrap:wrap}
+.stocks-page h1{margin:2px 0 10px}
+.stocks-page .sc-find{flex:1 1 280px;max-width:460px;margin:0 0 6px;padding:10px 14px}
+.stocks-page .sc-chips{margin:6px 0}
+.st-cols{align-items:center}
+.st-quick button span{color:var(--mute);font-weight:400;margin-left:2px}.st-quick button.on span{color:inherit}
+.st-view>span{display:flex;gap:2px;background:var(--grid);border-radius:10px;padding:3px}.stocks-page .st-view>span button{border:0;background:none;min-height:34px;padding:5px 12px;color:var(--mute)}.stocks-page .st-view>span button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(10,20,30,.18)}
+.stocks-page .st-view .filter-toggle{background:none;border-color:transparent;color:var(--blue)}
+.stock-filters{padding:12px 16px}.stock-filters .pick{display:flex}.stock-filters .filter-list{align-items:end}
+.stock-filters #more-filters{margin:4px 0 0}.stock-filters #more-filters>summary{width:fit-content;cursor:pointer;font-size:14.5px;color:var(--blue)}
+.stocks-page .find-head{margin:8px 0}
+.stock-table{padding:0;overflow:hidden}
+/* The names of the columns and the stocks stay in place while the list moves. */
+.stock-table .table-view{overflow:auto;max-height:calc(100dvh - 92px)}
+.stock-table table{font-size:14.5px;border-collapse:separate;border-spacing:0}
+.stock-table :is(th,td){padding:7px 9px;line-height:1.25;height:50px}
+.stock-table th{position:sticky;top:0;z-index:2;background:var(--card);height:44px;border-bottom:2px solid var(--line)}
+.stock-table :is(th,td):first-child{position:sticky;left:0;z-index:1;background:var(--card);text-align:left;box-shadow:1px 0 var(--line);padding-left:6px}
+.stock-table th:first-child{z-index:3;padding-left:14px}
+.stock-table td small{display:block;color:var(--mute);font-size:12.5px;font-weight:400}
+.stock-table td b{font-weight:650}
+.stock-table .word{min-width:0}
+.stock-table small.day{display:none}
+.stock-table td.near,.stock-table tr[onclick]:is(:hover,:focus-within) td.near{background:color-mix(in srgb,var(--blue) 17%,var(--card))}
+.stock-table tbody tr:last-child td{border-bottom:0}
+.stock-table td.words{white-space:normal;text-align:left;min-width:200px;max-width:330px;font-size:14px}
+.stock-table .c-why:is(th),.stock-table .c-review:is(th){text-align:left}
+.st-name{display:flex;align-items:center;gap:2px}.st-name>span{min-width:0}
+.st-name small{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#col-help dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px 24px;margin:12px 0 0}
+#col-help dt{font-weight:650}#col-help dd{margin:0;color:var(--mute);font-size:14.5px}
+@media(min-width:1200px){.stock-filters .filter-list{grid-template-columns:repeat(8,minmax(0,1fr))}}
+/* Easy view: one calm row per stock. Everything fits, so only the page scrolls and the column names stay on top. */
+.stock-table.easy,.stock-table.easy .table-view{overflow:visible;max-height:none}
+.easy table{font-size:15px}
+.easy :is(th,td){padding:9px 7px;height:58px;text-align:left}
+.easy th{top:var(--head);height:42px;font-size:13px;font-weight:500;color:var(--mute);border-bottom:1px solid var(--line)}
+.easy th:first-child{border-radius:14px 0 0}.easy th:last-child{border-radius:0 14px 0 0}
+.easy :is(th,td):first-child{box-shadow:none;position:static}.easy th:first-child{position:sticky;padding-left:38px}
+.easy tbody tr:last-child td:first-child{border-radius:0 0 0 14px}.easy tbody tr:last-child td:last-child{border-radius:0 0 14px}
+.easy .st-name small{max-width:112px}
+.easy .row-more{background:none;border:0;min-width:28px;width:28px;padding:0;font-size:20px;line-height:1;color:var(--mute);transition:transform .15s}.easy .is-open .row-more{transform:rotate(90deg)}
+.easy .is-open td{border-bottom-color:transparent}
+.easy small.day{display:block}.easy small.day.good{color:var(--up)}.easy small.day.bad{color:var(--dn)}
+.easy .c-says small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:158px}
+.easy tbody>tr:not(.more-row)>td:is(.c-e8,.c-e21,.c-e200,.c-w200,.c-close,.c-earn){color:var(--ink)}
+.stock-table.easy tr td.near{background:var(--card)}
+.stock-table.easy .table-view tr[onclick]:is(:hover,:focus-within) td{background:color-mix(in srgb,var(--grid) 55%,var(--card))}
+.easy td.near b{background:color-mix(in srgb,var(--blue) 18%,var(--card));border-radius:7px;padding:2px 7px;margin-left:-7px}
+.easy .c-close,.h-close{display:none}
+.trend{display:inline-block;font-size:13.5px;font-weight:650;border-radius:8px;padding:1px 10px}
+.trend.good{color:var(--up);background:color-mix(in srgb,var(--up) 14%,var(--card))}.trend.mid{color:var(--gold);background:color-mix(in srgb,var(--gold) 15%,var(--card))}.trend.bad{color:var(--dn);background:color-mix(in srgb,var(--dn) 13%,var(--card))}
+.easy .c-trend small{white-space:nowrap}
+.easy .c-level{min-width:140px}.easy td.c-level{padding-right:16px}
+.lv{display:block;position:relative;height:6px;border-radius:3px;background:var(--grid);margin:6px 5px 5px}.lv i{position:absolute;top:-3px;width:12px;height:12px;border-radius:50%;background:var(--mute);border:2px solid var(--card);transform:translateX(-50%);box-sizing:content-box;margin-top:-2px}.lv.close i{background:var(--blue)}
+.lv-ends{display:flex;justify-content:space-between;gap:8px}
+/* The open row */
+.stock-table .more-row td{position:static;max-width:none;height:auto;padding:0 14px 16px 38px;text-align:left;white-space:normal}
+.more-in{border-top:1px solid var(--line);padding-top:12px}
+.more-top{display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-bottom:8px}.more-top>div:last-child{display:flex;gap:6px}.more-top .primary{min-height:40px;padding:8px 16px}.more-top .word{margin-right:4px}
+.more-grid{display:grid;grid-template-columns:minmax(200px,1fr) repeat(4,minmax(0,1.05fr));gap:12px 26px}
+.more-grid h3{font-size:13px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--mute);margin:0 0 4px}.more-grid dl{margin:0}
+.more-grid dl>div{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}.more-grid dl>div:last-child{border-bottom:0}
+.more-grid dt{color:var(--mute);white-space:nowrap}.more-grid dd{margin:0;text-align:right;min-width:0}.more-grid dd b{font-weight:600}.stock-table .more-grid dd small{display:inline;margin-left:6px}
+.more-grid dd.near{color:var(--blue)}
+@media(max-width:1399px){
+  .easy table{font-size:14px}.easy :is(th,td){padding-inline:5px}.easy td small{font-size:12px}
+  .easy .c-says small{max-width:136px}.easy .st-name small{max-width:96px}.easy .c-level{min-width:122px}.easy td.c-level{padding-right:12px}
+}
+@media(max-width:1279px){.easy .c-ivs,.easy .c-qual{display:none}.more-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1119px){.easy .c-rsi,.easy .c-earn{display:none}}
+@media(max-width:999px){
+  .easy .c-close{display:table-cell}.h-close{display:block}
+  .easy :is(.c-e8,.c-e21,.c-e200,.c-w200,.c-level){display:none}
+  .more-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:720px){
+  .stocks-page h1{margin-bottom:6px}
+  .stocks-page .sc-find{max-width:none;flex-basis:100%}
+  .stocks-page .sc-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;width:100%}
+  .stocks-page .sc-chips button{flex:none;padding:8px 11px}
+  .stock-table .table-view{max-height:76dvh}
+  .stock-table :is(th,td){padding-inline:7px}
+  .stock-table :is(th,td):first-child{max-width:none;min-width:0;padding-left:0}
+  .stock-table th:first-child{padding-left:12px}
+  .st-name small{max-width:72px}
+  .easy :is(th,td){padding-inline:3px}.easy th:first-child{padding-left:27px}
+  .easy .trend{font-size:13px;padding-inline:7px}
+  .easy .row-more{min-width:24px;width:24px;min-height:44px}.easy .st-name small{max-width:56px}
+  .easy .c-trend small,.easy .c-says small{display:none}
+  .stock-table .more-row td{padding:0 12px 14px}.more-grid{grid-template-columns:minmax(0,1fr)}
+  .stocks-page .st-view{justify-content:space-between}
+  /* The 1 day change goes under the price, so the lines need less swiping. */
+  .stock-table .c-day{display:none}
+  .stock-table small.day{display:block}
+  .stock-table small.day.good{color:var(--up)}.stock-table small.day.bad{color:var(--dn)}
+}
+@media(max-width:374px){.easy .c-close{display:none}.easy .st-name small{max-width:48px}}
+
+/* ---------- average lines ---------- */
+#line-note{margin:0 0 8px}
+.report-row .report-move{grid-column:1/-1;font-size:14px}
+.line-tools,.near-pick{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}.near-pick{justify-content:flex-start}
+.line-sort{display:flex;align-items:center;gap:8px;font-size:15px}.line-sort select{width:auto}
+.line-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin:6px 0 14px}
+.line-grid.one-up{grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr))}
+.line-card{display:flex;flex-direction:column;gap:5px;margin:0;text-align:left;font-size:15px;line-height:1.4;min-width:0}
+.line-card.over{background:color-mix(in srgb,var(--up) 7%,var(--card));border-color:color-mix(in srgb,var(--up) 35%,var(--line))}
+.line-card.under{background:color-mix(in srgb,var(--dn) 7%,var(--card));border-color:color-mix(in srgb,var(--dn) 35%,var(--line))}
+.line-card:hover{border-color:var(--blue)}
+.lc-top{display:flex;justify-content:space-between;align-items:baseline;gap:2px 8px;flex-wrap:wrap}.lc-top>b:first-child{font-size:19px;letter-spacing:-.3px}
+.lc-name{color:var(--mute);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lc-big{font-size:25px;font-weight:700;letter-spacing:-.6px;line-height:1.2}
+.lc-say{font-size:14.5px}
+.mini-candles{display:block;width:100%;height:auto;margin:2px 0}
+.tag{font-size:13px;border-radius:8px;padding:2px 9px;background:var(--blue);color:var(--onfill)}.tag.soft{background:var(--grid);color:var(--ink)}
+@media(max-width:720px){
+  .line-grid.two-up{grid-template-columns:1fr 1fr;gap:9px}
+  .two-up .line-card{padding:11px}.two-up .lc-say{font-size:13.5px}
+}
+@media(max-width:350px){.line-grid{grid-template-columns:1fr}}
+
+/* ---------- big screens: two columns ---------- */
+@media(min-width:1000px){
+  .two{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(360px,1fr);column-gap:28px;align-items:start}
+  .two>.main-col{grid-column:1;grid-row:1;min-width:0}.two>.side-col{grid-column:2;grid-row:1;min-width:0}
+  .two:has(>.side-col:empty){grid-template-columns:minmax(0,1fr)}
+  .two>div>h2:first-child,.stock-page .two .chartrow{margin-top:0}
+  .stock-page .two .chart-card{margin-bottom:0}
+  .answer .primary{width:auto;min-width:260px}
+  .sc-shelf{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+  .side-col>.key-levels{grid-template-columns:1fr 1fr}
+  .pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px;align-items:start}
+  .pairs>p{grid-column:1/-1}
+  #w-list{columns:2;column-gap:36px}#w-list>*{break-inside:avoid}
+}
+@media(min-width:1700px){main{max-width:1560px}}

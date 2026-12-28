@@ -11,6 +11,7 @@ import time
 import urllib.request
 
 from analyze import build
+from rules import over
 import sec
 import events
 import structure
@@ -167,7 +168,52 @@ def earn_moves(d, previous, board, today):
     return dict(sorted(moves.items())[-8:])
 
 
-def digest(new, old, extra=(), pause=None):
+def earn_price(d, previous, board, today):
+    """Tonight's call plus put price for the next report. A night without quotes keeps the last one, with its own date."""
+    try:
+        got = earn_trade.straddle(d, board, today)
+    except (KeyError, ValueError, TypeError, IndexError) as e:
+        print('Straddle unavailable', type(e).__name__, file=sys.stderr)
+        got = None
+    kept, report = previous.get('earnNow'), ((d.get('earn') or {}).get('next') or {}).get('d')
+    return got or (kept if kept and kept['d'] == report else None)
+
+
+def line_news(new, old, near=5):
+    """What changed at the average lines since the close saved before: 8 and 21-day crosses, and the 200-week line.
+    Only news: a stock that stays near its line is not repeated."""
+    up, down, slow = [], [], []
+    for t, d in new.items():
+        before = (old.get(t, {}).get('d') or [''])[-1]
+        n = min(sum(day > before for day in d['d'][-6:]), 5) if before else 0
+        if not n:                                       # a new stock, or a second run on the same close
+            continue
+        now, was = over(d['e8'], d['e21']), over(d['e8'], d['e21'], -1 - n)
+        if None not in (now, was) and now != was:
+            (up if now else down).append(t)
+        c, w = d['c'], d.get('w200') or [None]
+        if w[-1] is None or w[-1 - n] is None:
+            continue
+        gap, gap0 = (c[-1] / w[-1] - 1) * 100, (c[-1 - n] / w[-1 - n] - 1) * 100
+        now, was = over(c, w), over(c, w, -1 - n)
+        if None not in (now, was) and now != was:
+            slow.append(f"{t} closed {'above' if now else 'below'} it (${w[-1]:,.2f})")
+        elif abs(gap) <= near < abs(gap0):
+            slow.append(f"{t} is {abs(gap):.1f}% {'above' if gap >= 0 else 'below'} it (${w[-1]:,.2f})")
+    out = []
+    if up or down:
+        out.append('8-day line crossed the 21-day line (it comes late, not a signal): ' + '. '.join(
+            f"{word} {', '.join(ts)}" for word, ts in (('Above', up), ('Below', down)) if ts))
+    if slow:
+        out.append('200-week line (only for companies you want for years, not a buy signal): ' + '; '.join(slow))
+    return out
+
+
+def near_setting(state):
+    return state.get('nearLine') if state.get('nearLine') in (3, 5, 10) else 5
+
+
+def digest(new, old, extra=(), pause=None, near=5):
     """Plain-text list of what changed. Map, not a signal."""
     lines, today = [], dt.date.today()
     for status_key, label in (('confirmed', 'Confirmed'), ('breakout', 'Breakout'), ('setting_up', 'Setting up')):
@@ -185,9 +231,11 @@ def digest(new, old, extra=(), pause=None):
     for t, d in new.items():
         nxt = (d['co'] or {}).get('next')
         if nxt and 0 <= (dt.date.fromisoformat(nxt) - today).days <= 7:
-            soon.append(f'{t} {nxt}')
+            soon.append((nxt, t))
     if soon:
-        lines.append('Earnings in 7 days: ' + ', '.join(soon))
+        lines.append('Earnings in 7 days (information, not a trade idea):\n' + '\n'.join(
+            '· ' + earn_trade.report_line(t, new[t], nxt) for nxt, t in sorted(soon)))
+    lines += line_news(new, old, near)
     clue = [f"{t} {sum(c['ok'] for c in d['clues'])}/5" for t, d in new.items() if sum(c['ok'] for c in d['clues']) >= 3]
     if clue:
         lines.append('3 or more clues: ' + ', '.join(clue))
@@ -346,6 +394,7 @@ def main():
         d['peers'] = cautions.peers(t, {**old, **out}, last)
         d['wasStage'] = last_stage(d, previous)
         d['earnMoves'] = earn_moves(d, previous, (raw[t].get('options') or {}).get('board'), last)
+        d['earnNow'] = earn_price(d, previous, (raw[t].get('options') or {}).get('board'), last)
         d['planAt'] = dt.datetime.now(dt.timezone.utc).isoformat()
         d['optSetup'], plans[t] = planning.prepare(t,d,raw[t],dt.date.fromisoformat(d['d'][-1]),{**old,**out},state)
     if 'SPY' in out:                                    # the week's economy events travel with SPY
@@ -410,7 +459,7 @@ def main():
             extra, pause = watch.evening(db, {**{t:dict(d,optSetup={}) for t,d in old.items()}, **personal}, boards, expected)
         except Exception as exc:
             print('Trade watcher failed', type(exc).__name__, exc, file=sys.stderr)
-        telegram(digest(personal, old, extra, pause) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
+        telegram(digest(personal, old, extra, pause, near_setting(state)) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
     if broken:
         sys.exit(1)          # GitHub emails you when the job fails
 

@@ -181,7 +181,7 @@ const School = (() => {
     load();
     const s = saved(), done = ALL.filter(L => s.done[L.id]).length, next = ALL.find(L => !s.done[L.id]);
     const mine = trades().find(x => openTrade(x) && x.kind !== 'shares'), plan = mine && BY[slug({call:'Long call', longput:'Long put', put:'Cash-secured put', cc:'Covered call'}[mine.kind] || mine.strategy || '')];
-    return `<section class="col school"><h1>Learn</h1>
+    return `<section class="col full school"><h1>Learn</h1>
       <input class="field sc-find" type="search" placeholder="Find any word, shape or strategy" aria-label="Find a lesson or word" oninput="School.find(this.value)"><div id="sc-found" hidden></div>
       <div id="sc-home">
       ${next ? `<div class="card answer blue"><small>${done ? `${done} of ${ALL.length} learned` : 'Start here'}</small><h2>${safe(next.name)}</h2><p>${safe(next.w || next.sub || '')}</p><button class="primary" ${open(next.id)}>${done ? 'Next lesson' : 'Start'} · 1 minute</button></div>` : '<div class="card answer good-edge"><h2>You finished every lesson</h2><p>Play the chart game to stay sharp.</p></div>'}
@@ -206,7 +206,7 @@ const School = (() => {
 
   function topic(g){
     const list = inGroup(g.id), parts = g.parts ? g.parts.map(([n, f]) => [n, list.filter(f)]) : [['', list]];
-    return `<section class="col school"><button class="back" onclick="go('guide')">← Learn</button><h1>${g.name}</h1><p class="lead">${g.about}</p>
+    return `<section class="col full school"><button class="back" onclick="go('guide')">← Learn</button><h1>${g.name}</h1><p class="lead">${g.about}</p>
       ${g.proof ? `<div class="card sc-proof"><b>Does it work?</b> ${g.proof}</div>` : ''}
       ${parts.map(([n, ls]) => ls.length ? `${n ? `<h2>${n}</h2>` : ''}<div class="sc-grid">${ls.map(card).join('')}</div>` : '').join('')}</section>`;
   }
@@ -388,7 +388,7 @@ const School = (() => {
   function wordsPage(){
     const topics = ['All', ...new Set(WORDS.map(w => w[3]))], q = S.wq || '';
     const list = WORDS.filter(w => (wordTopic === 'All' || w[3] === wordTopic) && (w[0] + ' ' + w[1]).toLowerCase().includes(q.toLowerCase())).sort((a, b) => a[0].localeCompare(b[0]));
-    return `<section class="col school"><button class="back" onclick="go('guide')">← Learn</button><h1>All words</h1><input class="field sc-find" type="search" id="w-find" value="${safe(q)}" placeholder="Find a word" aria-label="Find a word" oninput="School.words(this.value)">
+    return `<section class="col full school"><button class="back" onclick="go('guide')">← Learn</button><h1>All words</h1><input class="field sc-find" type="search" id="w-find" value="${safe(q)}" placeholder="Find a word" aria-label="Find a word" oninput="School.words(this.value)">
       <div class="sc-chips">${topics.map(t => `<button class="${t === wordTopic ? 'on' : ''}" aria-pressed="${t === wordTopic}" onclick="School.wordsIn('${t}')">${t}</button>`).join('')}</div>
       <p class="mute" id="w-count">${list.length} words</p><div id="w-list">${list.map(word).join('')}</div></section>`;
   }

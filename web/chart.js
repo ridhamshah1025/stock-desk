@@ -83,7 +83,8 @@ function chartControls(el, view, dates){
     if (dragged || e.type==='pointercancel') $('#pc').onmouseleave();
   };
   el.addEventListener('wheel', e=>{
-    if (!e.target.closest('#pc') || !e.deltaY) return;
+    // The chart fills most of the screen, so a plain scroll must move the page. A trackpad pinch arrives with ctrlKey.
+    if (!e.target.closest('#pc') || !e.deltaY || !(e.ctrlKey || e.metaKey)) return;
     e.preventDefault();
     const anchor = Math.min(1,Math.max(0,relative(e.clientX)));
     zoomChart(e.deltaY < 0 ? .83 : 1.2,anchor);

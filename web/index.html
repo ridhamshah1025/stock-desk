@@ -134,9 +134,9 @@ const breakAge = S => { const b = liveBreak(S); return b ? lastIdx(S) - b.i : nu
 // A support that gave way (rules.support_break in the job). Older saves do not have it.
 const lostText = S => { const b = S.supBreak; return b ? `Closed under its support $${f2(b.level)} on ${niceDay(b.date)}${b.heavy ? ' with heavy volume' : ''}${b.conf ? `, then lower again on ${niceDay(b.conf)}` : ''}` : ''; };
 const overWhat = b => b.kind === 'flat' ? 'resistance $' + f2(b.level) : 'its falling line';
-const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',find:'Stock finder',puts:'Put finder',sectors:'Sectors',setups:'All option setups',journal:'My trades',setup:'Set up'};
+const pages = {home:'Today',stocks:'Stocks',calendar:'Calendar',guide:'Learn',add:'Add a stock',puts:'Put finder',sectors:'Sectors',lines:'Average lines',setups:'All option setups',journal:'My trades',setup:'Set up'};
 function pageFromHash(){
-  const key = location.hash.slice(1);
+  const key = location.hash.slice(1).replace(/^find$/, 'stocks');       // the old Stock finder is now the Stocks list
   return Object.hasOwn(pages,key) || TICK.includes(key) || (key.startsWith('learn:') && School.has(key)) ? key : 'home';
 }
 let cur = pageFromHash(), range = defaultRange(),
@@ -147,7 +147,7 @@ const pct = x => x == null ? '—' : (x >= 0 ? '+' : '') + x.toFixed(1) + '%';
 const B = x => x == null ? '—' : (Math.abs(x) >= 1e12 ? (x/1e12).toFixed(2) + 'T' : Math.abs(x) >= 1e9 ? (x/1e9).toFixed(1) + 'B' : (x/1e6).toFixed(0) + 'M');
 const num = (x, d=1) => x == null ? '—' : x.toFixed(d);
 const days = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5);
-const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|stars|checkOnly|goal:.*)$/.test(k);
+const accountOnly=k=>window.__private && /^(optSettings|acc|risk|paper|scanPrefs|dirView|watchNow|watchSent|priceAlerts|levelSent|earlyList|stars|checkOnly|nearLine|goal:.*)$/.test(k);
 const store = { get: (k, d) => { if(accountOnly(k))return window.__private[k]??d; try { return JSON.parse(localStorage.getItem('sd4:' + k)) ?? d; } catch (e) { return d; } },
   set: (k, v, now) => { if(accountOnly(k)){window.__private[k]=v;window.__save(k,v,now);return;} try { localStorage.setItem('sd4:' + k, JSON.stringify(v)); } catch (e) {} window.__save(k, v, now); } };
 function lineAt(L, i){ return L.a + L.slope * (i - L.A); }
@@ -320,15 +320,15 @@ function ticker(t){
     `<span class="mute">Earnings ${esc(C.next)} · ${reportText(t)}</span>` : '');
   const panel = (id,label,body) => `<details class="card fold" id="${id}"><summary>${label}</summary>${body}</details>`;
   const D = decision(t);
-  return `<div class="col stock-page"><div class="hero"><h1>${t}</h1>${starButton(t)}<span class="mute">${esc(S.name)}</span><span class="big">$${f2(px)}</span><span class="${ch>=0?'good':'bad'}">${ch>=0?'▲':'▼'} ${Math.abs(ch*100).toFixed(1)}%</span></div>
+  return `<div class="col full stock-page"><div class="hero"><h1>${t}</h1>${starButton(t)}<span class="mute">${esc(S.name)}</span><span class="big">$${f2(px)}</span><span class="${ch>=0?'good':'bad'}">${ch>=0?'▲':'▼'} ${Math.abs(ch*100).toFixed(1)}%</span></div>
   <p class="mute small">Close of ${esc(shortDay(barDate(t)))}. ${warning?`<b class="bad">${warning}.</b> `:''}${earnings}</p>
-  ${checkNote(t)}${stockAnswer(t)}
-  <div class="chartrow"><div class="card chart-card">
+  ${checkNote(t)}${stockColumns(t, `<div class="chartrow"><div class="card chart-card">
     <div class="tools chart-time">
       <div role="group" aria-label="Candle interval">${[['D','Daily'],['W','Weekly']].map(([k, n]) => `<button aria-pressed="${tf===k}" class="${tf===k?'on':''}" onclick="setTf('${k}')">${n}</button>`).join('')}</div>
-      <div role="group" aria-label="Time range">${[[21,'1M'],[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y']].map(([n, l]) => `<button data-range="${n}" onclick="setRange(${n})">${l}</button>`).join('')}</div>
+      <div role="group" aria-label="Time range">${[[21,'1M'],[63,'3M'],[125,'6M'],[250,'1Y'],[750,'3Y'],...(tf==='W'&&S.weeks?[[1300,'5Y']]:[])].map(([n, l]) => `<button data-range="${n}" onclick="setRange(${n})">${l}</button>`).join('')}</div>
     </div>
     <div class="ctitle"><span>${title}</span><span hidden>Historical candles · Levels reflect the latest close</span></div>
+    <p id="line-note" class="small" hidden></p>
     <div id="chart" tabindex="0" role="group" aria-label="Price chart. Use plus and minus to zoom, arrow keys to pan and Home to reset."></div>
     <div class="zoom-row"><span id="chart-dates"></span>
       <div role="group" aria-label="Chart zoom">
@@ -340,14 +340,12 @@ function ticker(t){
     <details id="layers"><summary>Chart layers</summary>
       <div class="tools">${[['line','Trendlines'],['zones','Zones'],['e200','200 EMA'],['w200','200 wk EMA'],['e821','8 / 21 EMA'],['tails','TT / BT'],['patterns','Patterns'],['candles','Candle labels'],['gaps','Gaps'],['fib','Fibonacci'],['vol','Volume'],['rsi','RSI']].filter(([k])=>tf==='D'||['zones','w200','e821','vol','rsi'].includes(k)).map(([k, n]) => `<button aria-pressed="${layers[k]}" class="${layers[k]?'on':''}" onclick="tog('${k}')">${n}</button>`).join('')}</div>
     </details></div>
-    </div>
-  <div class="card key-levels">
+    </div>`, `<div class="card key-levels">
     <div>Support<b>${zone(sup)}</b></div>
     <div>Resistance<b>${zone(res)}</b></div>
     <div>${confirm!=null?'Confirm above':'Breakout level'}<b>${level(confirm ?? line ?? res?.hi)}</b></div>
     <div>Invalid below<b>${level(sup?.lo)}</b></div>
-  </div>
-  ${whyPanel(t,setupView(t))}
+  </div>`)}
   <h2>More</h2>
   <details class="card fold stock-group" id="alerts-group"><summary>Tell me at a price<small>Telegram alert</small></summary>${alertsBox(t)}</details>
   <details class="card fold stock-group" id="technical"><summary>Chart tools<small>RSI, candles, smart money, levels</small></summary>
@@ -617,6 +615,8 @@ function chart(t){
   const xw = (W - padR) / n, X = i => (i - i0 + .5) * xw;
   let lo = Infinity, hi = -Infinity;
   for (let i = i0; i < N; i++) { lo = Math.min(lo, S.l[i]); hi = Math.max(hi, S.h[i]); }
+  const wrong = chartOffset ? [] : wrongOnChart(t);
+  for (const [p] of wrong) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
   const m = Math.max(.01, (hi - lo) * .06); lo -= m; hi += m;
   const Y = p => padT + (hi - p) / (hi - lo) * (H - padT - 18);
   let g = '';
@@ -634,11 +634,14 @@ function chart(t){
   if (layers.zones) S.zones.forEach(z => { if (z.first>=N || z.hi<lo || z.lo>hi) return; const x1 = Math.max(X(z.first), 0), col = z.kind === 'S' ? 'var(--up)' : 'var(--dn)';
     g += `<rect x="${x1}" y="${Y(z.hi)}" width="${W-padR-x1}" height="${Math.max(2, Y(z.lo)-Y(z.hi))}" fill="var(--zone${z.kind})"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.hi)}" y2="${Y(z.hi)}" stroke="${col}" stroke-width="1"/><line x1="${x1}" x2="${W-padR}" y1="${Y(z.lo)}" y2="${Y(z.lo)}" stroke="${col}" stroke-width="1"/>`; });
   const poly = (arr, col, wdt, dash = '') => { let d = ''; for (let i = i0; i < N; i++) if (arr[i] != null && arr[i] > lo && arr[i] < hi) d += (d ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(arr[i]).toFixed(1); else if (d && !d.endsWith(' ')) d += ' '; d = d.replace(/ (?=\d)/g, ' M'); return `<path d="${d.trim()}" fill="none" stroke="${col}" stroke-width="${wdt}" stroke-dasharray="${dash}"/>`; };
-  if (layers.e821) g += poly(S.e8, 'var(--up)', 1) + poly(S.e21, 'var(--dn)', 1);
+  const pale = layers.e821 && tf === 'D';                    // candles step back so the two lines stand out
+  let averages = layers.e821 ? poly(S.e8, 'var(--up)', 2.4) + poly(S.e21, 'var(--dn)', 2.4) : '';
   if (layers.e200) { g += poly(S.e200, 'var(--gold)', 2); if (W>650 && S.e200[N-1] && S.e200[N-1] > lo && S.e200[N-1] < hi) g += `<text text-anchor="end" x="${X(N-1)-3}" y="${Y(S.e200[N-1])-4}" style="fill:var(--gold)">200 EMA</text>`; }
   if (layers.w200 && S.w200[N-1]) { g += poly(S.w200, 'var(--gold)', 2, '6 4'); if (S.w200[N-1] > lo && S.w200[N-1] < hi) g += `<text text-anchor="end" x="${X(N-1)-3}" y="${Y(S.w200[N-1])+12}" style="fill:var(--gold)">200 wk</text>`; else g += `<text x="6" y="${S.w200[N-1] < lo ? H - 22 : 18}" style="fill:var(--gold)">200 wk EMA ${f2(S.w200[N-1])} (off chart)</text>`; }
+  if (pale) g += '<g opacity=".5">'; else g += averages;
   for (let i = i0; i < N; i++) { const up = S.c[i] >= S.o[i], col = up ? 'var(--up)' : 'var(--dn)', bw = Math.max(1, xw * .62);
     g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(S.h[i])}" y2="${Y(S.l[i])}" stroke="${col}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(S.o[i],S.c[i]))}" width="${bw}" height="${Math.max(1, Math.abs(Y(S.o[i])-Y(S.c[i])))}" class="candle" fill="${col}"/>`; }
+  if (pale) g += '</g>' + averages;
   g += overlays(S, X, Y, i0, N, W, padR, lo, hi);
   if (layers.tails) S.tails.forEach(q => { if (q.i < i0 || q.i>=N) return; const bt = q.k === 'BT', y = bt ? Y(S.l[q.i]) + 12 : Y(S.h[q.i]) - 12;
     g += `<circle cx="${X(q.i)}" cy="${y}" r="8" fill="none" stroke="${bt ? 'var(--up)' : 'var(--dn)'}" stroke-width="1.5"/><text x="${X(q.i)}" y="${y + 3.5}" text-anchor="middle" style="font-size:8px;font-weight:700;fill:${bt ? 'var(--up)' : 'var(--dn)'}">${q.k}</text>`; });
@@ -650,6 +653,8 @@ function chart(t){
     [L.A, L.B].forEach((p, k) => { if (p >= i0) g += `<circle cx="${X(p)}" cy="${Y(lineAt(L,p))}" r="4" fill="none" stroke="${col}" stroke-width="1.5"/><text x="${X(p)+6}" y="${Y(lineAt(L,p))+(col==='var(--dn)'?-6:14)}">${k?'B':'A'}</text>`; });
     if (L.brk != null && L.brk >= i0 && L.brk<N && L !== S.fall) g += `<text x="${X(L.brk)-10}" y="${Y(S.h[L.brk])-16}" style="fill:${col};font-weight:600">break</text>`; });
   if (layers.line) g += breakMarks(S, X, Y, i0, N, W, padR, lo, hi);
+  g += lineMarks(S, X, Y, i0, N, H, W - padR);
+  g += wrongMarks(wrong, Y, W - padR);
   g += `</g><line x1="0" x2="${W-padR}" y1="${Y(S.c[N-1])}" y2="${Y(S.c[N-1])}" stroke="var(--mute)" stroke-dasharray="1 3"/><rect x="${W-padR+2}" y="${Y(S.c[N-1])-9}" width="${padR-4}" height="18" rx="4" fill="var(--ink)"/><text x="${W-padR+6}" y="${Y(S.c[N-1])+4}" style="fill:var(--card);font-weight:600">${S.c[N-1].toFixed(2)}</text>`;
   let v = '';
   if (layers.vol) { let vm = 1; for (let i = i0; i < N; i++) vm = Math.max(vm, S.v[i]);
@@ -675,6 +680,9 @@ function chart(t){
     tip.innerHTML = `<b>${S.d[i]}</b><br>O ${f2(S.o[i])} H ${f2(S.h[i])}<br>L ${f2(S.l[i])} C ${f2(S.c[i])}<br>Vol ${(S.v[i]/1e6).toFixed(1)}M${extra ? '<br>' + extra : ''}`;
     tip.style.display = 'block'; tip.style.left = Math.max(5, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 6)) + 'px'; tip.style.top = Math.max(4, Math.min(e.clientY > tip.offsetHeight + 30 ? e.clientY - tip.offsetHeight - 20 : e.clientY + 12, innerHeight - tip.offsetHeight - 8)) + 'px'; };
   svg.onmouseleave = () => { tip.style.display = 'none'; xh.style.display = 'none'; };
+  const note = lineNote(S, i0);
+  $('#line-note').hidden = !note;
+  $('#line-note').innerHTML = note;
   chartControls(el, {...view, width:count*xw}, S.d);
 }
 function niceStep(r){ const p = Math.pow(10, Math.floor(Math.log10(r))), m = r / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
@@ -690,10 +698,10 @@ function rememberPosition(){
     left:tablePositions()});
 }
 function tablePositions(){
-  return [...document.querySelectorAll('main .table-view')].map(el=>el.scrollLeft);
+  return [...document.querySelectorAll('main .table-view')].map(el=>[el.scrollLeft, el.scrollTop]);
 }
 function restoreTables(left){
-  document.querySelectorAll('main .table-view').forEach((el,i)=>el.scrollLeft = left[i] || 0);
+  document.querySelectorAll('main .table-view').forEach((el,i)=>[el.scrollLeft, el.scrollTop] = left[i] || [0, 0]);
 }
 function showPage(t, view){
   cur = t;
@@ -734,20 +742,23 @@ function sortValue(row, i){
   const plain = text.replace(/^▼ */, '-').replace(/^▲ */, '').replace('−', '-').replace(/[$,±+]/g, '');
   return /^-?\d/.test(plain) && !/^\d{4}-\d\d/.test(plain) ? parseFloat(plain) : plain.toLowerCase();
 }
+const sortRows = table => [...table.rows].slice(1).filter(r => !r.classList.contains('more-row'));
 function sortTable(table){
-  const want = tableSort[table.dataset.sort], rows = [...table.rows].slice(1);
+  const want = tableSort[table.dataset.sort], rows = sortRows(table), more = table.querySelector('.more-row');
   [...table.rows[0].cells].forEach((th, i) => th.setAttribute('aria-sort', want?.i === i ? (want.up ? 'ascending' : 'descending') : 'none'));
   if (!want) return;
   rows.map((r, n) => [sortValue(r, want.i), n, r]).sort(([a, m], [b, n]) =>
     a === null || b === null ? (a === null) - (b === null) || m - n
       : (typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b))) * (want.up ? 1 : -1) || m - n)
     .forEach(([, , r]) => r.parentNode.append(r));
+  if (more) rows.find(r => r.dataset.t === more.dataset.t).after(more);
 }
 function sortBy(button){
   const th = button.closest('th'), table = th.closest('table'), i = th.cellIndex, was = tableSort[table.dataset.sort];
-  const words = typeof [...table.rows].slice(1).map(r => sortValue(r, i)).find(v => v !== null) === 'string';
-  tableSort[table.dataset.sort] = was?.i === i ? {i, up:!was.up} : {i, up:words};
+  const words = typeof sortRows(table).map(r => sortValue(r, i)).find(v => v !== null) === 'string';
+  tableSort[table.dataset.sort] = was?.i === i ? {i, up:!was.up} : {i, up:words || 'up' in th.dataset};
   sortTable(table);
+  table.closest('.table-view').scrollTop = 0;
 }
 function prepareControls(main){
   for (const table of main.querySelectorAll('table[data-sort]')){
@@ -792,7 +803,7 @@ function render(){
     b.classList.toggle('on', b.dataset.t === top);
     if (b.dataset.t === top) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
-  $('#main').innerHTML = cur === 'home' ? simpleToday() : cur === 'stocks' ? simpleStocks() : cur === 'setup' ? setupQuestions() : cur.startsWith('learn:') ? School.page(cur) : cur === 'calendar' ? calendarPage() : cur === 'guide' ? School.home() : cur === 'add' ? addPage() : cur === 'find' ? findPage() : cur === 'sectors' ? sectorsPage() : cur === 'puts' ? putFinder() : cur === 'setups' ? setupsPage() : cur === 'journal' ? simpleTrades() : DATA[cur] ? ticker(cur) : simpleToday();
+  $('#main').innerHTML = cur === 'home' ? simpleToday() : cur === 'stocks' ? simpleStocks() : cur === 'setup' ? setupQuestions() : cur.startsWith('learn:') ? School.page(cur) : cur === 'calendar' ? calendarPage() : cur === 'guide' ? School.home() : cur === 'add' ? addPage() : cur === 'sectors' ? sectorsPage() : cur === 'lines' ? linesPage() : cur === 'puts' ? putFinder() : cur === 'setups' ? setupsPage() : cur === 'journal' ? simpleTrades() : DATA[cur] ? ticker(cur) : simpleToday();
   if (samePage) {
     for (const panel of main.querySelectorAll('details[open][id]')) panel.open = open.includes(panel.id);
   }
@@ -816,7 +827,7 @@ function render(){
   }
   if (DATA[cur]) { checkOption(); chart(cur); if ($('#ps_acc')) psize(false); }
   if (cur.startsWith('learn:')) School.mount();
-  if (left.some(Boolean)) restoreTables(left);
+  if (left.some(p => p[0] || p[1])) restoreTables(left);
   scrollTo(0, y);
 }
 $('#asof').textContent = 'Saved prices · ' + barDate('SPY');
@@ -889,12 +900,14 @@ try {
 <script src="desk.js"></script>
 <script src="home.js"></script>
 <script src="chart.js"></script>
+<script src="lines.js"></script>
 <script src="screens.js"></script>
 <script src="plan.js"></script>
 <script src="setups.js"></script>
 <script src="decision.js"></script>
 <script src="extras.js"></script>
 <script src="simple.js"></script>
+<script src="stocks.js"></script>
 <script src="checks.js"></script>
 <script src="loader.js"></script>
 </body>

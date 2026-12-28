@@ -190,7 +190,7 @@ def next_report(d):
 def one(sym):
     t = yf.Ticker(sym)
     d = {"ticker": sym, "fetched": str(dt.datetime.now())[:16]}
-    h = t.history(period="5y", interval="1d", auto_adjust=False)
+    h = t.history(period="10y", interval="1d", auto_adjust=False)
     try:
         d["info"] = {k: clean(v) for k, v in t.info.items() if not isinstance(v, (list, dict))}
     except Exception as e:
@@ -198,8 +198,11 @@ def one(sym):
     fill_last(h, d["info"])
     h = h.dropna(subset=["Open", "High", "Low", "Close"])   # Yahoo sometimes sends a blank row for today
     h["Volume"] = h["Volume"].fillna(0)
-    d["daily"] = [[str(i)[:10], round(r.Open, 4), round(r.High, 4), round(r.Low, 4), round(r.Close, 4), int(r.Volume)]
-                  for i, r in h.iterrows()]
+    rows = [[str(i)[:10], round(r.Open, 4), round(r.High, 4), round(r.Low, 4), round(r.Close, 4), int(r.Volume)]
+            for i, r in h.iterrows()]
+    # Every rule reads the last five years. The older rows are only for the 200-week line.
+    start = str((h.index[-1] - pd.DateOffset(years=5)).date())
+    d["daily"], d["older"] = [r for r in rows if r[0] >= start], [r for r in rows if r[0] < start]
     spot = d["daily"][-1][4]
     for name, attr in [("income_a", "income_stmt"), ("income_q", "quarterly_income_stmt"),
                        ("cash_a", "cashflow"), ("cash_q", "quarterly_cashflow"),

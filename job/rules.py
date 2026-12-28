@@ -17,6 +17,28 @@ def ema(a, n):
     return out
 
 
+def slow_ema(a, n):
+    """The same average, started from the simple average of the first n values. A long line needs that: with 200 weeks,
+    a line started from one price still leans on that price years later."""
+    if len(a) < n:
+        return [None] * len(a)
+    k, e = 2 / (n + 1), sum(a[:n]) / n
+    out = [None] * (n - 1) + [round(e, 2)]
+    for x in a[n:]:
+        e = x * k + e * (1 - k)
+        out.append(round(e, 2))
+    return out
+
+
+def over(a, b, i=-1):
+    """Is line a over line b at bar i? Equal values keep the side they came from. None when a line has no value.
+    Match crossings() in web/lines.js."""
+    i += len(a) if i < 0 else 0
+    while i >= 0 and a[i] is not None and a[i] == b[i]:
+        i -= 1
+    return None if i < 0 or a[i] is None or b[i] is None else a[i] > b[i]
+
+
 def sma(a, n):
     out, s = [], 0.0
     for i, x in enumerate(a):
