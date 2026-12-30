@@ -29,11 +29,10 @@ const sortedGroups = () => groupRows().filter(g => g[bestTime] != null).sort((a,
 // ---------- stocks ----------
 // What the price does at its levels now, in days. The first one that fits.
 const BEST_NOW = {conf:['Confirmed', 'good'], broke:['Broke out', 'good'], down:['Broke support', 'bad'], near:['Near a breakout', 'level'], fail:['Failed', 'bad'], sup:['On support', 'mid']};
-const bestNow = r => Object.keys(BEST_NOW).find(k => SCAN_TABS[k][2](r.D));
-const BEST_FILTERS = {easy:['Easy to trade', r => r.dv >= 20], now:['Breakout now', r => ['conf', 'broke', 'near'].includes(bestNow(r))], star:['★ My stars', (r, t) => starred(t)]};
+const bestNow = (r, f = 'D') => Object.keys(BEST_NOW).find(k => SCAN_TABS[k][2](r[f]));
+const BEST_FILTERS = {easy:['Easy to trade', r => r.dv >= 20], now:['Breakout now', r => ['conf', 'broke', 'near'].includes(bestNow(r))], star:['★ My stars', (r, t, list) => inStars(t, list)]};
 function bestStocks(){
-  const s = SIZE_NAMES[bestPick.size];
-  return Object.entries(scanList.rows).filter(([t, r]) => r[bestTime] != null && (!bestGroup || r.ind === bestGroup) && Object.entries(BEST_FILTERS).every(([k, [, f]]) => !bestPick[k] || f(r, t)) && (!s || (r.cap ?? 0) >= s[1] && (r.cap ?? 0) < s[2]))
+  return Object.entries(scanList.rows).filter(([t, r]) => r[bestTime] != null && (!bestGroup || r.ind === bestGroup) && Object.entries(BEST_FILTERS).every(([k, [, f]]) => !bestPick[k] || f(r, t, bestPick[k])) && sizeFits(r, bestPick.size))
     .sort((a, b) => bySide(a[1][bestTime], b[1][bestTime]) || a[0].localeCompare(b[0]));
 }
 
@@ -44,7 +43,7 @@ function pickGroup(name){
   bestGroup = bestGroup === name ? '' : name; bestShow = BEST_PAGE; render();
   if (bestGroup && innerWidth < 1000) scrollBy(0, $('#best-stocks').getBoundingClientRect().top - $('header').offsetHeight - 10);     // on a phone the stocks are under the groups
 }
-const openBest = t => { scanFrom = 'best'; go('scan:' + t); };
+const openBest = t => openFrom('best', t);
 const bigMove = x => x == null || Math.abs(x) < 100 ? arrow(x) : `${x > 0 ? '▲' : '▼'} ${Math.round(Math.abs(x)).toLocaleString('en-US')}%`;
 const moveCells = (x, top) => Object.keys(BEST_TIMES).map(k => `<td class="c-${k} ${tone(x[k])} ${k === bestTime ? 'is-time' : ''}">${bigMove(x[k])}${k === bestTime && x[k] != null ? `<i class="bar" aria-hidden="true"><i style="width:${Math.max(2, Math.min(100, Math.abs(x[k]) / top * 100)).toFixed(0)}%"></i></i>` : ''}</td>`).join('');
 const timeHeads = () => Object.entries(BEST_TIMES).map(([k, n]) => `<th class="c-${k} ${k === bestTime ? 'is-time' : ''}" ${k === bestTime ? `aria-sort="${bestSide === 'up' ? 'descending' : 'ascending'}"` : ''}><button onclick="setBest(()=>bestTime='${k}')">${n}</button></th>`).join('');
@@ -57,9 +56,9 @@ function groupTable(){
 function bestTable(){
   const rows = bestStocks(), top = Math.max(...rows.slice(0, 1).map(([, r]) => Math.abs(r[bestTime])), .1), chip = k => `<button class="${bestPick[k] ? 'on' : ''}" aria-pressed="${!!bestPick[k]}" onclick="pickBest('${k}',${!bestPick[k]})">${BEST_FILTERS[k][0]}</button>`;
   const row = ([t, r], i) => { const now = bestNow(r), warn = scanWarn(r, 'D')[0]; return `<tr data-t="${t}" onclick="openBest('${t}')"><td><span class="best-name"><i>${i + 1}</i><span><button class="link" aria-label="Open ${esc(t)}">${esc(t)}</button>${starred(t) ? ' <i class="starred">★</i>' : ''}<small title="${esc(r.n)}">${esc(r.n)}</small></span></span></td>
-      <td class="c-price">$${f2(r.p)}</td>${moveCells(r, top)}<td class="c-now">${now ? `<span class="trend ${BEST_NOW[now][1]}" title="${SCAN_TABS[now][1]()}">${BEST_NOW[now][0]}</span>` : '<span class="mute">—</span>'}${warn ? `<small title="${warn[1]}">${warn[0]}</small>` : ''}</td></tr>`; };
+      <td class="c-price">$${f2(r.p)}</td>${moveCells(r, top)}<td class="c-now">${now ? `<span class="trend ${BEST_NOW[now][1]}" title="${SCAN_TABS[now][1]('D')}">${BEST_NOW[now][0]}</span>` : '<span class="mute">—</span>'}${warn ? `<small title="${warn[1]}">${warn[0]}</small>` : ''}</td></tr>`; };
   return `<section class="card stock-table easy best-table" id="best-stocks"><div class="best-head"><h2>${bestSide === 'up' ? 'Strongest' : 'Weakest'} stocks</h2>${bestGroup ? `<button class="best-group" onclick="pickGroup('')" aria-label="Show all groups again">${esc(groupWord(bestGroup))} <span aria-hidden="true">✕</span></button>` : ''}
-      <div class="sc-chips">${Object.keys(BEST_FILTERS).map(chip).join('')}<select class="field" id="best-size" aria-label="Company size" onchange="pickBest('size',this.value)"><option value="">Any size</option>${Object.entries(SIZE_NAMES).map(([k, [n]]) => `<option value="${k}" ${bestPick.size === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
+      <div class="sc-chips">${chip('easy')}${chip('now')}${starPick(bestPick.star, "pickBest('star',%)")}<select class="field" id="best-size" aria-label="Company size or index" onchange="pickBest('size',this.value)">${sizeOptions(bestPick.size)}</select></div></div>
     ${rows.length ? `<table aria-label="Stocks"><thead><tr><th>Stock</th><th class="c-price">Price</th>${timeHeads()}<th class="c-now">Now</th></tr></thead><tbody>${rows.slice(0, bestShow).map(row).join('')}</tbody></table>${moreButton('bestShow', Math.min(bestShow, rows.length), rows.length)}` : `<p class="best-none">No stock fits. <button class="link" onclick="setBest(()=>bestPick={})">Clear the filters</button></p>`}</section>`;
 }
 function bestPage(){

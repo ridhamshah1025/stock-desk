@@ -219,6 +219,63 @@ class Loading(unittest.TestCase):
             scan.save({'A': {}}, {f'T{i}': {'D': '', 'W': ''} for i in range(201)}, {'asof': '2026-12-29'})
         self.assertEqual([len(b) if b else None for _, b, _ in calls], [200, 1, 1, None])
         self.assertEqual((calls[2][1][0]['ticker'], calls[2][1][0]['data']['asof'], calls[3][2]), ('_list', '2026-12-29', 'DELETE'))
+        self.assertIn('not.in.(_list,_earn)', calls[3][0])                  # the two lists never get old
+
+
+class New(unittest.TestCase):
+    BRK = lambda self, d, conf=None: {'brk': {'s': 'confirmed' if conf else 'breakout', 'd': d, 'conf': conf}}
+    NEAR = {'near': {'lv': 1}}
+
+    def marks(self, now, before, asof='2026-12-28', want='2026-12-29', **more):
+        row = {'D': {}, 'W': {}, **now}
+        last = scan.mark_new({'A': row}, {'asof': asof, 'rows': {'A': {'D': {}, 'W': {}, **before}}, **more}, want)
+        return row.get('new'), row.get('seen'), last
+
+    def test_a_breakout_of_today_is_new_and_an_old_one_is_not(self):
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-29')}, {}), ({'D': 'broke'}, None, '2026-12-28'))
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-28')}, {}), (None, None, '2026-12-28'))
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-23', '2026-12-29')}, {})[0], {'D': 'conf'})
+        self.assertEqual(self.marks({'D': {'fail': {'end': '2026-12-29'}}}, {})[0], {'D': 'fail'})
+        self.assertEqual(self.marks({'D': {'down': {'d': '2026-12-29'}}}, {})[0], {'D': 'down'})
+        self.assertIsNone(self.marks({'D': {'sup': {'atrs': 0}}}, {})[0])
+
+    def test_a_missed_evening_is_caught_up(self):
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-24')}, {}, asof='2026-12-23')[0], {'D': 'broke'})
+
+    def test_near_is_news_only_after_a_week_away(self):
+        self.assertEqual(self.marks({'D': self.NEAR}, {})[0], {'D': 'near'})
+        self.assertIsNone(self.marks({'D': self.NEAR}, {'D': self.NEAR})[0])                       # it was there yesterday
+        self.assertEqual(self.marks({}, {'D': self.NEAR})[1], {'D': '2026-12-28'})                 # it left today
+        self.assertIsNone(self.marks({'D': self.NEAR}, {'seen': {'D': '2026-12-22'}})[0])
+        self.assertEqual(self.marks({'D': self.NEAR}, {'seen': {'D': '2026-12-21'}})[0], {'D': 'near'})
+
+    def test_a_second_scan_of_the_same_close_says_the_same(self):
+        same = dict(asof='2026-12-29', since='2026-12-28')
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-29')}, {}, **same), ({'D': 'broke'}, None, '2026-12-28'))
+        self.assertEqual(self.marks({'D': self.NEAR}, {'D': self.NEAR, 'new': {'D': 'near'}}, **same)[0], {'D': 'near'})
+        self.assertIsNone(self.marks({'D': self.NEAR}, {'D': self.NEAR}, **same)[0])
+        self.assertEqual(self.marks({'D': self.BRK('2026-12-29')}, {}, asof='2026-12-29'), (None, None, None))      # nothing to compare with
+
+    def test_weeks_are_news_once_on_their_last_day(self):
+        week = {'W': self.BRK('2026-12-21')}                                                       # that week ended on Dec 24
+        self.assertEqual(self.marks(week, {}, asof='2026-12-23', want='2026-12-24')[0], {'W': 'broke'})
+        self.assertIsNone(self.marks(week, {}, asof='2026-12-24', want='2026-12-28')[0])
+
+    def test_the_report_day_and_its_time(self):
+        at = lambda *x: int(dt.datetime(*x, tzinfo=scan.ET).timestamp())
+        self.assertEqual(scan.report_day(at(2027, 1, 14, 8, 30), False), {'rep': '2027-01-14', 'rs': 'b', 'sure': True})
+        self.assertEqual(scan.report_day(at(2027, 1, 28, 16, 0), True), {'rep': '2027-01-28', 'rs': 'a'})
+        self.assertEqual(scan.report_day(int(dt.datetime(2027, 1, 28, tzinfo=dt.timezone.utc).timestamp()), None), {'rep': '2027-01-28'})
+        self.assertEqual(scan.report_day(None, None), {'rep': None})
+
+    def test_index_lists_are_asked_once_a_week(self):
+        rows = {'AAA': {'ix': '5N'}, 'BBB': {}}
+        with mock.patch.object(scan, 'index_page', side_effect=lambda page: {'AAA', 'CCC'} if '500' in page else {'AAA'}) as ask, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(scan.index_marks(rows, dt.date(2026, 12, 30)), {'AAA': '5N'})
+            ask.assert_not_called()
+            self.assertEqual(scan.index_marks(rows, dt.date(2027, 1, 1)), {'AAA': '546N', 'CCC': '5'})
+            ask.side_effect = OSError
+            self.assertEqual(scan.index_marks(rows, dt.date(2027, 1, 1)), {'AAA': '5N'})           # no answer: the last lists stay
 
 
 if __name__ == '__main__':

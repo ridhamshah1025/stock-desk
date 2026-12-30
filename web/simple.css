@@ -409,3 +409,41 @@ dialog .primary{width:100%;margin-top:6px}dialog button[type=button]{width:100%;
   .switch button{padding-inline:8px}
 }
 @media(max-width:359px){.best-table table{font-size:12.5px}.best-table :is(.c-wk,.c-mo,.c-yr){width:55px}.best-table .is-time{width:64px}.best-page .st-view>span button{font-size:12.5px;padding-inline:2px}}
+
+/* ---------- earnings ---------- */
+.is-new{font-style:normal;font-size:11.5px;font-weight:700;color:var(--blue);background:color-mix(in srgb,var(--blue) 14%,var(--card));border-radius:999px;padding:1px 7px;vertical-align:1px;white-space:nowrap}
+.scan-tabs.earn-days{grid-template-columns:repeat(5,minmax(0,1fr));margin:6px 0 8px}
+.earn-days button{grid-template-columns:1fr auto;gap:2px 8px;padding:9px 14px}.earn-days button span{grid-column:auto;font-weight:650}.earn-days span small{font-weight:400;color:var(--mute);margin-left:4px;font-size:13px}.earn-days button b{order:0;font-size:19px}
+.earn-days em{grid-column:1/-1;order:3;font-style:normal;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-page>.earn-bar{margin-bottom:8px}.earn-bar .sc-chips{align-items:center}.earn-bar select,.star-pick{width:auto;max-width:190px}
+.star-pick.on{border-color:var(--blue);color:var(--blue);font-weight:600}
+.earn-table{margin:0}.earn-table th{height:36px}.earn-table+.fold,.star-table+.card+.fold{margin-top:18px}
+.earn-table :is(th,td){text-align:left}.earn-table .c-when{width:196px}.earn-table .c-price{width:112px}.earn-table .c-cap{width:88px}.earn-table .c-x{width:136px}.earn-table .c-u{width:158px}.earn-table .c-got{width:158px}.earn-table .c-mv{width:124px}.earn-table td.c-mv{white-space:nowrap}
+.earn-table.is-done .c-u{width:112px}.earn-table td small{white-space:nowrap}
+.usual{display:flex;align-items:center;gap:9px}.report-bars{flex:none;display:block}
+.scan-detail .scan-facts{grid-template-columns:repeat(4,minmax(0,1fr))}
+/* ---------- star lists ---------- */
+.star-bar{align-items:center;margin-bottom:12px}
+#star-found{position:absolute;z-index:5;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 26px rgba(10,20,30,.18);overflow:hidden}#star-found:empty{display:none}#star-found p{padding:10px 14px;margin:0}
+#star-found button{display:flex;gap:10px;width:100%;border:0;border-radius:0;background:none;text-align:left;padding:10px 14px;font-size:15px}#star-found button:is(:hover,:focus-visible){background:var(--grid)}#star-found button b{white-space:nowrap}#star-found span{color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#star-found span:last-child{margin-left:auto;flex:none}
+.star-form{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 12px}.star-form input{flex:0 1 260px;width:auto;margin:0}.star-form p{margin:0}.star-form #star-say:empty{display:none}
+.star-table{margin:0}.star-table :is(th,td){text-align:left}.star-table .c-price{width:112px}.star-table :is(.c-day,.c-week){width:220px}.star-table .c-mo{width:88px}.star-table .c-rep{width:138px}.star-table .c-off{width:52px;padding:0}.star-table td small{white-space:nowrap}
+.star-tell{margin-top:18px}.star-tell h2{margin-top:0}
+.tell{display:flex;gap:12px;align-items:center;min-height:44px;cursor:pointer;max-width:max-content}.tell input{position:absolute;opacity:0;width:1px;height:1px}
+.tell i{flex:none;width:42px;height:25px;border-radius:999px;background:var(--mute);position:relative;transition:background .15s}.tell i::after{content:'';position:absolute;left:3px;top:3px;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .15s}
+.tell input:checked+i{background:var(--blue)}.tell input:checked+i::after{transform:translateX(17px)}.tell input:focus-visible+i{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent);outline-offset:2px}
+.star-menu{position:fixed;z-index:60;width:max-content;min-width:190px;max-width:min(280px,calc(100vw - 16px));max-height:60vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(10,20,30,.24);padding:10px 12px}
+.star-menu label{display:flex;gap:10px;align-items:center;min-height:40px;cursor:pointer}.star-menu input{width:18px;height:18px;margin:0;flex:none}.star-menu button{width:100%;margin-top:6px}
+@media(max-width:1279px){.scan-detail .scan-facts{grid-template-columns:repeat(2,minmax(0,1fr))}.earn-table .c-cap,.star-table .c-mo{display:none}.earn-table:not(.is-done) .c-price{display:table-cell}.star-table .c-price{display:table-cell}.star-table :is(.c-day,.c-week){width:190px}}
+@media(max-width:1119px){.earn-table .c-when{width:190px}.earn-table th{white-space:normal;line-height:1.15}.earn-table .c-now{width:134px}.earn-table .c-x{width:112px}.earn-table .c-u{width:142px}.earn-table .c-got{width:136px}.star-table .c-week{display:none}}
+@media(max-width:999px){.earn-table .c-now{display:none}.earn-table.is-done .c-when{width:150px}}
+@media(max-width:720px){
+  .switch button{font-size:13.5px;line-height:1.15;padding-inline:4px;min-height:42px}
+  .scan-tabs.earn-days{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.earn-days button{grid-template-columns:minmax(0,1fr);padding:8px 4px;text-align:center;justify-items:center}.earn-days span small{display:block;margin:0;font-size:12px}.earn-days em{display:none}
+  .earn-page .best-bar .st-view{display:flex}.earn-bar .sc-chips{flex-wrap:wrap;overflow:visible}.earn-bar select{max-width:100%}
+  .earn-table .best-name>i{display:none}.earn-table th,.star-table th{white-space:normal;line-height:1.15}.earn-table :is(.c-price,.c-u){display:none!important}.earn-table .c-when{width:108px}.earn-table .c-when small{white-space:normal}.earn-table .c-sure{display:none}.earn-table .c-x{width:84px}
+  .earn-table.is-done :is(.c-x){display:none}.earn-table.is-done .c-u{display:none}.earn-table.is-done .c-when{width:90px}.earn-table .c-got{width:88px}.earn-table .c-got small{white-space:normal}.earn-table .c-mv{width:72px}
+  .scan-detail .scan-facts{grid-template-columns:minmax(0,1fr)}
+  .star-bar .sc-chips{flex-wrap:wrap;overflow:visible}.star-table .c-rep{display:none}.star-table .c-price{width:78px}.star-table .c-day{display:table-cell;width:128px}.star-table .c-day{white-space:normal}.star-table .c-day small{white-space:normal}.star-table td.c-day .trend{white-space:nowrap}.star-table td .star{min-width:32px;padding:0}.star-table .c-off{width:40px}
+}
+@media(max-width:359px){.switch button{font-size:12px;padding-inline:2px}.earn-table .c-when{width:96px}.earn-table .c-x{width:78px}.earn-table.is-done .c-when{width:82px}.earn-table.is-done .c-got{width:70px}.earn-table.is-done .c-mv{width:62px}.star-table .c-day{width:122px}.star-table .c-price{display:none}}

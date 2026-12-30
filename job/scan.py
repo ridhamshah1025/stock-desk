@@ -4,7 +4,8 @@ Cloud:  python scan.py            (needs SUPABASE_URL, SUPABASE_SECRET_KEY and t
         python scan.py --auto     (skips a close that is already saved)
 Local:  python scan.py --to DIR   (writes list.json and one chart per stock there, saves nothing online)
 
-Saved in the table `scan`: one row "_list" with a short line per stock, and one row per stock with its chart.
+Saved in the table `scan`: one row "_list" with a short line per stock, one row "_earn" with the reports of these weeks
+(reports.py), and one row per stock with its chart and its last reports.
 """
 import base64
 import bisect
@@ -25,7 +26,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import reports
 from analyze import divergence, rsi14
+from earnings import release_window
+from events import ET
 from extra import week_bars, week_done
 from rules import (HOLD_DAYS, KEEP_DAYS, STRONG_VOLUME, atr14, best_break, ema, failed_breaks, flat_breaks, line_break, near_break,
                    slow_ema, sma, support_break, trend_line, zones)
@@ -39,11 +43,45 @@ JUMP = 1.6                              # a price that is 1.6 times the last clo
 HOLE = 30                               # no trade for this many days: the prices before it belong to an older company
 QUIET = 4                               # a big jump with less than 4 times the normal trading was not made by news
 THIN = 500_000                          # fewer dollars traded a day than this: nobody could really buy it at that price
+AGAIN = 7                               # days a stock must be away from its level before "close to breaking out" is news again
 
 
 # ---------- which stocks ----------
 # No preferred shares, units or warrants. Five letters with M to P at the end is Nasdaq's sign for a preferred share.
 COMMON = re.compile(r'(?![A-Z]{4}[M-P]$)[A-Z]{1,5}(\.[A-C])?')
+
+
+INDEXES = {'5': 'List_of_S%26P_500_companies', '4': 'List_of_S%26P_400_companies', '6': 'List_of_S%26P_600_companies', 'N': 'List_of_NASDAQ-100_companies'}
+
+
+def index_page(page):
+    """The tickers in one of Wikipedia's lists of index members."""
+    import io
+    import pandas as pd
+    with urlopen(Request('https://en.wikipedia.org/wiki/' + page, headers={'User-Agent': 'stock-list-reader/1.0'}), timeout=30) as f:
+        raw = f.read()
+    columns = [table[c] for table in pd.read_html(io.BytesIO(raw)) for c in table.columns if str(c) in ('Symbol', 'Ticker', 'Ticker symbol')]
+    got = {str(t).strip().replace('-', '.') for t in max(columns, key=len, default=[])}
+    if len(got) < 95:
+        raise ValueError(f'{page}: only {len(got)} names')
+    return got
+
+
+def index_marks(rows, today):
+    """{ticker: its indexes}, like "5N" for the S&P 500 and the Nasdaq 100. Asked once a week. Without an answer the last one stays."""
+    old = {t: r['ix'] for t, r in rows.items() if r.get('ix')}
+    if old and today.weekday() != 4:
+        return old
+    out = {}
+    try:
+        with ThreadPoolExecutor(4) as ex:
+            for k, names in zip(INDEXES, ex.map(index_page, INDEXES.values())):
+                for t in names:
+                    out[t] = out.get(t, '') + k
+    except Exception as e:
+        print('Index lists unavailable', type(e).__name__, flush=True)
+        return old
+    return out
 
 
 def stock_list(old=None):
@@ -76,7 +114,7 @@ def stock_list(old=None):
             continue
         at = q.get('earningsTimestampStart') or q.get('earningsTimestamp')
         stocks[t.replace('-', '.')] = {'n': q.get('longName') or q.get('shortName') or t, 'cap': round(q['marketCap'] / 1e6) if q.get('marketCap') else None,
-                                       'rep': str(dt.datetime.fromtimestamp(at, dt.timezone.utc).date()) if at else None}
+                                       **report_day(at, q.get('isEarningsDateEstimate'))}
     old = old or {}
     known = sum(t in old for t in stocks)
     if known < .97 * len(stocks) or dt.date.today().weekday() == 4:
@@ -87,6 +125,16 @@ def stock_list(old=None):
     for t, x in stocks.items():
         x['sec'], x['ind'] = old.get(t) or (None, None)
     return {t: x for t, x in stocks.items() if x['ind'] != 'Shell Companies'}     # empty companies that wait for a merger
+
+
+def report_day(at, guess):
+    """The next report: its day, before or after the trading day, and if the company confirmed it."""
+    if not at:
+        return {'rep': None}
+    exact = at % 86400 != 0                             # midnight in London: only the day is known
+    local = dt.datetime.fromtimestamp(at, ET if exact else dt.timezone.utc)
+    s = reports.SHORT.get(release_window(local.strftime('%Y-%m-%d %H:%M'))) if exact else None
+    return {'rep': str(local.date()), **({'rs': s} if s else {}), **({'sure': True} if guess is False else {})}
 
 
 def steady(stocks, rows, today):
@@ -318,6 +366,51 @@ def signs(r, spy3):
         ('touch', n and n['n'] >= 3)) if ok]
 
 
+# ---------- what is new ----------
+def stage(x):
+    """Where a stock stands, on days or on weeks. Same order as bestNow() in web/best.js."""
+    b = (x.get('brk') or {}).get('s')
+    return ('conf' if b == 'confirmed' else 'broke' if b else 'down' if 'down' in x else 'near' if 'near' in x else 'fail' if 'fail' in x
+            else 'sup' if 'sup' in x and x['sup']['atrs'] <= 1 else None)
+
+
+def since(x, s):
+    """The day (or the first day of the week) on which this stage began."""
+    return {'conf': lambda: x['brk']['conf'], 'broke': lambda: x['brk']['d'], 'down': lambda: x['down']['d'], 'fail': lambda: x['fail']['end']}[s]()
+
+
+def mark_new(rows, old, want):
+    """Adds `new` to every stock whose stage began after the close saved before, like {'D': 'broke'}. Returns that close.
+    A breakout has a date. "Close to breaking out" has none, and a price can go in and out of it every day: it is news only
+    after a week away from the level."""
+    from sessions import xc
+    again, before = old.get('asof') == want, old.get('rows') or {}
+    last = old.get('since') if again else old.get('asof')
+    if not last:
+        return None
+    cal, ends = xc.get_calendar('XNYS'), {}
+
+    def week_end(d):
+        if d not in ends:
+            ends[d] = str(cal.date_to_session(str(dt.date.fromisoformat(d) + dt.timedelta(days=6 - dt.date.fromisoformat(d).weekday())), direction='previous').date())
+        return ends[d]
+
+    for t, r in rows.items():
+        o, new, seen = before.get(t) or {}, {}, {}
+        for f in 'DW':
+            s, was = stage(r[f]), old['asof'] if stage(o.get(f) or {}) == 'near' else (o.get('seen') or {}).get(f)
+            if s == 'near':
+                fresh = (o.get('new') or {}).get(f) == 'near' if again else not was or (dt.date.fromisoformat(want) - dt.date.fromisoformat(was)).days > AGAIN
+            else:
+                fresh = s not in (None, 'sup') and (since(r[f], s) if f == 'D' else week_end(since(r[f], s))) > last
+            if fresh:
+                new[f] = s
+            if s != 'near' and was and (dt.date.fromisoformat(want) - dt.date.fromisoformat(was)).days <= AGAIN:
+                seen[f] = was
+        r.update({k: v for k, v in (('new', new), ('seen', seen)) if v})
+    return last
+
+
 def scan(stocks, day, week, spy):
     c = [r[4] for r in spy]
     spy3 = round((c[-1] / c[-64] - 1) * 100, 1)
@@ -328,33 +421,40 @@ def scan(stocks, day, week, spy):
 
 
 # ---------- run ----------
-def save(rows, charts, head):
+def save(rows, charts, head, earn=None):
     from daily import db
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     names = list(charts)
     for i in range(0, len(names), 200):
         db('scan?on_conflict=ticker', [{'ticker': t, 'data': charts[t], 'updated_at': now} for t in names[i:i + 200]], 'resolution=merge-duplicates,return=minimal')
+    if earn:
+        db('scan?on_conflict=ticker', [{'ticker': '_earn', 'data': earn, 'updated_at': now}], 'resolution=merge-duplicates,return=minimal')
     db('scan?on_conflict=ticker', [{'ticker': '_list', 'data': {**head, 'rows': rows}, 'updated_at': now}], 'resolution=merge-duplicates,return=minimal')
-    db(f"scan?ticker=neq._list&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
+    db(f"scan?ticker=not.in.(_list,_earn)&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
 
 
 def main():
-    from sessions import completed_session
+    from sessions import completed_session, xc
     import events
     t0 = time.time()
     say = lambda *a: print(f'{time.time() - t0:5.0f} s ', *a, flush=True)
     folder = sys.argv[sys.argv.index('--to') + 1] if '--to' in sys.argv else None
-    want, old = str(completed_session(dt.datetime.now(events.ET))), {}
+    want, old, old_earn = str(completed_session(dt.datetime.now(events.ET))), {}, {}
     if not folder:
         from daily import db
         got = db('scan?select=data&ticker=eq._list') or []
         old = got[0]['data'] if got else {}
         if '--auto' in sys.argv and old.get('asof') == want:
             return say(f'The close of {want} is already saved.')
+        got = db('scan?select=data&ticker=eq._earn') or []
+        old_earn = got[0]['data'] if got else {}
     last = old.get('rows') or {}
     stocks = stock_list({t: (r['sec'], r['ind']) for t, r in last.items() if r.get('sec')})
     say(len(stocks), 'stocks from Yahoo,', sum(not x['cap'] for x in stocks.values()), 'without a size')
-    stocks = steady(stocks, last, dt.date.fromisoformat(want))
+    stocks, marks = steady(stocks, last, dt.date.fromisoformat(want)), index_marks(last, dt.date.fromisoformat(want))
+    for t, x in stocks.items():
+        if marks.get(t):
+            x['ix'] = marks[t]
     say(len(stocks), 'stocks to scan,', sum('miss' in x for x in stocks.values()), 'kept from the last list')
     # Free prices may not be younger than 15 minutes.
     end = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=16)).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -375,14 +475,26 @@ def main():
     say(len(rows), 'stocks scanned')
     if len(rows) < .8 * len(stocks):
         raise SystemExit(f'Only {len(rows)} of {len(stocks)} stocks have prices for {want}. Nothing saved.')
-    head = {'asof': want, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
+    before = mark_new(rows, old, want)
+    say(sum('new' in r for r in rows.values()), 'stocks with something new since', before)
+    earn = None
+    try:
+        ahead = [str(x.date()) for x in xc.get_calendar('XNYS').sessions_window(want, reports.AHEAD + 1)][1:]
+        earn, each = reports.build(rows, day, [r[0] for r in spy], want, ahead, pace, old_earn)
+        for t, e in each.items():
+            charts[t]['E'] = e
+        say(len(earn['next']), 'reports in the next 10 days,', len(earn['done']), 'in the last 5. Option prices for', sum(e.get('xd') == want for e in earn['next'].values()), 'of', earn['asked'])
+    except Exception as e:                              # the list is worth more than the reports: it is saved anyway
+        say('Reports unavailable', type(e).__name__, e)
+    head = {'asof': want, 'since': before, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
             'spy': moved([r[0] for r in spy], [r[4] for r in spy])}
     if folder:
         os.makedirs(folder, exist_ok=True)
         json.dump({**head, 'rows': rows}, open(os.path.join(folder, 'list.json'), 'w'), separators=(',', ':'))
         json.dump(charts, open(os.path.join(folder, 'charts.json'), 'w'), separators=(',', ':'))
+        json.dump(earn, open(os.path.join(folder, 'earn.json'), 'w'), separators=(',', ':'))
     else:
-        save(rows, charts, head)
+        save(rows, charts, head, earn)
     say('saved')
 
 

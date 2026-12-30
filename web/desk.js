@@ -390,7 +390,7 @@ function calendarPage(){
     ${releasePanel(ev)}
     ${conflicts.map(t=>`<p class="warn">Verify ${esc(t)} earnings · Conflicting dates ${esc(DATA[t].co.next)} and ${esc(DATA[t].earn.next.d)}</p>`).join('')}
     ${missing.length ? '<p class="mute">Next earnings unknown · ' + missing.map(esc).join(', ') + '</p>' : ''}
-    <div class="card earnings-list"><h2>Next earnings</h2>
+    <div class="card earnings-list"><h2>Next earnings</h2><p><button class="link" onclick="go('earnings')">See the reports of the whole market →</button></p>
       ${!G ? ahead.map(reportRow).join('') || '<p class="mute">No matching dates in the next 120 days.</p>' : `<p class="mute small">Your stars and fresh breakouts come first.</p>
       ${group('Next 5 trading days · to ' + dayName(G.first), ahead.filter(e => e.d <= G.first).sort(byWatch).map(reportRow), 'No report from your stocks.')}
       ${group('The 5 days after · to ' + dayName(G.second), ahead.filter(e => e.d > G.first && e.d <= G.second).sort(byWatch).map(reportRow), 'No report from your stocks.')}

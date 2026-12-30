@@ -112,6 +112,7 @@ function simpleToday(){
   return `<div class="col full today"><p class="date-line">${dayName(TODAY)} · prices from ${shortDay(saved)}</p>
     <div class="two"><div class="main-col">${answerBox()}${setupNudge()}
     ${cards ? `<h2>Your trades</h2>${cards}` : ''}
+    ${starCard()}
     ${earlyCard()}
     ${wait.length ? `<h2>Almost ready</h2><div class="list">${wait.slice(0, 5).map(([t, x]) => stockLine(t, x)).join('')}</div>` : ''}
     </div><div class="side-col"><h2>Coming up</h2><div class="list">${soonList.map(e => `<button class="row-link" onclick="go('${e.go || 'calendar'}')"><span><b>${esc(e.t)}</b><small>${e.sub}${e.n > 1 ? ` · ${e.n} reports` : ''}</small></span><small class="when">${esc(e.when)}</small></button>`).join('') || '<p class="mute">Nothing big in the next days.</p>'}</div>
