@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import datetime as dt
 import gzip
 import io
 import json
@@ -133,6 +134,25 @@ class Loading(unittest.TestCase):
             for _ in range(3):
                 p.wait()
         self.assertEqual([round(w, 3) for w in waits], [0, round(60 / 190, 3), round(120 / 190, 3)])
+
+    def test_a_stock_yahoo_forgets_stays_for_two_weeks(self):
+        line = lambda n, cap=500, **k: {'n': n, 'cap': cap, 'rep': None, 'sec': 'Energy', 'ind': 'Oil', **k}
+        last = {'AAA': line('A', p=9.0), 'BBB': line('B', p=9.0, miss='2026-12-20'), 'CCC': line('C', p=9.0, miss='2026-12-10'), 'DDD': line('D', p=2.5), 'EEE': line('E', p=9.0)}
+        got = scan.steady({'EEE': line('E', None)}, last, dt.date(2026, 12, 30))
+        self.assertEqual({t: x.get('miss') for t, x in got.items()}, {'EEE': None, 'AAA': '2026-12-30', 'BBB': '2026-12-20'})
+        self.assertEqual((got['EEE']['cap'], got['AAA']['ind'], 'p' in got['AAA']), (500, 'Oil', False))
+
+    def test_a_bond_of_a_listed_company_is_left_out(self):
+        line = lambda n, cap: {'n': n, 'cap': cap, 'rep': None, 'sec': None, 'ind': None}
+        got = scan.steady({'NAVI': line('Navient', 900), 'JSM': line('Navient', None), 'KOF': line('Coca-Cola FEMSA', None)}, {}, dt.date(2026, 12, 30))
+        self.assertEqual(sorted(got), ['KOF', 'NAVI'])
+
+    def test_preferred_shares_are_not_asked_for(self):
+        quote = lambda t: {'symbol': t, 'quoteType': 'EQUITY', 'longName': t, 'marketCap': 5e8}
+        names = ['AGNC', 'AGNCM', 'VLYPP', 'GOOGL', 'CMCSA', 'FWONK', 'BRK-B', 'BAC-PL']
+        with mock.patch('yfinance.screen', return_value={'total': 8, 'quotes': [quote(t) for t in names]}):
+            got = scan.stock_list({t: ('Energy', 'Oil') for t in ('AGNC', 'GOOGL', 'CMCSA', 'FWONK', 'BRK.B')})
+        self.assertEqual(sorted(got), ['AGNC', 'BRK.B', 'CMCSA', 'FWONK', 'GOOGL'])
 
     def test_a_saved_close_is_not_scanned_again(self):
         with mock.patch('sessions.completed_session', return_value='2026-12-29'), mock.patch('daily.db', return_value=[{'data': {'asof': '2026-12-29'}}]) as db, \

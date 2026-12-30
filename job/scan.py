@@ -61,7 +61,8 @@ def stock_list(old=None):
     stocks = {}
     for q in ask():
         t = q['symbol']
-        if q.get('quoteType') != 'EQUITY' or not re.fullmatch(r'[A-Z]{1,5}(-[A-C])?', t):    # no preferred shares, units or warrants
+        # No preferred shares, units or warrants. Five letters with M to P at the end is Nasdaq's sign for a preferred share.
+        if q.get('quoteType') != 'EQUITY' or not re.fullmatch(r'(?![A-Z]{4}[M-P]$)[A-Z]{1,5}(-[A-C])?', t):
             continue
         at = q.get('earningsTimestampStart') or q.get('earningsTimestamp')
         stocks[t.replace('-', '.')] = {'n': q.get('longName') or q.get('shortName') or t, 'cap': round(q['marketCap'] / 1e6) if q.get('marketCap') else None,
@@ -76,6 +77,18 @@ def stock_list(old=None):
     for t, x in stocks.items():
         x['sec'], x['ind'] = old.get(t) or (None, None)
     return {t: x for t, x in stocks.items() if x['ind'] != 'Shell Companies'}     # empty companies that wait for a merger
+
+
+def steady(stocks, rows, today):
+    """Yahoo leaves some stocks or their size out on some days. The last saved list fills the hole, for two weeks at most.
+    A line without a size and with the name of another stock is a bond or a preferred share of that company, so it goes."""
+    for t, r in rows.items():
+        if t in stocks:
+            stocks[t]['cap'] = stocks[t]['cap'] or r.get('cap')
+        elif r.get('miss', str(today)) >= str(today - dt.timedelta(days=14)) and r['p'] >= MIN_PRICE:
+            stocks[t] = {**{k: r.get(k) for k in ('n', 'cap', 'rep', 'sec', 'ind')}, 'miss': r.get('miss', str(today))}
+    names = {x['n'] for x in stocks.values() if x['cap']}
+    return {t: x for t, x in stocks.items() if x['cap'] or x['n'] not in names}
 
 
 # ---------- prices ----------
@@ -267,8 +280,11 @@ def main():
         old = got[0]['data'] if got else {}
         if '--auto' in sys.argv and old.get('asof') == want:
             return say(f'The close of {want} is already saved.')
-    stocks = stock_list({t: (r['sec'], r['ind']) for t, r in (old.get('rows') or {}).items() if r.get('sec')})
-    say(len(stocks), 'stocks to scan')
+    last = old.get('rows') or {}
+    stocks = stock_list({t: (r['sec'], r['ind']) for t, r in last.items() if r.get('sec')})
+    say(len(stocks), 'stocks from Yahoo,', sum(not x['cap'] for x in stocks.values()), 'without a size')
+    stocks = steady(stocks, last, dt.date.fromisoformat(want))
+    say(len(stocks), 'stocks to scan,', sum('miss' in x for x in stocks.values()), 'kept from the last list')
     # Free prices may not be younger than 15 minutes.
     end = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=16)).strftime('%Y-%m-%dT%H:%M:%SZ')
     ago = lambda years: str(dt.date.today() - dt.timedelta(days=round(365.25 * years)))
