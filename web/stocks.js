@@ -203,7 +203,7 @@ function filterPanel(){
 function simpleStocks(){
   const views = TICK.map(t => [t, setupView(t)]), cols = shownCols(), easy = easyView(), on = filtersOn(), at = window.__PULSE?.at;
   const chip = (on, act, label, extra = '') => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" ${extra} onclick="${act}">${label}</button>`;
-  return `<div class="col full stocks-page"><div class="st-top"><h1>Stocks</h1><input class="field sc-find" id="stock-find" type="search" placeholder="Find or add a stock" aria-label="Find or add a stock" value="${esc(stockFind)}" oninput="stockFind=this.value;drawStocks()"></div>
+  return `<div class="col full stocks-page"><div class="st-top"><h1>Stocks</h1>${stockSwitch('stocks')}<input class="field sc-find" id="stock-find" type="search" placeholder="Find or add a stock" aria-label="Find or add a stock" value="${esc(stockFind)}" oninput="stockFind=this.value;drawStocks()"></div>
     <div class="st-top"><div class="sc-chips st-quick" role="group" aria-label="Show">${Object.keys(QUICK).map(k => chip(stockFilter === k, `pickQuick('${k}')`, `${k} <span>${views.filter(([t, x]) => quick(k, t, x)).length}</span>`, k === '★' ? 'aria-label="My stars"' : '')).join('')}</div>
       <div class="sc-chips st-view"><button class="filter-toggle ${on ? 'on' : ''}" aria-expanded="${stockPanel}" onclick="stockPanel=!stockPanel;render()">Filters${on ? ` ${on}` : ''} ${stockPanel ? '▴' : '▾'}</button><span role="group" aria-label="View">${chip(easy, "pickCols('easy')", 'Easy view')}${chip(!easy, 'pickCols(colGroup())', 'Table')}</span></div></div>
     ${stockPanel ? filterPanel() : ''}

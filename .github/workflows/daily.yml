@@ -64,3 +64,17 @@ jobs:
         env:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
+
+  # The whole-market scan has its own workflow, so a slow scan never keeps a stock you just added waiting.
+  start-scan:
+    needs: run
+    if: >-
+      always() && github.event.schedule != '7 * * * *' && !inputs.iv_only && !inputs.new_only && !inputs.add
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run scan.yml -R "$GITHUB_REPOSITORY" --ref main -f auto=true
+        env:
+          GH_TOKEN: ${{ github.token }}

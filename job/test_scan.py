@@ -1,0 +1,153 @@
+import base64
+import contextlib
+import gzip
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+import scan
+
+
+def days(closes, start=0, volume=1000):
+    """One row per weekday from Jan 6, 2025: high and low are 1 away from the close."""
+    import datetime as dt
+    out, d = [], dt.date(2025, 1, 6) + dt.timedelta(days=start)
+    for c in closes:
+        while d.weekday() > 4:
+            d += dt.timedelta(days=1)
+        out.append([str(d), c, c + 1, c - 1, c, volume])
+        d += dt.timedelta(days=1)
+    return out
+
+
+def wave(n, low=90, high=100, step=10):
+    """Up and down between two prices, so both get touched many times."""
+    return [low + (high - low) * (1 - abs((i % (2 * step)) / step - 1)) for i in range(n)]
+
+
+INFO = {'n': 'Test', 'cap': 5000, 'rep': None, 'sec': 'Energy', 'ind': 'Oil'}
+
+
+class Reading(unittest.TestCase):
+    def cols(self, closes):
+        return map(list, zip(*days(closes)))
+
+    def test_under_the_ceiling_is_near(self):
+        d, o, h, l, c, v = self.cols(wave(209))                     # ends at 98, the ceiling is 101
+        x = scan.read(d, h, l, c, v, len(c))
+        self.assertNotIn('brk', x)
+        self.assertEqual(x['near']['k'], 'flat')
+        self.assertGreaterEqual(x['near']['n'], 3)
+        self.assertAlmostEqual(x['near']['lv'], 101, delta=.5)
+
+    def test_close_over_the_ceiling_is_a_breakout_then_confirmed(self):
+        up = wave(200) + [97, 99, 104]
+        d, o, h, l, c, v = self.cols(up)
+        b = scan.read(d, h, l, c, v, len(c))['brk']
+        self.assertEqual((b['s'], b['d'], b['conf']), ('breakout', d[-1], None))
+        d, o, h, l, c, v = self.cols(up + [106])                    # over the breakout day's high, 105
+        b = scan.read(d, h, l, c, v, len(c))['brk']
+        self.assertEqual((b['s'], b['d'], b['conf']), ('confirmed', d[-2], d[-1]))
+
+    def test_confirmed_leaves_the_list_after_7_days(self):
+        up = wave(200) + [97, 99, 104, 106]
+        for n, there in ((7, True), (8, False)):
+            d, o, h, l, c, v = self.cols(up + [106] * n)
+            self.assertEqual('brk' in scan.read(d, h, l, c, v, len(c)), there, n)
+
+    def test_an_open_week_makes_no_breakout(self):
+        d, o, h, l, c, v = self.cols(wave(200) + [97, 99, 104])
+        self.assertIn('brk', scan.read(d, h, l, c, v, len(c)))
+        self.assertNotIn('brk', scan.read(d, h, l, c, v, len(c) - 1))
+
+    def test_fell_back_is_failed(self):
+        d, o, h, l, c, v = self.cols(wave(200) + [97, 99, 104, 98])
+        x = scan.read(d, h, l, c, v, len(c))
+        self.assertNotIn('brk', x)
+        self.assertEqual((x['fail']['why'], x['fail']['end']), ('Closed back under the line', d[-1]))
+
+    def test_close_under_the_floor(self):
+        d, o, h, l, c, v = self.cols(wave(200) + [90, 86])
+        x = scan.read(d, h, l, c, v, len(c))
+        self.assertEqual((x['down']['s'], x['down']['d']), ('warning', d[-1]))
+
+
+class Rows(unittest.TestCase):
+    def test_moves_start_at_the_last_close_before(self):
+        d, c = ['2026-11-30', '2026-12-01', '2026-12-28', '2026-12-29'], [100, 110, 120, 132]
+        self.assertEqual(scan.moved(d, c, '2026-12-01'), 32.0)
+        self.assertEqual(scan.moved(d, c, '2026-12-28'), 20.0)
+        self.assertIsNone(scan.moved(d, c, '2026-01-01'))           # younger than that
+
+    def test_a_row_and_its_chart(self):
+        day = days(wave(300))
+        t, row, chart = scan.one(('TST', INFO, day, day[::5], 5.0))
+        self.assertEqual((t, row['p'], row['n']), ('TST', round(day[-1][4], 2), 'Test'))
+        json.dumps(row, allow_nan=False)
+        back = json.loads(gzip.decompress(base64.b64decode(chart['D'])))
+        self.assertEqual(len(back), scan.DAYS)
+        self.assertEqual(back[-1][:6], [int(day[-1][0].replace('-', '')), *(round(x, 2) for x in day[-1][1:5]), 1])
+        self.assertIsNotNone(back[-1][6])                           # the 200-day line has a value
+
+    def test_too_new_for_levels_still_has_a_chart(self):
+        t, row, chart = scan.one(('NEW', INFO, days(wave(60)), [], 5.0))
+        self.assertEqual((row['D'], row['W'], row['big'], row['m3']), ({}, {}, None, None))
+        self.assertEqual(scan.one(('NEW', INFO, days(wave(10)), [], 5.0)), ('NEW', None, None))
+
+    def test_highest_close(self):
+        up = list(range(100, 200))
+        self.assertEqual(scan.one(('A', INFO, days(up), [], 0))[1]['top'], 99)          # never higher before
+        self.assertEqual(scan.one(('A', INFO, days(up + [250, 199.5]), [], 0))[1]['top'], 0)
+
+    def test_signs(self):
+        r = {'up': True, 'big': 4, 'wup': False, 'm3': 9, 'top': 60, 'D': {'brk': {'vol': 1.5}, 'near': {'n': 2}}}
+        self.assertEqual(scan.signs(r, 5), ['trend', 'spy', 'vol', 'top'])
+        self.assertEqual(scan.signs({'up': False, 'big': None, 'wup': None, 'm3': None, 'top': 0, 'D': {}}, 5), [])
+
+
+class Loading(unittest.TestCase):
+    def test_all_pages_of_all_stocks(self):
+        bar = lambda day: {'t': day + 'T05:00:00Z', 'o': 1, 'h': 2, 'l': .5, 'c': 1.5, 'v': 10}
+        pages = {None: {'bars': {'A': [bar('2026-12-28')]}, 'next_page_token': 'x'}, 'x': {'bars': {'A': [bar('2026-12-29')], 'B': [bar('2026-12-29')]}, 'next_page_token': None}}
+        asked = []
+
+        def answer(req, timeout):
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(req.full_url).query)
+            asked.append(q)
+            r = mock.MagicMock()
+            r.__enter__.return_value = r
+            r.headers, r.read.return_value = {}, json.dumps(pages[q.get('page_token', [None])[0]]).encode()
+            return r
+        with mock.patch.object(scan, 'urlopen', answer), mock.patch.dict(os.environ, {'APCA_API_KEY_ID': 'a', 'APCA_API_SECRET_KEY': 'b'}), mock.patch.object(scan.Pace, 'wait'):
+            got = scan.prices(['A', 'B'], '1Day', '2026-01-01', '2026-12-29T22:00:00Z', scan.Pace())
+        self.assertEqual({t: [r[0] for r in rows] for t, rows in got.items()}, {'A': ['2026-12-28', '2026-12-29'], 'B': ['2026-12-29']})
+        self.assertEqual((asked[0]['adjustment'], asked[0]['feed']), (['split'], ['sip']))
+
+    def test_the_pace_keeps_calls_apart(self):
+        waits, clock = [], [100.0]
+        with mock.patch.object(scan.time, 'monotonic', lambda: clock[0]), mock.patch.object(scan.time, 'sleep', waits.append):
+            p = scan.Pace()
+            for _ in range(3):
+                p.wait()
+        self.assertEqual([round(w, 3) for w in waits], [0, round(60 / 190, 3), round(120 / 190, 3)])
+
+    def test_a_saved_close_is_not_scanned_again(self):
+        with mock.patch('sessions.completed_session', return_value='2026-12-29'), mock.patch('daily.db', return_value=[{'data': {'asof': '2026-12-29'}}]) as db, \
+                mock.patch.object(scan, 'stock_list') as ask, mock.patch.object(scan.sys, 'argv', ['scan.py', '--auto']), contextlib.redirect_stdout(io.StringIO()):
+            scan.main()
+        ask.assert_not_called()
+        self.assertEqual(db.call_count, 1)
+
+    def test_charts_are_saved_before_the_list(self):
+        calls = []
+        with mock.patch('daily.db', side_effect=lambda path, body=None, prefer=None, method=None: calls.append((path, body, method))):
+            scan.save({'A': {}}, {f'T{i}': {'D': '', 'W': ''} for i in range(201)}, {'asof': '2026-12-29'})
+        self.assertEqual([len(b) if b else None for _, b, _ in calls], [200, 1, 1, None])
+        self.assertEqual((calls[2][1][0]['ticker'], calls[2][1][0]['data']['asof'], calls[3][2]), ('_list', '2026-12-29', 'DELETE'))
+
+
+if __name__ == '__main__':
+    unittest.main()

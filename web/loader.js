@@ -90,6 +90,12 @@
     window.__save = accountSaver(sb, alert);
     const list$ = listActions(sb, owner, window);
     [window.__add, window.__remove, window.__check, window.__keep] = [list$.add, list$.remove, list$.check, list$.keep];
+    // The whole-market scan (job/scan.py): the list, or the chart of one stock. Loaded only when its page asks.
+    window.__scan = async key => {
+      const { data, error } = await sb.from('scan').select('data').eq('ticker', key).maybeSingle();
+      if (error) throw error;
+      return data?.data || null;
+    };
     $('out').hidden = false;
     $('out').onclick = async () => {
       if (window.__journalBusy) return alert('Wait for your journal to finish saving.');
