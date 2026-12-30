@@ -137,7 +137,7 @@ class Loading(unittest.TestCase):
 
     def test_a_stock_yahoo_forgets_stays_for_two_weeks(self):
         line = lambda n, cap=500, **k: {'n': n, 'cap': cap, 'rep': None, 'sec': 'Energy', 'ind': 'Oil', **k}
-        last = {'AAA': line('A', p=9.0), 'BBB': line('B', p=9.0, miss='2026-12-20'), 'CCC': line('C', p=9.0, miss='2026-12-10'), 'DDD': line('D', p=2.5), 'EEE': line('E', p=9.0)}
+        last = {'AAA': line('A', p=9.0), 'BBB': line('B', p=9.0, miss='2026-12-20'), 'CCC': line('C', p=9.0, miss='2026-12-10'), 'DDD': line('D', p=2.5), 'AIRTP': line('F', p=9.0), 'EEE': line('E', p=9.0)}
         got = scan.steady({'EEE': line('E', None)}, last, dt.date(2026, 12, 30))
         self.assertEqual({t: x.get('miss') for t, x in got.items()}, {'EEE': None, 'AAA': '2026-12-30', 'BBB': '2026-12-20'})
         self.assertEqual((got['EEE']['cap'], got['AAA']['ind'], 'p' in got['AAA']), (500, 'Oil', False))

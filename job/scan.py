@@ -35,6 +35,10 @@ PER_CALL, CALLS_A_MINUTE = 100, 190     # Alpaca's free plan allows 200 calls a 
 
 
 # ---------- which stocks ----------
+# No preferred shares, units or warrants. Five letters with M to P at the end is Nasdaq's sign for a preferred share.
+COMMON = re.compile(r'(?![A-Z]{4}[M-P]$)[A-Z]{1,5}(\.[A-C])?')
+
+
 def stock_list(old=None):
     """{ticker: name, size, sector, group, next report} from Yahoo's stock finder. The groups (145 questions) are asked once
     a week; on other days only the numbers are new and the group comes from the last list."""
@@ -61,8 +65,7 @@ def stock_list(old=None):
     stocks = {}
     for q in ask():
         t = q['symbol']
-        # No preferred shares, units or warrants. Five letters with M to P at the end is Nasdaq's sign for a preferred share.
-        if q.get('quoteType') != 'EQUITY' or not re.fullmatch(r'(?![A-Z]{4}[M-P]$)[A-Z]{1,5}(-[A-C])?', t):
+        if q.get('quoteType') != 'EQUITY' or not COMMON.fullmatch(t.replace('-', '.')):
             continue
         at = q.get('earningsTimestampStart') or q.get('earningsTimestamp')
         stocks[t.replace('-', '.')] = {'n': q.get('longName') or q.get('shortName') or t, 'cap': round(q['marketCap'] / 1e6) if q.get('marketCap') else None,
@@ -85,7 +88,7 @@ def steady(stocks, rows, today):
     for t, r in rows.items():
         if t in stocks:
             stocks[t]['cap'] = stocks[t]['cap'] or r.get('cap')
-        elif r.get('miss', str(today)) >= str(today - dt.timedelta(days=14)) and r['p'] >= MIN_PRICE:
+        elif r.get('miss', str(today)) >= str(today - dt.timedelta(days=14)) and r['p'] >= MIN_PRICE and COMMON.fullmatch(t):
             stocks[t] = {**{k: r.get(k) for k in ('n', 'cap', 'rep', 'sec', 'ind')}, 'miss': r.get('miss', str(today))}
     names = {x['n'] for x in stocks.values() if x['cap']}
     return {t: x for t, x in stocks.items() if x['cap'] or x['n'] not in names}
