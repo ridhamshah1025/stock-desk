@@ -7,9 +7,12 @@ Local:  python scan.py --to DIR   (writes list.json and one chart per stock ther
 Saved in the table `scan`: one row "_list" with a short line per stock, and one row per stock with its chart.
 """
 import base64
+import bisect
+import calendar
 import datetime as dt
 import gzip
 import json
+import math
 import os
 import re
 import statistics
@@ -32,6 +35,10 @@ MIN_BARS, MIN_WEEKS = 120, 40           # fewer than this: too new for levels, t
 DAYS, WEEKS = 250, 200                  # candles the page gets
 NEW_HIGH = 60                           # the highest close in this many trading days, about 3 months
 PER_CALL, CALLS_A_MINUTE = 100, 190     # Alpaca's free plan allows 200 calls a minute
+JUMP = 1.6                              # a price that is 1.6 times the last close or more (or the other way): ask a second source
+HOLE = 30                               # no trade for this many days: the prices before it belong to an older company
+QUIET = 4                               # a big jump with less than 4 times the normal trading was not made by news
+THIN = 500_000                          # fewer dollars traded a day than this: nobody could really buy it at that price
 
 
 # ---------- which stocks ----------
@@ -108,13 +115,14 @@ class Pace:
 
 
 def prices(symbols, frame, start, end, pace):
-    """{ticker: [[day, open, high, low, close, volume], ...]} for many stocks, prices corrected for splits."""
+    """{ticker: [[day, open, high, low, close, volume], ...]} for many stocks, corrected for splits and for companies that
+    gave a part of themselves away as new shares (a spin-off)."""
     head = {'APCA-API-KEY-ID': os.environ['APCA_API_KEY_ID'], 'APCA-API-SECRET-KEY': os.environ['APCA_API_SECRET_KEY'],
             'Accept-Encoding': 'gzip'}
 
     def load(chunk):
         out, q = {}, {'symbols': ','.join(chunk), 'timeframe': frame, 'start': start, 'end': end, 'limit': 10000,
-                      'adjustment': 'split', 'feed': 'sip'}
+                      'adjustment': 'split,spin-off', 'feed': 'sip'}
         while True:
             for retry in range(5):
                 pace.wait()
@@ -141,11 +149,55 @@ def prices(symbols, frame, start, end, pace):
     return out
 
 
+def jumps(rows):
+    """{day: how many times the last close} for each day with a very big move, over night or in the whole day."""
+    big = lambda x: not 1 / JUMP < x < JUMP
+    return {b[0]: b[4] / a[4] for a, b in zip(rows, rows[1:]) if big(b[1] / a[4]) or big(b[4] / a[4])}
+
+
+def wild(rows, on):
+    """How much the price jumped on these days, all together."""
+    return sum(abs(math.log(b[4] / a[4])) for a, b in zip(rows, rows[1:]) if b[0] in on)
+
+
+def newest(rows):
+    """Only the prices after the last long hole. A ticker can get a new owner, and the old prices are not its own."""
+    at = [i for i in range(1, len(rows)) if (dt.date.fromisoformat(rows[i][0]) - dt.date.fromisoformat(rows[i - 1][0])).days > HOLE]
+    return rows[at[-1]:] if at else rows
+
+
+def same_shares(rows):
+    """Only the prices after the last quiet jump. News makes people trade 4 times as much or more, often 20 times. A price that
+    jumps on an almost normal day means new shares in place of the old ones, and the old prices say nothing about them."""
+    at = [i for i in range(1, len(rows)) if not 1 / JUMP < rows[i][1] / rows[i - 1][4] < JUMP
+          and rows[i][5] < QUIET * statistics.median(r[5] for r in rows[max(0, i - 20):i])]
+    return rows[at[-1]:] if at else rows
+
+
+def clean(day, week):
+    """Days and weeks of each stock, from its own shares only."""
+    week = {t: newest(rows) for t, rows in week.items()}
+    for t, rows in day.items():
+        day[t] = same_shares(newest(rows))
+        if len(day[t]) < len(rows):
+            week[t] = [r for r in week.get(t, []) if r[0] >= day[t][0][0]]
+    return day, week
+
+
+def last_week(day, week):
+    """The newest week, made from its days. Alpaca's own one already holds today when the scan runs while the market is open."""
+    for t, rows in week.items():
+        ds = [r for r in day.get(t, []) if rows and r[0] >= rows[-1][0]]
+        rows[-1:] = [[rows[-1][0], ds[0][1], max(r[2] for r in ds), min(r[3] for r in ds), ds[-1][4], sum(r[5] for r in ds)]] if ds else []
+
+
 def fill(day, week, want):
-    """Alpaca starts again at zero when a stock moves to another exchange. Yahoo keeps the old prices, so ask it about every
-    stock that looks younger than a year, and use its prices when they go further back."""
+    """Yahoo is the second source, for two things. Alpaca starts again at zero when a stock moves to another exchange, so ask
+    about every stock that looks younger than a year. And shares can be exchanged, 2 old ones for 1 new one: Alpaca then shows
+    a jump that nobody earned, so ask about every big jump too. Yahoo wins when it goes further back or jumps less."""
     import yfinance as yf
-    names = [t for t, rows in day.items() if len(rows) < DAYS]
+    big = {t: jumps(rows) for t, rows in day.items()}
+    names = [t for t, rows in day.items() if len(rows) < DAYS or big[t]]
     if not names:
         return 0
     got, n = yf.download([t.replace('.', '-') for t in names], period='5y', interval='1d', auto_adjust=False, progress=False, threads=4, group_by='ticker'), 0
@@ -155,8 +207,12 @@ def fill(day, week, want):
         except KeyError:
             continue
         rows = [[str(i)[:10], *(round(float(r[k]), 4) for k in ('Open', 'High', 'Low', 'Close')), int(r['Volume'] or 0)] for i, r in x.iterrows()]
-        rows = [r for r in rows if r[0] <= want]
-        if len(rows) > len(day[t]) + 20 and rows[-1][0] == day[t][-1][0]:
+        rows = [r for r in rows if r[0] <= want and min(r[1:5]) > 0]
+        if not rows or rows[-1][0] != day[t][-1][0]:
+            continue
+        both = {r[0] for r in rows[1:]} & {r[0] for r in day[t][1:]} & {*big[t], *jumps(rows)}
+        less = wild(day[t], both) - wild(rows, both)            # over 0: Yahoo jumps less
+        if less > .15 or len(rows) > len(day[t]) + 20 and less > -.15:
             week[t] = [[b['d'], *(b[k] for k in 'ohlcv')] for b in week_bars(*map(list, zip(*rows)))]
             day[t] = rows[-530:]
             n += 1
@@ -196,10 +252,23 @@ def read(d, h, l, c, v, live):
     return out
 
 
-def moved(d, c, first):
-    """Change in % since the last close before `first` (a date). None when the stock is younger than that."""
-    k = next((i for i, x in enumerate(d) if x >= first), None)
-    return round((c[-1] / c[k - 1] - 1) * 100, 1) if k else None
+def starts(today):
+    """Where 1 week, 1 month and 1 year begin: the same day a week, a month and a year ago (or the last day of that month)."""
+    y, m = divmod(today.year * 12 + today.month - 2, 12)
+    back = lambda y, m: dt.date(y, m, min(today.day, calendar.monthrange(y, m)[1]))
+    return {'wk': today - dt.timedelta(days=7), 'mo': back(y, m + 1), 'yr': back(today.year - 1, today.month)}
+
+
+def moved(d, c, v=None):
+    """{'wk', 'mo', 'yr'}: change in % since the last close on that day or before it. None when the stock is younger than that.
+    With `v` (shares traded): the year is also None when almost nobody traded the stock back then."""
+    out = {}
+    for k, day in starts(dt.date.fromisoformat(d[-1])).items():
+        i = bisect.bisect_right(d, str(day)) - 1
+        out[k] = round((c[-1] / c[i] - 1) * 100, 1) if i >= 0 else None
+        if k == 'yr' and v and i >= 0 and statistics.median(a * b for a, b in zip(c[max(0, i - 9):i + 11], v[max(0, i - 9):i + 11])) < THIN:
+            out[k] = None
+    return out
 
 
 def pack(rows):
@@ -216,9 +285,8 @@ def one(job):
         return t, None, None
     d, o, h, l, c, v = map(list, zip(*day))
     e8, e21, e200 = ema(c, 8), ema(c, 21), slow_ema(c, 200)
-    today, last = dt.date.fromisoformat(d[-1]), d[-1]
-    row = {**info, 'p': round(c[-1], 2), 'day': round((c[-1] / c[-2] - 1) * 100, 1),
-           'wk': moved(d, c, str(today - dt.timedelta(days=today.weekday()))), 'mo': moved(d, c, last[:8] + '01'), 'yr': moved(d, c, last[:5] + '01-01'),
+    last = d[-1]
+    row = {**info, 'p': round(c[-1], 2), 'day': round((c[-1] / c[-2] - 1) * 100, 1), **moved(d, c, v),
            'dv': round(statistics.median(a * b for a, b in zip(c[-20:], v[-20:])) / 1e6, 1),
            'up': bool(e8[-1] and e21[-1] and e8[-1] > e21[-1]), 'big': round((c[-1] / e200[-1] - 1) * 100, 1) if e200[-1] else None,
            'rsi': round(rsi14(c)[-1] or 0), 'top': next((i for i in range(1, min(len(c), 251)) if c[-1 - i] > c[-1]), min(len(c), 251)) - 1, 'm3': round((c[-1] / c[-64] - 1) * 100, 1) if len(c) > 64 else None, 'D': {}, 'W': {}}
@@ -295,7 +363,10 @@ def main():
     with ThreadPoolExecutor(2) as ex:
         day, week = ex.map(lambda x: prices(names, *x, end, pace), [('1Day', ago(2.1)), ('1Week', ago(5))])
     day = {t: [r for r in rows if r[0] <= want] for t, rows in day.items()}
-    say('older prices from Yahoo for', fill(day, week, want), 'stocks')
+    last_week(day, week)
+    day, week = clean({t: rows for t, rows in day.items() if rows}, week)
+    say('older or better prices from Yahoo for', fill(day, week, want), 'stocks')
+    day, week = clean(day, week)
     say('prices loaded', sum(map(len, day.values())), 'days', sum(map(len, week.values())), 'weeks')
     spy = day['SPY']
     if spy[-1][0] != want:
@@ -304,8 +375,8 @@ def main():
     say(len(rows), 'stocks scanned')
     if len(rows) < .8 * len(stocks):
         raise SystemExit(f'Only {len(rows)} of {len(stocks)} stocks have prices for {want}. Nothing saved.')
-    head = {'asof': want, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'spy': {k: moved([r[0] for r in spy], [r[4] for r in spy], first) for k, first in
-            (('wk', str(dt.date.fromisoformat(want) - dt.timedelta(days=dt.date.fromisoformat(want).weekday()))), ('mo', want[:8] + '01'), ('yr', want[:5] + '01-01'))}}
+    head = {'asof': want, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
+            'spy': moved([r[0] for r in spy], [r[4] for r in spy])}
     if folder:
         os.makedirs(folder, exist_ok=True)
         json.dump({**head, 'rows': rows}, open(os.path.join(folder, 'list.json'), 'w'), separators=(',', ':'))

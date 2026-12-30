@@ -76,11 +76,21 @@ class Reading(unittest.TestCase):
 
 
 class Rows(unittest.TestCase):
-    def test_moves_start_at_the_last_close_before(self):
-        d, c = ['2026-11-30', '2026-12-01', '2026-12-28', '2026-12-29'], [100, 110, 120, 132]
-        self.assertEqual(scan.moved(d, c, '2026-12-01'), 32.0)
-        self.assertEqual(scan.moved(d, c, '2026-12-28'), 20.0)
-        self.assertIsNone(scan.moved(d, c, '2026-01-01'))           # younger than that
+    def test_moves_of_a_week_a_month_and_a_year(self):
+        d, c = ['2025-12-26', '2025-12-30', '2026-11-27', '2026-12-22', '2026-12-29'], [66, 90, 110, 120, 132]
+        self.assertEqual(scan.moved(d, c), {'wk': 10.0, 'mo': 20.0, 'yr': 100.0})
+        self.assertEqual(scan.moved(d[2:], c[2:]), {'wk': 10.0, 'mo': 20.0, 'yr': None})        # younger than a year
+
+    def test_moves_from_the_last_day_of_a_short_month(self):
+        self.assertEqual([str(x) for x in scan.starts(dt.date(2028, 3, 31)).values()], ['2028-03-24', '2028-02-29', '2027-03-31'])
+        self.assertEqual([str(x) for x in scan.starts(dt.date(2027, 1, 4)).values()], ['2026-12-28', '2026-12-04', '2026-01-04'])
+        self.assertEqual(str(scan.starts(dt.date(2028, 2, 29))['yr']), '2027-02-28')
+
+    def test_no_year_for_a_stock_nobody_traded_then(self):
+        day = days([10] * 300)
+        d, c = [r[0] for r in day], [r[4] for r in day]
+        self.assertEqual(scan.moved(d, c, [1_000_000] * 300)['yr'], 0)
+        self.assertIsNone(scan.moved(d, c, [1_000] * 100 + [1_000_000] * 200)['yr'])
 
     def test_a_row_and_its_chart(self):
         day = days(wave(300))
@@ -125,7 +135,49 @@ class Loading(unittest.TestCase):
         with mock.patch.object(scan, 'urlopen', answer), mock.patch.dict(os.environ, {'APCA_API_KEY_ID': 'a', 'APCA_API_SECRET_KEY': 'b'}), mock.patch.object(scan.Pace, 'wait'):
             got = scan.prices(['A', 'B'], '1Day', '2026-01-01', '2026-12-29T22:00:00Z', scan.Pace())
         self.assertEqual({t: [r[0] for r in rows] for t, rows in got.items()}, {'A': ['2026-12-28', '2026-12-29'], 'B': ['2026-12-29']})
-        self.assertEqual((asked[0]['adjustment'], asked[0]['feed']), (['split'], ['sip']))
+        self.assertEqual((asked[0]['adjustment'], asked[0]['feed']), (['split,spin-off'], ['sip']))
+
+    def filled(self, alpaca, yahoo):
+        """What is left of a stock after a look at the second source."""
+        import pandas as pd
+        names = ('Open', 'High', 'Low', 'Close', 'Volume')
+        got = pd.concat({'A': pd.DataFrame([r[1:] for r in yahoo], [pd.Timestamp(r[0]) for r in yahoo], names)}, axis=1)
+        day, week = {'A': alpaca}, {'A': []}
+        with mock.patch('yfinance.download', return_value=got) as ask:
+            n = scan.fill(day, week, alpaca[-1][0])
+        return n, day['A'], ask.called
+
+    def test_a_jump_nobody_earned_comes_from_yahoo(self):
+        swap, right = days([50] * 200 + [100] * 100), days([100] * 300)      # 2 old shares became 1 new share
+        self.assertEqual(self.filled(swap, right)[:2], (1, right))
+        self.assertEqual(self.filled(right, swap), (0, right, False))        # no jump, nobody is asked
+
+    def test_a_real_jump_stays(self):
+        news = days([50] * 200 + [100] * 100)
+        self.assertEqual(self.filled(news, news)[:2], (0, news))
+        self.assertEqual(self.filled(news, days([5] * 200 + [100] * 100))[:2], (0, news))       # Yahoo is the wrong one here
+
+    def test_an_older_company_with_the_same_ticker_is_cut_off(self):
+        old, new = days([.04] * 30), days([20] * 50, start=300)
+        self.assertEqual(scan.newest(old + new), new)
+        self.assertEqual(scan.newest(new), new)
+        weeks = [r for r in old + new if dt.date.fromisoformat(r[0]).weekday() == 0]
+        day, week = scan.clean({'A': old + new}, {'A': weeks})
+        self.assertEqual((day['A'], week['A'][0][0] >= new[0][0]), (new, True))
+
+    def test_the_newest_week_knows_nothing_about_today(self):
+        day = {'A': [['2026-12-28', 10, 12, 9, 11, 5], ['2026-12-29', 11, 13, 10, 12, 6]], 'B': [['2026-12-24', 1, 1, 1, 1, 1]]}
+        old = ['2026-12-21', 8, 9, 7, 8, 9]
+        week = {'A': [old, ['2026-12-28', 10, 99, 1, 50, 999]], 'B': [old, ['2026-12-28', 1, 2, 1, 2, 3]], 'C': []}
+        scan.last_week(day, week)
+        self.assertEqual(week, {'A': [old, ['2026-12-28', 10, 13, 9, 12, 11]], 'B': [old], 'C': []})
+
+    def test_new_shares_start_a_new_history(self):
+        old, new = days([26] * 60), days([7] * 40, start=84)
+        self.assertEqual(old[-1][0] < new[0][0], True)
+        self.assertEqual(scan.same_shares(old + new), new)                   # normal trading: the shares were exchanged
+        news = [new[0][:5] + [30_000], *new[1:]]
+        self.assertEqual(scan.same_shares(old + news), old + news)           # 30 times the trading: real news, all prices stay
 
     def test_the_pace_keeps_calls_apart(self):
         waits, clock = [], [100.0]

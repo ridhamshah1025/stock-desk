@@ -379,3 +379,33 @@ dialog .primary{width:100%;margin-top:6px}dialog button[type=button]{width:100%;
   .switch{width:100%}.switch button{flex:1}
 }
 @media(max-width:359px){.scan-table table{font-size:13px}.scan-table td small{font-size:11.5px}.scan-table .st-name small{max-width:62px}.scan-page .line-sort{font-size:0}.scan-page .st-view select{font-size:14px}.scan-tabs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.scan-tabs button{font-size:13.5px}}
+
+/* ---------- best stocks and groups ---------- */
+.best-bar{align-items:center}.best-bar p{margin:0;font-size:15px}.best-bar .st-view{gap:12px}
+.best-two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:18px;align-items:start}.best-two .card{margin:0}.best-two+.fold{margin-top:18px}
+.best-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 14px 2px;min-height:50px;box-sizing:border-box}.best-head h2{font-size:18px;margin:0;letter-spacing:-.3px}.best-head p{margin:0}
+.best-head .sc-chips{margin:0 0 0 auto;align-items:center}.best-head .sc-chips button{min-height:34px;padding:5px 10px;font-size:13.5px}.best-head select{width:auto;max-width:118px;min-height:34px;padding:5px 8px;font-size:13.5px}
+.best-group{border-radius:999px;background:color-mix(in srgb,var(--blue) 12%,var(--card));border-color:transparent;color:var(--blue);font-size:13.5px;min-height:32px;padding:4px 12px}
+.best-table table{width:100%;table-layout:fixed}.best-table :is(th,td):first-child{position:static;box-shadow:none;padding-left:14px}.best-table th{position:static}
+.best-table th button{border:0;background:none;padding:4px 0;min-height:30px;font:inherit;color:inherit}.best-table th.is-time button{color:var(--ink);font-weight:700}
+.best-table :is(.c-wk,.c-mo,.c-yr){width:84px;white-space:nowrap}.best-table .is-time{width:104px}.best-table td.is-time{font-weight:650}
+.best-table :is(th,td){padding-block:3px;height:44px;box-sizing:border-box}.best-table td{height:48px}
+.best-table .c-price{width:88px}.best-table .c-now{width:148px;text-align:left;padding-left:14px}
+.best-table .c-now .trend{font-size:12.5px;padding:1px 8px;white-space:nowrap}.trend.level{color:var(--blue);background:color-mix(in srgb,var(--blue) 13%,var(--card))}
+.best-table tbody tr{cursor:pointer}.best-table tbody tr:not(.is-picked):is(:hover,:focus-within) td{background:color-mix(in srgb,var(--grid) 55%,var(--card))}.best-table tbody tr.is-picked td{background:color-mix(in srgb,var(--blue) 11%,var(--card))}
+.best-name{display:flex;gap:10px;align-items:center}.best-name>i{font-style:normal;color:var(--mute);width:20px;flex:none;text-align:right;font-size:13px}.best-name>span{min-width:0;flex:1}
+.best-name .link{display:block;max-width:100%;min-height:0;padding:0;color:var(--ink);font-weight:650;font-size:14.5px;text-align:left;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#best-stocks .best-name .link{display:inline-block}
+.best-name small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:block;height:4px;border-radius:2px;background:var(--grid);margin-top:4px;overflow:hidden}.bar i{display:block;height:100%;border-radius:2px;background:var(--up)}.bad .bar i{background:var(--dn)}
+.best-table .best-more{margin:0;padding:4px 14px;border-top:1px solid var(--line)}.best-none{padding:0 14px 14px}
+@media(max-width:1279px){.best-table .c-price{display:none}}
+@media(max-width:1119px){.best-table :is(.c-wk,.c-mo,.c-yr){width:72px}.best-table .is-time{width:86px}}
+@media(max-width:999px){.best-two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){
+  .best-page .best-bar .st-view{display:grid;grid-template-columns:3fr 2.4fr;gap:8px;overflow:visible}.best-page .st-view>span button{flex:1;padding-inline:4px;font-size:14px;white-space:nowrap}.best-page .best-head .sc-chips{margin:0 0 4px;flex-wrap:wrap;overflow:visible}.best-bar p{margin-top:6px}
+  .best-table table{font-size:13.5px}.best-table :is(.c-wk,.c-mo,.c-yr){width:64px;padding-inline:4px}.best-table .is-time{width:74px}
+  .best-table :is(th,td):first-child{padding-left:8px}.best-name{gap:6px}.best-name>i{width:16px;font-size:12px}
+  #best-stocks .c-now{display:none}#best-groups .best-name .link{white-space:normal;line-height:1.2}.best-name small b{display:block}
+  .switch button{padding-inline:8px}
+}
+@media(max-width:359px){.best-table table{font-size:12.5px}.best-table :is(.c-wk,.c-mo,.c-yr){width:55px}.best-table .is-time{width:64px}.best-page .st-view>span button{font-size:12.5px;padding-inline:2px}}

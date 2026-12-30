@@ -221,6 +221,7 @@ function sectorsPage(){
     <div class="pairs">${s.rows.map((r, i) => { const list = mine(r.k); return `<div class="card sector"><div class="sector-head"><span><b>${i + 1}. ${SECTOR_NAME[r.k] || esc(r.name)}</b><small>${r.k} · ${arrow(r.p5)} in 5 days · ${arrow(r.p20)} in 20 days</small></span><span class="when"><b class="${tone(r.vs)}">${pct(r.vs)}</b><small>vs SPY</small></span></div>
       <div class="sector-bar"><i class="${r.vs < 0 ? 'down' : ''}" style="width:${(Math.abs(r.vs) / top * 50).toFixed(1)}%"></i></div>
       ${list.length ? `<div class="sector-stocks">${list.map(t => `<button onclick="go('${t}')"><b>${esc(t)}</b> <small class="mute">${STATUS[stageOf(DATA[t])]}</small></button>`).join('')}</div>` : '<p class="mute small">You have no stock in this group.</p>'}</div>`; }).join('')}</div>`}
+    <p><button class="link" onclick="go('best')">See the smaller groups of the whole market →</button></p>
     <p class="mute small">A strong group helps a breakout. It does not promise anything.</p></div>`;
 }
 const matches = t => (!picked.near || isNear(t, picked.near, picked.within)) && FILTERS.every(([k, , f]) => !picked[k] || f(t)) && CHOICES.every(([k, , , f]) => !picked[k] || f(t, picked[k]));

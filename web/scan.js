@@ -1,7 +1,7 @@
 // Whole market: every larger US stock after each close (job/scan.py), and a check of any one of them.
 // The list is loaded only when this page opens. It needs a sign-in, like the rest of the account.
 const isScan = key => key === 'scan' || /^scan:[A-Z]{1,5}(\.[A-Z])?$/.test(key);
-let scanList = null, scanState = '', scanTab = 'near', scanFrame = 'D', scanShow = 20, scanSort = 'best', scanFind = '', scanOpen = null, scanPanel = false;
+let scanList = null, scanState = '', scanTab = 'near', scanFrame = 'D', scanShow = 20, scanSort = 'best', scanFind = '', scanOpen = null, scanPanel = false, scanFrom = '';
 const scanCharts = {}, SCAN_PAGE = 20, LATE = 2, REPORT_SOON = 7;
 let scanPick = {easy:true};
 const barWord = (n, f = scanFrame) => (f === 'D' ? 'day' : 'week') + (n === 1 ? '' : 's');
@@ -23,7 +23,7 @@ const SCAN_SIGNS = {trend:['The big trend is up', 'Over its 200-day line, and th
   spy:['Stronger than the market', 'It did better than SPY in 3 months'], vol:['Strong volume', '1.5 times a normal day or more when it broke out'],
   top:['Highest price in 3 months', 'No higher close in the last 60 trading days'], touch:['A tested level', 'The level over the price was touched 3 times or more']};
 const SIZE_NAMES = {mega:['Giant, $200B or more', 200000, Infinity], large:['Big, $10B to $200B', 10000, 200000], mid:['Middle, $2B to $10B', 2000, 10000], small:['Small, under $2B', 0, 2000]};
-const SCAN_SORTS = {best:'Best first', close:'Closest to the level', wk:'Best this week', mo:'Best this month', yr:'Best this year', cap:'Biggest company'};
+const SCAN_SORTS = {best:'Best first', close:'Closest to the level', wk:'Best in 1 week', mo:'Best in 1 month', yr:'Best in 1 year', cap:'Biggest company'};
 
 // ---------- one stock in the list ----------
 const scanLevel = (r, k = scanTab, f = scanFrame) => SCAN_TABS[k][3](r[f]);
@@ -69,7 +69,7 @@ const scanMore = t => `<tr class="more-row" data-t="${t}"><td colspan="9"><div c
 function scanTable(){
   const rows = scanRows(), shown = rows.slice(0, scanShow), left = rows.length - shown.length;
   if (!rows.length) return `<div class="card"><p>No stock here with these filters. <button class="link" onclick="scanClear()">Clear the filters</button></p></div>`;
-  return `<div class="card stock-table easy scan-table" style="--head:${$('header').offsetHeight}px"><table aria-label="${SCAN_TABS[scanTab][0]}"><thead><tr><th>Stock</th><th>Price</th><th>${SCAN_HEADS[scanTab]}</th><th class="c-event">${EVENT_HEADS[scanTab]}</th><th class="c-ud">Trend</th><th class="c-mo">This month</th><th class="c-signs">Good signs</th><th class="c-co">Company</th><th class="c-warn">Careful</th></tr></thead>
+  return `<div class="card stock-table easy scan-table" style="--head:${$('header').offsetHeight}px"><table aria-label="${SCAN_TABS[scanTab][0]}"><thead><tr><th>Stock</th><th>Price</th><th>${SCAN_HEADS[scanTab]}</th><th class="c-event">${EVENT_HEADS[scanTab]}</th><th class="c-ud">Trend</th><th class="c-mo">1 month</th><th class="c-signs">Good signs</th><th class="c-co">Company</th><th class="c-warn">Careful</th></tr></thead>
     <tbody>${shown.map(scanRow).join('')}</tbody></table></div>${left ? `<p><button class="wide-btn" onclick="scanShow+=SCAN_PAGE;drawScan()">Show ${Math.min(left, SCAN_PAGE)} more</button> <span class="mute small">${shown.length} of ${rows.length.toLocaleString('en-US')} shown</span></p>` : ''}`;
 }
 function drawScan(){ const el = $('#scan-list'); if (!el) return; el.innerHTML = scanTable(); prepareControls(el); if (scanOpen) loadScanChart(scanOpen); }
@@ -107,8 +107,8 @@ function scanDetail(t){
       <div>${starButton(t)}${own ? `<button class="primary" onclick="go('${t}')">Open ${esc(t)} →</button>` : `<button class="primary" onclick="scanAdd(this,'${t}')">Add to my stocks</button>`}</div></div>
     <div class="scan-two">${[['D', 'Days'], ['W', 'Weeks']].map(([f, name]) => `<section><h3>${name}</h3><div class="scan-chart" data-chart="${t}:${f}"><p class="mute small">Loading the chart…</p></div><p>${scanSay(r, f)}</p></section>`).join('')}</div>
     <div class="scan-facts"><section><h3>Good signs, ${r.ok.length} of 6</h3><ul class="sign-list">${Object.entries(SCAN_SIGNS).map(([k, [n, say]]) => `<li class="${r.ok.includes(k) ? 'yes' : ''}" title="${say}"><i aria-hidden="true">${r.ok.includes(k) ? '✓' : '–'}</i><span>${n}</span></li>`).join('')}</ul></section>
-      <section><h3>Moves</h3><dl>${move('This week', 'wk')}${move('This month', 'mo')}${move('This year', 'yr')}${fact('RSI', `<b>${r.rsi}</b>${r.rsi > 70 ? '<small>High</small>' : r.rsi < 30 ? '<small>Low</small>' : ''}`)}${r.big == null ? '' : fact('200-day line', `<b>${pct(r.big)}</b>`, tone(r.big))}</dl></section>
-      <section><h3>Company</h3><dl>${fact('Size', cash(r.cap))}${fact('Sector', esc(sectorWord(r)) || '—')}${fact('Group', r.ind ? `<button class="link" onclick="scanGroup('${esc(r.ind).replace(/'/g, '&#39;')}')">${esc(r.ind)}</button>` : '—')}${fact('Traded a day', cash(r.dv))}${fact('Next report', rep == null ? '—' : `${shortDay(r.rep)}<small>${rep < 1 ? 'today' : `in ${rep} days`}</small>`)}</dl></section></div>`;
+      <section><h3>Moves</h3><dl>${move('In 1 week', 'wk')}${move('In 1 month', 'mo')}${move('In 1 year', 'yr')}${fact('RSI', `<b>${r.rsi}</b>${r.rsi > 70 ? '<small>High</small>' : r.rsi < 30 ? '<small>Low</small>' : ''}`)}${r.big == null ? '' : fact('200-day line', `<b>${pct(r.big)}</b>`, tone(r.big))}</dl></section>
+      <section><h3>Company</h3><dl>${fact('Size', cash(r.cap))}${fact('Sector', esc(sectorWord(r)) || '—')}${fact('Group', r.ind ? `<button class="link" onclick="scanGroup('${esc(r.ind).replace(/'/g, '&#39;')}')">${esc(groupWord(r.ind))}</button>` : '—')}${fact('Traded a day', cash(r.dv))}${fact('Next report', rep == null ? '—' : `${shortDay(r.rep)}<small>${rep < 1 ? 'today' : `in ${rep} days`}</small>`)}</dl></section></div>`;
 }
 async function scanAdd(b, t){
   b.disabled = true;
@@ -170,15 +170,15 @@ function drawFound(){
   const el = $('#scan-found'), q = scanFind.trim(), rows = scanMatches();
   el.innerHTML = !q ? '' : rows.length ? rows.map(([t, r]) => `<button onclick="scanGo('${t}')"><b>${esc(t)}</b><span>${esc(r.n)}</span><span>$${f2(r.p)}</span></button>`).join('') : '<p class="mute small">Not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p>';
 }
-function scanGo(t){ scanFind = ''; go('scan:' + t); scrollTo(0, 0); }
+function scanGo(t){ scanFind = ''; scanFrom = ''; go('scan:' + t); scrollTo(0, 0); }
 const scanSearch = () => `<div class="scan-search"><input class="field sc-find" id="scan-find" type="search" autocomplete="off" placeholder="Check any stock, like COST" aria-label="Check any stock" value="${esc(scanFind)}" oninput="scanFind=this.value;drawFound()" onkeydown="if(event.key==='Enter'&&scanMatches()[0])scanGo(scanMatches()[0][0])"><div id="scan-found"></div></div>`;
 
 // ---------- the page ----------
-const stockSwitch = on => `<div class="switch" role="group" aria-label="Which stocks">${[['stocks', 'My stocks'], ['scan', 'Whole market']].map(([k, n]) => `<button class="${on === k ? 'on' : ''}" aria-pressed="${on === k}" onclick="go('${k}')">${n}</button>`).join('')}</div>`;
+const stockSwitch = on => `<div class="switch" role="group" aria-label="Which stocks">${[['stocks', 'My stocks'], ['scan', 'Whole market'], ['best', 'Best']].map(([k, n]) => `<button class="${on === k ? 'on' : ''}" aria-pressed="${on === k}" onclick="go('${k}')">${n}</button>`).join('')}</div>`;
 async function loadScan(){
   scanState = 'load';
   try { const got = await window.__scan('_list'); scanList = got; scanState = got ? '' : 'none'; } catch { scanState = 'error'; }
-  if (isScan(cur)) render();
+  if (isScan(cur) || cur === 'best') render();
 }
 function pickScan(k, v){ if (v) scanPick[k] = v; else delete scanPick[k]; if (k === 'sec') delete scanPick.ind; scanShow = SCAN_PAGE; scanOpen = null; render(); }
 function scanClear(){ scanPick = {}; scanShow = SCAN_PAGE; render(); }
@@ -186,21 +186,28 @@ function setScan(tab, frame){ scanTab = tab; scanFrame = frame; scanShow = SCAN_
 function scanFilters(){
   const all = Object.values(scanList.rows), pick = (k, name, options) => `<label class="pick">${name}<select class="field" id="scan-${k}" onchange="pickScan('${k}',this.value)"><option value="">Any</option>${options.map(([v, n]) => `<option value="${esc(v)}" ${scanPick[k] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
   const list = (key, from) => [...new Set(from.map(r => r[key]).filter(Boolean))].sort();
-  return `<div class="card stock-filters"><div class="filter-list">${pick('size', 'Company size', Object.entries(SIZE_NAMES).map(([k, [n]]) => [k, n]))}${pick('sec', 'Sector', list('sec', all).map(s => [s, SECTOR_NAME[SECTOR_FUND[s]] || s]))}${pick('ind', 'Group', list('ind', all.filter(r => !scanPick.sec || r.sec === scanPick.sec)).map(s => [s, s]))}${pick('div', 'RSI sign', [['Bull', 'Selling gets weaker'], ['Bear', 'Buying gets weaker']])}
+  return `<div class="card stock-filters"><div class="filter-list">${pick('size', 'Company size', Object.entries(SIZE_NAMES).map(([k, [n]]) => [k, n]))}${pick('sec', 'Sector', list('sec', all).map(s => [s, SECTOR_NAME[SECTOR_FUND[s]] || s]))}${pick('ind', 'Group', list('ind', all.filter(r => !scanPick.sec || r.sec === scanPick.sec)).map(s => [s, groupWord(s)]))}${pick('div', 'RSI sign', [['Bull', 'Selling gets weaker'], ['Bear', 'Buying gets weaker']])}
     ${Object.entries(SCAN_FILTERS).filter(([k]) => k !== 'easy').map(([k, [n]]) => `<label><input id="scan-${k}" type="checkbox" ${scanPick[k] ? 'checked' : ''} onchange="pickScan('${k}',this.checked)">${n}</label>`).join('')}</div></div>`;
 }
+// What the page says while there is no list: no sign-in, no connection, or still loading. Empty when the list is there.
+function scanWait(){
+  if (noAccount()) return `<div class="card"><h2>Sign in to see the whole market</h2><p>After every close the app checks more than 3,000 US stocks for you. It finds the ones that break out, and the ones that break down.</p><p><button class="primary" onclick="window.__signin()">Sign in</button></p></div>`;
+  if (!window.__scan || scanState === 'none') return '<div class="card"><h2>No list yet</h2><p>It comes with the next evening update, after 4:35 PM ET.</p></div>';
+  if (scanState === 'error') return '<div class="card"><p role="alert">Could not load the list. Check your connection.</p><p><button class="primary" onclick="loadScan();render()">Try again</button></p></div>';
+  if (scanList) return '';
+  if (!scanState) loadScan();
+  return '<div class="card"><p>Loading more than 3,000 stocks…</p></div>';
+}
 function scanPage(){
-  const one = cur.slice(5), top = body => `<div class="col full stocks-page scan-page"><div class="st-top"><h1>${one ? 'Check a stock' : 'Whole market'}</h1>${stockSwitch('scan')}</div>${body}</div>`;
-  if (noAccount()) return top(`<div class="card"><h2>Sign in to see the whole market</h2><p>After every close the app checks more than 3,000 US stocks for you. It finds the ones that break out, and the ones that break down.</p><p><button class="primary" onclick="window.__signin()">Sign in</button></p></div>`);
-  if (!window.__scan || scanState === 'none') return top('<div class="card"><h2>No list yet</h2><p>It comes with the next evening update, after 4:35 PM ET.</p></div>');
-  if (scanState === 'error') return top('<div class="card"><p role="alert">Could not load the list. Check your connection.</p><p><button class="primary" onclick="loadScan();render()">Try again</button></p></div>');
-  if (!scanList){ if (!scanState) loadScan(); return top('<div class="card"><p>Loading more than 3,000 stocks…</p></div>'); }
+  const one = cur.slice(5), top = body => `<div class="col full stocks-page scan-page"><div class="st-top"><h1>${one ? 'Check a stock' : 'Whole market'}</h1>${stockSwitch(one && scanFrom === 'best' ? 'best' : 'scan')}</div>${body}</div>`;
+  const wait = scanWait();
+  if (wait) return top(wait);
   const total = Object.keys(scanList.rows).length.toLocaleString('en-US'), asof = `Close of ${niceDay(scanList.asof)}`;
   if (one){
     const r = scanList.rows[one];
     if (r) setTimeout(() => loadScanChart(one));          // after this page is on the screen
     return top(`${scanSearch()}${!r ? `<div class="card"><p><b>${esc(one)}</b> is not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p></div>` : `<div class="scan-one"><div><h2>${esc(one)} <span>${esc(r.n)}</span></h2><p class="mute small">${asof}</p></div><p class="big-price"><b>$${f2(r.p)}</b> <span class="${tone(r.day)}">${arrow(r.day)}</span></p></div><div class="card scan-detail">${scanDetail(one)}</div>`}
-      <p><button class="link" onclick="go('scan')">← Back to the whole market</button></p>${scanHelp()}`);
+      <p>${scanFrom === 'best' ? '<button class="link" onclick="history.back()">← Back to the best stocks</button>' : '<button class="link" onclick="go(\'scan\')">← Back to the whole market</button>'}</p>${scanHelp()}`);
   }
   const chip = (on, act, label) => `<button class="${on ? 'on' : ''}" aria-pressed="${on}" onclick="${act}">${label}</button>`, on = Object.keys(scanPick).filter(k => k !== 'easy').length;
   setTimeout(() => scanOpen && loadScanChart(scanOpen));
