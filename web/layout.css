@@ -195,7 +195,7 @@ main:focus{outline:none}
 .brief[open],.brief details[open] summary,.agenda details[open] summary{margin-bottom:8px}
 .brief-empty{font-size:13px}
 .agenda-item span{overflow-wrap:anywhere}
-p.warn{white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px;line-height:1.5}
+p.warn,.calendar-status.warn{white-space:normal;overflow-wrap:anywhere;padding:8px 10px;font-size:13px;line-height:1.5}
 
 /* Shared controls across Stocks, Learn, Calendar and the trading tools. */
 .stock-tools{margin:0 0 12px}
