@@ -35,15 +35,15 @@ function longLine(S){
 }
 
 // ---------- small candle picture ----------
-// rows: [open, high, low, close]. curves: [values, color]. marks: {i, y, up, dot}.
-function miniCandles(rows, curves, marks, label){
+// rows: [open, high, low, close]. curves: [values, color]. marks: {i, y, up, dot}. bands: [low, high, color].
+function miniCandles(rows, curves, marks, label, bands = []){
   const W = 300, H = 112, n = rows.length, xw = W / n, X = i => (i + .5) * xw;
-  const all = [...rows.flatMap(r => [r[1], r[2]]), ...curves.flatMap(([v]) => v.filter(x => x != null))];
+  const all = [...rows.flatMap(r => [r[1], r[2]]), ...curves.flatMap(([v]) => v.filter(x => x != null)), ...bands.flatMap(b => [b[0], b[1]])];
   const lo = Math.min(...all), hi = Math.max(...all), Y = p => 12 + (hi - p) / (hi - lo || 1) * (H - 24), bw = Math.max(1, xw * .62);
   const bars = rows.map(([o, h, l, c], i) => { const col = c >= o ? 'var(--up)' : 'var(--dn)';
     return `<path d="M${X(i).toFixed(1)},${Y(h).toFixed(1)}V${Y(l).toFixed(1)}" stroke="${col}"/><rect x="${(X(i) - bw / 2).toFixed(1)}" y="${Y(Math.max(o, c)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(Y(o) - Y(c))).toFixed(1)}" fill="${col}"/>`; }).join('');
   const paths = curves.map(([v, col]) => `<path d="${v.map((x, i) => x == null ? '' : `${i && v[i-1] != null ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join('')}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`).join('');
-  return `<svg class="mini-candles" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><g opacity=".5">${bars}</g>${paths}${marks.map(m => markShape(m, X(m.i), Y(m.y))).join('')}</svg>`;
+  return `<svg class="mini-candles" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">${bands.map(([a, b, c]) => `<rect class="line-band" x="0" width="${W}" y="${Y(b).toFixed(1)}" height="${Math.max(3, Y(a) - Y(b)).toFixed(1)}" fill="var(--${c})" opacity=".28"/>`).join('')}<g opacity=".5">${bars}</g>${paths}${marks.map(m => markShape(m, X(m.i), Y(m.y))).join('')}</svg>`;
 }
 // A cross up is a green ring, a cross down a red arrow, a touch a blue dot.
 function markShape(m, x, y){
