@@ -48,13 +48,16 @@ class Reading(unittest.TestCase):
         d, o, h, l, c, v = self.cols(up)
         b = scan.read(d, h, l, c, v, len(c))['brk']
         self.assertEqual((b['s'], b['d'], b['conf']), ('breakout', d[-1], None))
-        d, o, h, l, c, v = self.cols(up + [106])                    # over the breakout day's high, 105
+        d, o, h, l, c, v = self.cols(up + [106])  # above 105, but less than 1% above it
+        self.assertEqual(scan.read(d, h, l, c, v, len(c))['brk']['s'], 'breakout')
+        d, o, h, l, c, v = self.cols(up + [106.05])
         b = scan.read(d, h, l, c, v, len(c))['brk']
         self.assertEqual((b['s'], b['d'], b['conf']), ('confirmed', d[-2], d[-1]))
 
     def test_confirmed_leaves_the_list_after_7_days(self):
-        up = wave(200) + [97, 99, 104, 106]
-        for n, there in ((7, True), (8, False)):
+        up = wave(200) + [97, 99, 104, 106.05]
+        # Thursday confirmation is still visible on Wednesday and expires on Thursday.
+        for n, there in ((4, True), (5, False)):
             d, o, h, l, c, v = self.cols(up + [106] * n)
             self.assertEqual('brk' in scan.read(d, h, l, c, v, len(c)), there, n)
 
@@ -75,7 +78,151 @@ class Reading(unittest.TestCase):
         self.assertEqual((x['down']['s'], x['down']['d']), ('warning', d[-1]))
 
 
+    def test_buffer_and_expiry_in_both_directions(self):
+        from market_levels import follow
+        at = lambda i: 100
+        self.assertEqual(follow([100, 101, 98], 102, at, 1, True)[0], 'breakout')
+        self.assertEqual(follow([100, 101, 97.99], 102, at, 1, True)[0], 'failed')
+        self.assertEqual(follow([100, 101, 104, 97], 102, at, 1, True)[3], 'Confirmed, did not hold')
+        self.assertEqual(follow([100, 99, 97.03], 98, at, 1, False)[0], 'warning')
+        self.assertEqual(follow([100, 99, 97.02], 98, at, 1, False)[0], 'confirmed')
+        self.assertIsNone(follow([100, 99, 97.02, 96], 98, at, 1, False))
+        self.assertIsNone(follow([100, 99, 102.01], 98, at, 1, False))
+
+    def test_first_small_cross_is_not_yet_a_break(self):
+        d, _, h, l, c, v = self.cols(wave(200) + [97, 99, 101.5, 103])
+        self.assertNotIn('brk', scan.read(d, h, l, c, v, len(c) - 1))
+        self.assertEqual(scan.read(d, h, l, c, v, len(c))['brk']['d'], d[-1])
+
+
+    def test_sloped_support_keeps_the_two_test_dates_and_the_original_break(self):
+        d, o, h, l, c, v = self.cols([110 + i / 100 for i in range(42)])
+        # Two well-separated lows form a line rising by $0.10 per bar.
+        l[6], l[26] = 100, 102
+        c[39], l[39] = 102, 101
+        c[40], l[40] = 101.5, 100.5
+        c[41], l[41] = 101, 100
+        before = scan.read(d, h, l, c, v, 39)
+        self.assertEqual(before['sup']['lo'], 103.2)
+        self.assertNotIn('down', before)
+        b = scan.read(d, h, l, c, v, 42)['down']
+        self.assertEqual((b['first'], b['second'], b['d']), (d[6], d[26], d[39]))
+        self.assertEqual((b['at'], b['lv'], b['target']), (103.3, 103.5, 99.99))
+        self.assertEqual(b['expires'], str(dt.date.fromisoformat(d[39]) + dt.timedelta(days=15)))
+
+    def test_earlier_pierced_pivot_disqualifies_the_old_ceiling(self):
+        from market_levels import tested_lines
+        p = [90 + i / 100 for i in range(42)]
+        p[6], p[18], p[30] = 110, 108, 102
+        found = {(a,b) for a,b,*_ in tested_lines(p, [89]*42, True)}
+        self.assertNotIn((6,30), found)
+        self.assertIn((6,18), found)
+
+    def test_a_swing_needs_three_finished_bars_on_both_sides(self):
+        from market_levels import tested_lines
+        p = [90 + i / 100 for i in range(34)]
+        p[6], p[30] = 110, 102
+        self.assertFalse(list(tested_lines(p[:-1], [89]*33, True)))
+        self.assertTrue(list(tested_lines(p, [89]*34, True)))
+
+    def test_weekly_confirmation_uses_sessions_including_short_weeks(self):
+        from market_levels import follow
+        at = lambda i: 100
+        held = [100, 101, 101, 101, 101, 101]
+        self.assertEqual(follow(held, 102, at, 1, True, weekly=True,
+                                sessions=[5,10,15,20,25,29])[0], 'breakout')
+        self.assertIsNone(follow(held, 102, at, 1, True, weekly=True,
+                                 sessions=[5,10,15,20,25,30]))
+        self.assertEqual(follow(held[:-1]+[104], 102, at, 1, True, weekly=True)[0], 'confirmed')
+        self.assertIsNone(follow(held[:-1]+[104,105], 102, at, 1, True, weekly=True))
+
+    def test_breakdown_uses_calendar_days_through_the_deadline(self):
+        from market_levels import follow
+        def drop(day, close):
+            dates = [dt.date(2026, 12, 30), dt.date(2026, 12, 31), dt.date(2027, 1, day)]
+            return follow([100, 99, close], 98, lambda i: 100, 1, False, dates)
+        self.assertEqual(drop(14, 98)[0], 'warning')
+        self.assertEqual(drop(15, 97)[0], 'confirmed')
+        self.assertIsNone(drop(15, 98))
+        self.assertIsNone(drop(16, 97))
+        self.assertIsNone(drop(4, 102.01))
+
+    def test_support_watch_uses_seven_percent_of_support(self):
+        for close, watching in [(107, True), (107.01, False)]:
+            d, o, h, l, c, v = self.cols([110 + i / 100 for i in range(40)] + [close])
+            l[6] = l[26] = 100
+            support = scan.read(d, h, l, c, v, len(c))['sup']
+            self.assertEqual((support['lv'], support['watch']), (100, watching))
+
+    def test_breakout_timeout_is_not_a_price_reversal(self):
+        from market_levels import follow
+        at = lambda i: 100
+        held = [100, 101] + [101] * 19
+        self.assertEqual(follow(held, 102, at, 1, True)[0], 'breakout')
+        self.assertEqual(follow(held + [104], 102, at, 1, True)[0], 'confirmed')
+        self.assertIsNone(follow(held + [101], 102, at, 1, True))
+
+    def test_watch_and_failed_breakout_are_mutually_exclusive(self):
+        d, _, h, l, c, v = self.cols(wave(200) + [97, 99, 104, 98])
+        x = scan.read(d, h, l, c, v, len(c))
+        self.assertIn('fail', x)
+        self.assertNotIn('near', x)
+
+
 class Rows(unittest.TestCase):
+    def test_additional_members_need_an_equity_and_a_current_close(self):
+        self.assertTrue({'NIO', 'PENG', 'SOUN'} <= scan.theme_names())
+        want = '2026-12-30'
+        current = [[want, 1, 2, 1, 2, 2500]]
+        prices = {'A': current, 'B': [['2026-12-29', 1, 2, 1, 2, 2500]], 'C': current}
+        quotes = {'A': dict(quoteType='EQUITY', marketCap=256000000, longName='Small',
+                            revenueGrowth=.25, netIncomeToCommon=0, freeCashflow=-10),
+                  'C': dict(quoteType='ETF')}
+        with mock.patch('yfinance.Ticker', side_effect=lambda t: mock.Mock(info=quotes[t])) as quote:
+            extra = scan.theme_stocks(set(prices), prices, want, {})
+        self.assertEqual(quote.call_count, 2)
+        self.assertEqual(set(extra), {'A'})
+        self.assertTrue(extra['A']['themeOnly'])
+        self.assertEqual(extra['A']['cap'], 256)
+        self.assertEqual(extra['A']['business']['checks'], [True, False, None, False])
+
+    def test_older_theme_metadata_never_carries_over_signals(self):
+        want = '2026-12-30'
+        old = {'A': dict(INFO, themeOnly=True, new={'D':'conf'}, D={'brk':{}}, p=1.24)}
+        with mock.patch('yfinance.Ticker', side_effect=TimeoutError):
+            info = scan.theme_stocks({'A'}, {'A': [[want, 2, 2, 2, 2, 500]]}, want, old)
+        self.assertEqual(info, {'A': dict(INFO, themeOnly=True)})
+
+    def test_calendar_periods_use_the_previous_market_close(self):
+        d = ['2025-12-30', '2025-12-31', '2026-11-30', '2026-12-24', '2026-12-29', '2026-12-30']
+        c = [292.63, 285.41, 600, 625, 700, 698.22]
+        bases = scan.period_bases(d)
+        self.assertEqual(bases, dict(day=d[4], wtd=d[3], mtd=d[2], ytd=d[1]))
+        self.assertAlmostEqual(scan.period_moves(d, c, bases)['ytd'], 144.6, delta=.05)
+        self.assertEqual(scan.moved(d, c)['yr'], 138.6)
+        self.assertIsNone(scan.period_moves(d[2:], c[2:], bases)['ytd'])
+        self.assertIsNone(scan.period_moves(d[:3] + d[4:], c[:3] + c[4:], bases)['wtd'])
+        self.assertEqual(set(scan.period_bases(['2026-12-31', '2027-01-04']).values()), {'2026-12-31'})
+
+    def test_only_index_members_can_override_the_shell_label(self):
+        shell = {'ind': 'Shell Companies'}
+        self.assertFalse(scan.listed_company('TEST', shell, {}))
+        self.assertTrue(scan.listed_company('TEST', shell, {'TEST': '5N'}))
+
+    def test_company_checks_preserve_unknowns_and_do_not_refresh_every_close(self):
+        stocks = {'A': {}, 'B': {}, 'C': {}}
+        query = mock.Mock(side_effect=lambda op, f: {'A'} if op == 'gt' else {'B'})
+        today = dt.date(2026, 12, 30)
+        scan.company_checks(stocks, {}, today, query)
+        self.assertEqual(stocks['A']['business']['checks'], [True] * 4)
+        self.assertEqual(stocks['B']['business']['checks'], [False] * 4)
+        self.assertNotIn('business', stocks['C'])
+        saved = {'A': {}}
+        scan.company_checks(saved, stocks, today, query)
+        self.assertEqual(saved['A'], stocks['A'])
+        self.assertEqual(query.call_count, 8)
+
+
     def test_moves_of_a_week_a_month_and_a_year(self):
         d, c = ['2025-12-26', '2025-12-30', '2026-11-27', '2026-12-22', '2026-12-29'], [66, 90, 110, 120, 132]
         self.assertEqual(scan.moved(d, c), {'wk': 10.0, 'mo': 20.0, 'yr': 100.0})
@@ -101,6 +248,17 @@ class Rows(unittest.TestCase):
         self.assertEqual(len(back), scan.DAYS)
         self.assertEqual(back[-1][:6], [int(day[-1][0].replace('-', '')), *(round(x, 2) for x in day[-1][1:5]), 1])
         self.assertIsNotNone(back[-1][6])                           # the 200-day line has a value
+
+    def test_weekly_prices_and_chart_use_the_same_closed_week(self):
+        day = days(wave(252))  # Tuesday, with the current week still open
+        weeks = day[::5]
+        weeks[-1][4] = 800
+        for bars in (weeks, weeks[:-1]):
+            _, row, chart = scan.one(('TEST', INFO, day, bars, 0))
+            back = json.loads(gzip.decompress(base64.b64decode(chart['W'])))
+            self.assertEqual(back[-1][0], int(weeks[-2][0].replace('-', '')))
+            self.assertEqual(row['wp'], weeks[-2][4])
+            self.assertEqual(back[-1][4], row['wp'])
 
     def test_too_new_for_levels_still_has_a_chart(self):
         t, row, chart = scan.one(('NEW', INFO, days(wave(60)), [], 5.0))
@@ -276,6 +434,22 @@ class New(unittest.TestCase):
             self.assertEqual(scan.index_marks(rows, dt.date(2027, 1, 1)), {'AAA': '546N', 'CCC': '5'})
             ask.side_effect = OSError
             self.assertEqual(scan.index_marks(rows, dt.date(2027, 1, 1)), {'AAA': '5N'})           # no answer: the last lists stay
+
+    def test_failed_index_does_not_prevent_other_lists_from_updating(self):
+        def fetch(page):
+            if 'NASDAQ' in page:
+                raise OSError
+            return {'CCC'} if '500' in page else {'AAA'}
+        with mock.patch.object(scan, 'index_page', side_effect=fetch), contextlib.redirect_stdout(io.StringIO()):
+            marks = scan.index_marks({'AAA': {'ix': '5N'}}, dt.date(2026, 12, 30), refresh=True)
+        self.assertEqual(marks, {'AAA': '46N', 'CCC': '5'})
+
+    def test_support_confirmation_remains_visible_during_a_breakout(self):
+        row = {'D': {'brk': {'s': 'breakout', 'd': '2026-12-30'},
+                     'down': {'s': 'confirmed', 'd': '2026-12-28', 'conf': '2026-12-30'}}, 'W': {}}
+        scan.mark_new({'ABC': row}, {'asof': '2026-12-29'}, '2026-12-30')
+        self.assertEqual(row['new'], {'D': 'broke'})
+        self.assertEqual(row['D']['freshSupport'], 'broken')
 
 
 if __name__ == '__main__':

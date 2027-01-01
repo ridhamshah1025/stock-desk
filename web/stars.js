@@ -70,13 +70,13 @@ function starRow(t){
   const first = `<td><span class="best-name"><span><button class="link" aria-label="Open ${esc(t)}">${esc(t)}</button><small title="${esc(name)}">${esc(name)}</small></span></span></td>`;
   if (!r) return `<tr data-t="${t}" onclick="go('${S ? t : 'scan:' + t}')">${first}<td class="c-price">${S ? `$${f2(S.c.at(-1))}` : '—'}</td><td class="c-day"><span class="mute">Not in the evening check</span></td><td class="c-week"></td><td class="c-mo"></td><td class="c-rep"></td>${off}</tr>`;
   const n = reportIn(r), E = earnAll?.next?.[t];
-  return `<tr data-t="${t}" onclick="openFrom('stars','${t}')">${first}<td class="c-price">$${f2(r.p)}<small class="day ${tone(r.day)}">${arrow(r.day)}</small></td>
+  return `<tr data-t="${t}" onclick="openFrom('stars','${t}')">${first}<td class="c-price">$${f2(r.p)}<small class="day ${tone(dailyChange(r))}">${arrow(dailyChange(r))}</small></td>
     <td class="c-day">${starStage(r, 'D')}</td><td class="c-week">${starStage(r, 'W')}</td><td class="c-mo ${tone(r.mo)}">${bigMove(r.mo)}</td>
     <td class="c-rep">${n == null ? '<span class="mute">Not known</span>' : `<b class="${n <= REPORT_SOON ? 'gold' : ''}">${shortDay(r.rep)}</b><small>${n < 1 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`}${E?.x != null ? `, ${plusMinus(E.x)}` : ''}</small>`}</td>${off}</tr>`;
 }
-const STAR_ORDER = ['conf', 'broke', 'near', 'down', 'fail', 'sup'];
+const STAR_ORDER = ['conf', 'broke', 'near', 'down', 'broken', 'fail', 'sup'];
 function starSorted(list){
-  const R = scanList.rows, rank = t => !R[t] ? 99 : (R[t].new ? 0 : 20) + (STAR_ORDER.indexOf(bestNow(R[t])) + 7) % 7;
+  const R = scanList.rows, rank = t => !R[t] ? 99 : (R[t].new ? 0 : 20) + (STAR_ORDER.indexOf(bestNow(R[t])) + 8) % 8;
   return [...list].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 // Add a stock without leaving the page.

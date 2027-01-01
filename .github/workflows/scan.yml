@@ -6,6 +6,10 @@ on:
         description: "Skip when this close is already saved"
         type: boolean
         default: false
+      quiet:
+        description: "Refresh market data without sending Star messages"
+        type: boolean
+        default: false
   schedule:                      # backups; a close that is already saved is skipped
     - cron: "20 22 * * 1-5"
     - cron: "50 0 * * 2-6"
@@ -30,6 +34,7 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
       - name: Star message           # one per close; the backups try again if it could not go out
+        if: ${{ !inputs.quiet }}
         run: python -u job/stars.py
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

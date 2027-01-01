@@ -25,7 +25,7 @@ def watched(sets, stars):
 
 
 def level(x, k):
-    return x['near']['lv'] if k == 'near' else x['down']['lv'] if k == 'down' else x['fail']['lv'] if k == 'fail' else x['brk']['lv']
+    return x['near'].get('trigger', x['near']['lv']) if k == 'near' else x['down']['lv'] if k == 'down' else x['fail']['lv'] if k == 'fail' else x['brk']['lv']
 
 
 def money(v):

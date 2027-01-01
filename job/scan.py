@@ -1,4 +1,4 @@
-"""Evening scan of the whole market: every US stock worth $300 million or more, with the same rules as our own list.
+"""Evening US market scan. The market screens use market_levels, separate from the personal backtests.
 
 Cloud:  python scan.py            (needs SUPABASE_URL, SUPABASE_SECRET_KEY and the two Alpaca keys)
         python scan.py --auto     (skips a close that is already saved)
@@ -22,6 +22,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import Pool
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -31,8 +32,8 @@ from analyze import divergence, rsi14
 from earnings import release_window
 from events import ET
 from extra import week_bars, week_done
-from rules import (HOLD_DAYS, KEEP_DAYS, STRONG_VOLUME, atr14, best_break, ema, failed_breaks, flat_breaks, line_break, near_break,
-                   slow_ema, sma, support_break, trend_line, zones)
+from market_levels import market_read as read
+from rules import STRONG_VOLUME, ema, slow_ema
 
 MIN_CAP, MIN_PRICE = 300_000_000, 3     # smaller or cheaper stocks are left out: hard to trade, easy to push around
 MIN_BARS, MIN_WEEKS = 120, 40           # fewer than this: too new for levels, the chart still works
@@ -67,29 +68,62 @@ def index_page(page):
     return got
 
 
-def index_marks(rows, today):
+def index_marks(rows, today, refresh=False):
     """{ticker: its indexes}, like "5N" for the S&P 500 and the Nasdaq 100. Asked once a week. Without an answer the last one stays."""
     old = {t: r['ix'] for t, r in rows.items() if r.get('ix')}
-    if old and today.weekday() != 4:
+    if old and not refresh and not week_done(str(today)):
         return old
     out = {}
-    try:
-        with ThreadPoolExecutor(4) as ex:
-            for k, names in zip(INDEXES, ex.map(index_page, INDEXES.values())):
-                for t in names:
-                    out[t] = out.get(t, '') + k
-    except Exception as e:
-        print('Index lists unavailable', type(e).__name__, flush=True)
-        return old
+    with ThreadPoolExecutor(4) as ex:
+        pending = {k: ex.submit(index_page, page) for k, page in INDEXES.items()}
+        for k, job in pending.items():
+            try:
+                names = job.result()
+            except Exception as e:
+                print('Index list unavailable', k, type(e).__name__, flush=True)
+                names = {t for t, codes in old.items() if k in codes}
+            for t in names:
+                out[t] = out.get(t, '') + k
     return out
 
 
-def stock_list(old=None):
+# Each pair of screens distinguishes a failed check from a missing financial statement.
+COMPANY_FIELDS = ('totalrevenues1yrgrowth', 'netincomeis', 'cashfromoperations', 'leveredfreecashflow')
+
+
+def company_checks(stocks, old, today, query):
+    """Market-wide business checks. Refresh weekly, keep the last dated set on a provider error."""
+    previous = {t: r['business'] for t, r in old.items() if r.get('business')}
+    for t in stocks.keys() & previous.keys():
+        stocks[t]['business'] = previous[t]
+    if sum(x.get('asof', '') > str(today - dt.timedelta(days=7)) for x in previous.values()) >= .95 * len(stocks):
+        return
+    try:
+        pairs = []
+        for field in COMPANY_FIELDS:
+            pos, neg = (query(op, field + '.lasttwelvemonths') for op in ('gt', 'lte'))
+            if not pos or not neg:
+                raise ValueError('Empty screen')
+            pairs.append((pos, neg))
+        for t, info in stocks.items():
+            checks = [None if (t in pos) == (t in neg) else t in pos for pos, neg in pairs]
+            if any(x is not None for x in checks):
+                info['business'] = {'asof': str(today), 'checks': checks}
+    except Exception as e:
+        print('Company checks unavailable', type(e).__name__, flush=True)
+
+
+def listed_company(t, info, marks):
+    # Yahoo can keep a stale shell classification after an operating company changes hands.
+    return info['ind'] != 'Shell Companies' or '5' in marks.get(t, '')
+
+
+def stock_list(old=None, previous=None, today=None, marks=None):
     """{ticker: name, size, sector, group, next report} from Yahoo's stock finder. The groups (145 questions) are asked once
     a week; on other days only the numbers are new and the group comes from the last list."""
     import yfinance as yf
     from yfinance import EquityQuery as Q
-    base = [Q('eq', ['region', 'us']), Q('is-in', ['exchange', 'NMS', 'NYQ', 'NGM', 'NCM', 'ASE']),
+    base = [Q('eq', ['region', 'us']), Q('is-in', ['exchange', 'NMS', 'NYQ', 'NGM', 'NCM', 'ASE', 'BTS']),
             Q('gte', ['intradaymarketcap', MIN_CAP]), Q('gte', ['intradayprice', MIN_PRICE])]
 
     def page(at, *more):
@@ -117,14 +151,18 @@ def stock_list(old=None):
                                        **report_day(at, q.get('isEarningsDateEstimate'))}
     old = old or {}
     known = sum(t in old for t in stocks)
-    if known < .97 * len(stocks) or dt.date.today().weekday() == 4:
+    if known < .97 * len(stocks) or (today or dt.date.today()).weekday() == 4 or any(t not in old and '5' in (marks or {}).get(t, '') for t in stocks):
         old, pairs = {}, [(s, g) for s, gs in Q('eq', ['region', 'us']).valid_values['industry'].items() for g in sorted(gs)]
         with ThreadPoolExecutor(3) as ex:
             for (s, g), rows in zip(pairs, ex.map(lambda p: ask(Q('eq', ['industry', p[1]])), pairs)):
                 old.update({q['symbol'].replace('-', '.'): (s, g) for q in rows})
     for t, x in stocks.items():
         x['sec'], x['ind'] = old.get(t) or (None, None)
-    return {t: x for t, x in stocks.items() if x['ind'] != 'Shell Companies'}     # empty companies that wait for a merger
+    if today:
+        def symbols(op, field):
+            return {q['symbol'].replace('-', '.') for q in ask(Q(op, [field, 0]))}
+        company_checks(stocks, previous or {}, today, symbols)
+    return {t: x for t, x in stocks.items() if listed_company(t, x, marks or {})}
 
 
 def report_day(at, guess):
@@ -144,9 +182,47 @@ def steady(stocks, rows, today):
         if t in stocks:
             stocks[t]['cap'] = stocks[t]['cap'] or r.get('cap')
         elif r.get('miss', str(today)) >= str(today - dt.timedelta(days=14)) and r['p'] >= MIN_PRICE and COMMON.fullmatch(t):
-            stocks[t] = {**{k: r.get(k) for k in ('n', 'cap', 'rep', 'sec', 'ind')}, 'miss': r.get('miss', str(today))}
+            stocks[t] = {**{k: r.get(k) for k in ('n', 'cap', 'rep', 'sec', 'ind', 'business')}, 'miss': r.get('miss', str(today))}
     names = {x['n'] for x in stocks.values() if x['cap']}
     return {t: x for t, x in stocks.items() if x['cap'] or x['n'] not in names}
+
+
+def theme_names():
+    """The web and the job share a single JSON object wrapped in one JS assignment."""
+    source = Path(__file__).resolve().parents[1] / 'web' / 'themes.js'
+    data = json.loads(source.read_text(encoding='utf-8').strip().removeprefix('const MARKET_THEMES = ').removesuffix(';'))
+    return {t for members in data.values() for t in members.split() if COMMON.fullmatch(t)}
+
+
+def theme_info(t, quote, want):
+    """Additional basket members only. They never enter the general rankings or alerts."""
+    if quote.get('quoteType') != 'EQUITY' or quote.get('industry') == 'Shell Companies':
+        return None
+    cap = quote.get('marketCap')
+    result = dict(themeOnly=True, n=quote.get('longName') or quote.get('shortName') or t,
+                  cap=round(cap / 1e6) if cap else None, sec=quote.get('sector'), ind=quote.get('industry'), rep=None)
+    fields = ('revenueGrowth', 'netIncomeToCommon', 'operatingCashflow', 'freeCashflow')
+    checks = [quote[k] > 0 if quote.get(k) is not None else None for k in fields]
+    if any(x is not None for x in checks):
+        result['business'] = {'asof': want, 'checks': checks}
+    return result
+
+
+def theme_stocks(extra, day, want, previous):
+    """Skip unavailable quotes without dropping a market scan or substituting stale prices."""
+    import yfinance as yf
+    def lookup(t):
+        try:
+            return theme_info(t, yf.Ticker(t.replace('.', '-')).info, want)
+        except Exception:
+            old = previous.get(t, {})
+            if old.get('themeOnly'):
+                return {k: old[k] for k in ('n', 'cap', 'sec', 'ind', 'rep', 'business', 'themeOnly') if k in old}
+            return None
+
+    names = sorted(t for t in extra if day.get(t) and day[t][-1][0] == want)
+    with ThreadPoolExecutor(3) as pool:
+        return {t: x for t, x in zip(names, pool.map(lookup, names)) if x}
 
 
 # ---------- prices ----------
@@ -268,36 +344,25 @@ def fill(day, week, want):
 
 
 # ---------- one stock ----------
-def read(d, h, l, c, v, live):
-    """Where the price stands against its levels, on days or on weeks. `live` = bars that are finished; a week that is still
-    open can change its close, so it never makes a breakout."""
-    H, L, C, V = h[:live], l[:live], c[:live], v[:live]
-    atr, N, out = atr14(h, l, c), len(C), {}
-    A, avg = atr[:live], sma(V, 50)
-    fall = trend_line(H, L, C, True)
-    b = best_break([line_break(fall, H, C), *flat_breaks(H, L, C, A, look=KEEP_DAYS + 3)])
-    if b and (b['stage'] == 'breakout' or N - 1 - b['conf'] <= HOLD_DAYS):
-        out['brk'] = {'s': b['stage'], 'k': b['kind'], 'lv': b['level'], 'd': d[b['i']], 'conf': d[b['conf']] if b['conf'] else None,
-                      'vol': round(V[b['i']] / avg[b['i']], 1) if avg[b['i']] else None, 'late': round((c[-1] - b['level']) / atr[-1], 1)}
-    zs = zones(h, l, c, atr)
-    near = near_break(trend_line(h, l, c, True), zs, c, atr, len(c))
-    if near:
-        out['near'] = {'k': near[0]['kind'], 'lv': near[0]['level'], 'gap': near[0]['gap'], 'atrs': near[0]['atrs'],
-                       'n': max(2, near[0]['n'])}            # a line is drawn through 2 highs, so never fewer
-    if not b:
-        f = next(iter(failed_breaks(H, L, C, A)), None)
-        if f:
-            out['fail'] = {'k': f['kind'], 'lv': f['level'], 'why': f['why'], 'd': d[f['i']], 'end': d[f['end']]}
-    low = next((z for z in zs if z['kind'] == 'S' and z['n'] >= 2), None)
-    if low:
-        out['sup'] = {'lo': low['lo'], 'hi': low['hi'], 'n': low['n'], 'atrs': round(max(0, c[-1] - low['hi']) / atr[-1], 2)}
-    wall = next((z for z in zs if z['kind'] == 'R' and z['n'] >= 2), None)
-    if wall:
-        out['res'] = {'lo': wall['lo'], 'hi': wall['hi'], 'n': wall['n']}
-    s = support_break(H, L, C, V, avg, A)
-    if s and (s['stage'] == 'warning' or N - 1 - s['conf'] <= HOLD_DAYS):
-        out['down'] = {'s': s['stage'], 'lv': s['level'], 'd': d[s['i']], 'heavy': s['heavy']}
-    return out
+def period_bases(sessions):
+    """The close before each calendar boundary, including holidays. Use the same dates for every ticker."""
+    today = dt.date.fromisoformat(sessions[-1])
+    boundaries = {'day': today, 'wtd': today - dt.timedelta(days=today.weekday()),
+                  'mtd': today.replace(day=1), 'ytd': today.replace(month=1, day=1)}
+    bases = {}
+    for key, start in boundaries.items():
+        i = bisect.bisect_left(sessions, str(start))
+        bases[key] = sessions[i - 1] if i else None
+    return bases
+
+
+def period_moves(d, c, bases):
+    """Skip missing closes (IPOs, trading halts). Rank before rounding for display."""
+    moves = {}
+    for key, base in bases.items():
+        i = bisect.bisect_left(d, base) if base else -1
+        moves[key] = round((c[-1] / c[i] - 1) * 100, 5) if 0 <= i < len(d) and d[i] == base and c[i] > 0 else None
+    return moves
 
 
 def starts(today):
@@ -328,7 +393,7 @@ def pack(rows):
 
 def one(job):
     """(ticker, short line for the list, chart). `day` and `week` are rows of [date, o, h, l, c, v]."""
-    t, info, day, week, spy3 = job
+    t, info, day, week, spy3, *calendar_dates = job
     if len(day) < 30:
         return t, None, None
     d, o, h, l, c, v = map(list, zip(*day))
@@ -338,17 +403,25 @@ def one(job):
            'dv': round(statistics.median(a * b for a, b in zip(c[-20:], v[-20:])) / 1e6, 1),
            'up': bool(e8[-1] and e21[-1] and e8[-1] > e21[-1]), 'big': round((c[-1] / e200[-1] - 1) * 100, 1) if e200[-1] else None,
            'rsi': round(rsi14(c)[-1] or 0), 'top': next((i for i in range(1, min(len(c), 251)) if c[-1 - i] > c[-1]), min(len(c), 251)) - 1, 'm3': round((c[-1] / c[-64] - 1) * 100, 1) if len(c) > 64 else None, 'D': {}, 'W': {}}
+    row['period'] = period_moves(d, c, calendar_dates[0] if calendar_dates else period_bases(d))
     if len(day) >= MIN_BARS:
-        row['D'] = read(d, h, l, c, v, len(c))
+        row['D'] = read(d, h, l, c, v, len(c), opens=o)
         div = divergence(h, l, c, rsi14(c))
         row['div'] = div[-1]['kind'] if div and div[-1]['b'] >= len(c) - 20 else None
-    W = [r for r in week if r[0] <= last]
+    # A missing current-week candle should not make us discard the previous completed week.
+    monday = dt.date.fromisoformat(last)
+    monday -= dt.timedelta(days=monday.weekday())
+    cutoff = last if week_done(last) else str(monday - dt.timedelta(days=1))
+    W = [r for r in week if r[0] <= cutoff]
     wd, wh, wl, wc, wv = ([r[k] for r in W] for k in (0, 2, 3, 4, 5)) if W else ([],) * 5
     if len(W) >= MIN_WEEKS:
-        row['W'] = read(wd, wh, wl, wc, wv, len(W) if week_done(last) else len(W) - 1)
+        row['W'] = read(wd, wh, wl, wc, wv, len(W), weekly=True, opens=[b[1] for b in W], daily_dates=d)
+        row['wp'] = round(wc[-1], 2)
         w8, w21 = ema(wc, 8), ema(wc, 21)
         row['wup'] = bool(w8[-1] and w21[-1] and w8[-1] > w21[-1])
     line = slow_ema(wc, 200)
+    if line and line[-1]:
+        row['wbig'] = round((wc[-1] / line[-1] - 1) * 100, 1)
     chart = {'D': pack([r + [e] for r, e in zip(day, e200)][-DAYS:]), 'W': pack([r + [e] for r, e in zip(W, line)][-WEEKS:])}
     row['ok'] = signs(row, spy3)
     return t, row, chart
@@ -371,7 +444,7 @@ def stage(x):
     """Where a stock stands, on days or on weeks. Same order as bestNow() in web/best.js."""
     b = (x.get('brk') or {}).get('s')
     return ('conf' if b == 'confirmed' else 'broke' if b else 'down' if 'down' in x else 'near' if 'near' in x else 'fail' if 'fail' in x
-            else 'sup' if 'sup' in x and x['sup']['atrs'] <= 1 else None)
+            else 'sup' if 'sup' in x and x['sup'].get('watch', x['sup']['atrs'] <= 1) else None)
 
 
 def since(x, s):
@@ -407,6 +480,23 @@ def mark_new(rows, old, want):
                 new[f] = s
             if s != 'near' and was and (dt.date.fromisoformat(want) - dt.date.fromisoformat(was)).days <= AGAIN:
                 seen[f] = was
+            # A company may have a resistance setup and a support setup at once.
+            # Keep both visible, while retaining the single priority alert in 'new'.
+            x, prior = r[f], o.get(f) or {}
+            down, support = x.get('down'), x.get('sup') or {}
+            if down and down.get('conf'):
+                stamp, label = down['conf'], 'broken'
+            elif down:
+                stamp, label = down['d'], 'down'
+            else:
+                stamp, label = None, 'sup'
+            if stamp:
+                fresh_support = (stamp if f == 'D' else week_end(stamp)) > last
+            else:
+                fresh_support = support.get('watch') and (prior.get('freshSupport') == 'sup' if again else
+                                not (prior.get('sup') or {}).get('watch') or bool(prior.get('down')))
+            if fresh_support:
+                x['freshSupport'] = label
         r.update({k: v for k, v in (('new', new), ('seen', seen)) if v})
     return last
 
@@ -414,7 +504,8 @@ def mark_new(rows, old, want):
 def scan(stocks, day, week, spy):
     c = [r[4] for r in spy]
     spy3 = round((c[-1] / c[-64] - 1) * 100, 1)
-    jobs = [(t, x, day[t], week.get(t, []), spy3) for t, x in stocks.items() if t in day and day[t][-1][0] == spy[-1][0]]
+    bases = period_bases([r[0] for r in spy])
+    jobs = [(t, x, day[t], week.get(t, []), spy3, bases) for t, x in stocks.items() if t in day and day[t][-1][0] == spy[-1][0]]
     with Pool() as pool:
         done = pool.map(one, jobs, chunksize=25)
     return {t: r for t, r, _ in done if r}, {t: ch for t, r, ch in done if r}
@@ -448,10 +539,12 @@ def main():
             return say(f'The close of {want} is already saved.')
         got = db('scan?select=data&ticker=eq._earn') or []
         old_earn = got[0]['data'] if got else {}
-    last = old.get('rows') or {}
-    stocks = stock_list({t: (r['sec'], r['ind']) for t, r in last.items() if r.get('sec')})
+    last = {t: r for t, r in (old.get('rows') or {}).items() if not r.get('themeOnly')}
+    today = dt.date.fromisoformat(want)
+    marks = index_marks(last, today, refresh=not old.get('periodFrom'))
+    stocks = stock_list({t: (r['sec'], r['ind']) for t, r in last.items() if r.get('sec')}, last, today, marks)
     say(len(stocks), 'stocks from Yahoo,', sum(not x['cap'] for x in stocks.values()), 'without a size')
-    stocks, marks = steady(stocks, last, dt.date.fromisoformat(want)), index_marks(last, dt.date.fromisoformat(want))
+    stocks = steady(stocks, last, today)
     for t, x in stocks.items():
         if marks.get(t):
             x['ix'] = marks[t]
@@ -459,7 +552,8 @@ def main():
     # Free prices may not be younger than 15 minutes.
     end = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=16)).strftime('%Y-%m-%dT%H:%M:%SZ')
     ago = lambda years: str(dt.date.today() - dt.timedelta(days=round(365.25 * years)))
-    pace, names = Pace(), sorted({*stocks, 'SPY'})
+    extra = theme_names() - stocks.keys()
+    pace, names = Pace(), sorted({*stocks, *extra, 'SPY'})
     with ThreadPoolExecutor(2) as ex:
         day, week = ex.map(lambda x: prices(names, *x, end, pace), [('1Day', ago(2.1)), ('1Week', ago(5))])
     day = {t: [r for r in rows if r[0] <= want] for t, rows in day.items()}
@@ -475,7 +569,8 @@ def main():
     say(len(rows), 'stocks scanned')
     if len(rows) < .8 * len(stocks):
         raise SystemExit(f'Only {len(rows)} of {len(stocks)} stocks have prices for {want}. Nothing saved.')
-    before = mark_new(rows, old, want)
+    # Do not announce changes caused solely by switching the scanner definition.
+    before = mark_new(rows, old, want) if old.get('periodFrom') else None
     say(sum('new' in r for r in rows.values()), 'stocks with something new since', before)
     earn = None
     try:
@@ -486,8 +581,17 @@ def main():
         say(len(earn['next']), 'reports in the next 10 days,', len(earn['done']), 'in the last 5. Option prices for', sum(e.get('xd') == want for e in earn['next'].values()), 'of', earn['asked'])
     except Exception as e:                              # the list is worth more than the reports: it is saved anyway
         say('Reports unavailable', type(e).__name__, e)
-    head = {'asof': want, 'since': before, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
-            'spy': moved([r[0] for r in spy], [r[4] for r in spy])}
+    # Add these after the scan, change detection and earnings so the existing universe is unchanged.
+    added = theme_stocks(extra, day, want, old.get('rows') or {})
+    if added:
+        more, plots = scan(added, day, week, spy)
+        rows.update(more)
+        charts.update(plots)
+        say(len(more), 'additional stocks in themes')
+    sessions = [r[0] for r in spy]
+    bases = period_bases(sessions)
+    head = {'asof': want, 'periodFrom': bases, 'weekClose': want if week_done(want) else bases['wtd'], 'since': before, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
+            'spy': {**moved(sessions, [r[4] for r in spy]), 'period': period_moves(sessions, [r[4] for r in spy], bases)}}
     if folder:
         os.makedirs(folder, exist_ok=True)
         json.dump({**head, 'rows': rows}, open(os.path.join(folder, 'list.json'), 'w'), separators=(',', ':'))
