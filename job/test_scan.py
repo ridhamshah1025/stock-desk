@@ -162,6 +162,23 @@ class Reading(unittest.TestCase):
         self.assertEqual(follow(held + [104], 102, at, 1, True)[0], 'confirmed')
         self.assertIsNone(follow(held + [101], 102, at, 1, True))
 
+    def test_watch_since_is_the_first_close_of_this_visit(self):
+        d, o, h, l, c, v = self.cols([120 + i / 100 for i in range(60)] + [108, 106, 105])
+        l[6] = l[26] = 100
+        for i in (60, 61, 62):
+            l[i] = c[i] - 1
+        support = scan.read(d, h, l, c, v, len(c))['sup']
+        self.assertEqual((support['lv'], support['watch'], support['in']), (100, True, d[61]))
+
+    def test_the_candle_after_a_bounce_agrees_or_not(self):
+        for later, ok in [([], None), ([104], True), ([102], False), ([99], 'gone')]:
+            closes = [112 + i % 2 for i in range(61)] + [103] + later
+            d, o, h, l, c, v = self.cols(closes)
+            l[6] = l[26] = 100
+            o[61], h[61], l[61], c[61] = 102.6, 103.2, 100.2, 103
+            x = scan.read(d, h, l, c, v, len(c), opens=o).get('sup', {})
+            self.assertEqual(x.get('bounce', {}).get('ok', 'gone'), ok, later)
+
     def test_watch_and_failed_breakout_are_mutually_exclusive(self):
         d, _, h, l, c, v = self.cols(wave(200) + [97, 99, 104, 98])
         x = scan.read(d, h, l, c, v, len(c))
@@ -405,7 +422,25 @@ class Loading(unittest.TestCase):
             scan.save({'A': {}}, {f'T{i}': {'D': '', 'W': ''} for i in range(201)}, {'asof': '2026-12-29'})
         self.assertEqual([len(b) if b else None for _, b, _ in calls], [200, 1, 1, None])
         self.assertEqual((calls[2][1][0]['ticker'], calls[2][1][0]['data']['asof'], calls[3][2]), ('_list', '2026-12-29', 'DELETE'))
-        self.assertIn('not.in.(_list,_earn)', calls[3][0])                  # the two lists never get old
+        self.assertIn('not.in.(_list,_earn,_about)', calls[3][0])                  # the two lists never get old
+
+
+class About(unittest.TestCase):
+    def test_short_text_ends_after_a_sentence(self):
+        text = 'Acme Inc. makes tools. ' + 'It sells them in many shops around the world. ' * 20
+        got = scan.short_text(text)
+        self.assertTrue(got.startswith('Acme Inc. makes tools. It sells'))
+        self.assertTrue(got.endswith('.') and len(got) <= scan.ABOUT)
+        self.assertEqual(scan.short_text(None), '')
+
+    def test_biggest_first_keeps_old_texts_and_stops_when_yahoo_does(self):
+        rows = {'A': {'cap': 1}, 'B': {'cap': 9}, 'C': {'cap': 5}}
+        asked = []
+        got = scan.learn_about(rows, {'A': 'Old.', 'GONE': 'x'}, lambda t: asked.append(t) or f'{t} does things.')
+        self.assertEqual((asked, got), (['B', 'C'], {'A': 'Old.', 'B': 'B does things.', 'C': 'C does things.'}))
+        asked.clear()
+        scan.learn_about({f'T{i}': {'cap': i} for i in range(50)}, {}, lambda t: asked.append(t))
+        self.assertEqual(len(asked), 10)
 
 
 class New(unittest.TestCase):

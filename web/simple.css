@@ -484,9 +484,9 @@ main:has(.scan-page){max-width:1760px}
 .rank-more{background:color-mix(in srgb,var(--grid) 64%,transparent);padding:10px 8px;color:var(--mute);text-align:center;font-size:13.5px;font-weight:600}
 .rank-row:hover,.rank-more:hover,.report-body:hover,.tile-chart:hover{background:var(--grid);color:var(--ink)}
 .rank-panel button:focus-visible,.setup-tile button:focus-visible,.report-day button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
-.rank-empty{padding:12px 16px;border-top:1px solid var(--line)}
+.rank-empty{margin:0;max-width:none;padding:12px 16px;border-top:1px solid var(--line)}
 .all-groups{display:block;margin:14px auto}
-.rank-detail{max-width:980px;margin:0 auto 20px}
+.rank-detail{margin:0 0 20px}
 .rank-detail h2{margin:10px 0 4px;font-size:21px}
 .rank-detail .rank-row{padding:12px 16px}
 .market-stages.scan{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -507,8 +507,8 @@ main:has(.scan-page){max-width:1760px}
 .tile-title small,.tile-data small,.company-read small{display:block}
 .tile-title small{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .tile-title>div:nth-child(2){text-align:right;font-variant-numeric:tabular-nums}
-.tile-chart{display:grid;place-items:center;padding:6px 10px;aspect-ratio:2.25;color:var(--mute);font-size:13px;background:color-mix(in srgb,var(--bg) 42%,var(--card))}
-.tile-chart svg{max-height:290px}
+.tile-chart{display:grid;place-items:center;padding:6px 10px;aspect-ratio:1.84;color:var(--mute);font-size:13px;background:color-mix(in srgb,var(--bg) 42%,var(--card))}
+.tile-chart svg{max-height:360px}
 .tile-data{flex:1;padding:12px 16px}
 .tile-data>div:first-child{display:flex;justify-content:space-between;font-size:15px}
 .tile-data small,.tile-data .market-tags:not(:empty){margin-top:5px}
@@ -584,3 +584,32 @@ main:has(.scan-page){max-width:1760px}
   .stocks-page .st-quick{flex-wrap:wrap;overflow:visible}
   .stocks-page .st-quick button{min-height:36px;padding:6px 9px;font-size:13px}
 }
+
+/* One row per stock or group over the full width, with the company score */
+.mid-word{color:var(--gold)}
+.rank-main small b{font-weight:600}
+.rank-cols,.rank-bar{display:none}
+.rank-facts i{font-style:normal}
+.wide .rank-facts{grid-column:2/-1;display:flex;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:0}
+.wide .rank-facts>span+span::before{content:'·';margin:0 6px;color:var(--mute);font-weight:400}
+.wide .market-tags:empty{display:none}
+@media(min-width:1000px){
+  .rank-detail .wide{display:grid;column-gap:16px;align-items:center;padding:9px 16px}
+  .wide.of-stocks{grid-template-columns:26px minmax(170px,1.7fr) 74px 84px 70px 112px 84px minmax(230px,2.6fr)}
+  .wide.of-groups{grid-template-columns:26px minmax(200px,1.3fr) minmax(200px,2fr) 74px 60px 66px 66px}
+  .rank-cols{border-top:1px solid var(--line);background:color-mix(in srgb,var(--grid) 55%,transparent);font-size:12.5px;color:var(--mute)}
+  .wide .rank-facts{display:contents}.wide .rank-facts>span{font-size:14px;color:var(--ink)}.wide .rank-facts>span+span::before,.wide .rank-facts i{display:none}
+  .of-stocks .rank-main small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wide .market-tags,.wide .market-tags:empty{display:flex;grid-column:auto}
+  .wide.of-stocks>:is(.rank-return,span:nth-child(3)),.wide.of-groups>:is(.rank-return,span:nth-child(n+4)),.of-groups .rank-facts>span,.of-stocks .rank-facts>span:nth-child(-n+2),.rank-cols.of-stocks>span:nth-child(-n+5):nth-child(n+3){text-align:right}
+  .rank-bar{display:block;position:relative;height:5px;border-radius:4px;background:var(--grid)}
+  .rank-bar i{position:absolute;top:0;bottom:0;border-radius:4px;background:currentColor}
+}
+.steps{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.steps button{min-width:38px;min-height:38px;padding:0;font-size:20px;line-height:1;border-radius:9px}
+.steps button:disabled{opacity:.35}
+.year-range{display:grid;grid-template-columns:auto minmax(60px,1fr) auto;gap:10px;align-items:center;font-size:13px;color:var(--mute);margin:10px 0;font-variant-numeric:tabular-nums}
+.year-range b{color:var(--ink)}
+.year-range i{position:relative;height:6px;border-radius:4px;background:linear-gradient(90deg,var(--dn),var(--gold),var(--up));opacity:.85}
+.year-range u{position:absolute;top:-4px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
+@media(max-width:480px){.year-range{grid-template-columns:1fr auto}.year-range i{grid-row:2;grid-column:1/-1}}

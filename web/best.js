@@ -50,15 +50,22 @@ function groupRanks(stocks, kind){
   })).sort((a,b) => (a.move == null) - (b.move == null) || rankOrder(a,b));
 }
 
-function rankRow(item, index, full = false){
+function rankRow(item, index, full = false, worst = false, top = 1){
   const {name, r, kind, rows, move, up, setups} = item;
   const action = r ? "openFrom('best',this.dataset.name)" : "go(bestRoute(this.dataset.kind,this.dataset.name))";
-  const note = r ? r.n : `${kind === 'theme' ? rows.slice(0,2).map(s => s.name).join(', ') + ' · ' : ''}${up} of ${rows.length} up${full ? ' · ' + setups + ' setups' : ''}`;
+  const note = r ? r.n : `${kind === 'theme' ? (worst ? rows.slice(-2).reverse() : rows.slice(0,2)).map(s => s.name).join(', ') + ' · ' : ''}${up} of ${rows.length} up`;
   const tags = r?.themeOnly ? '<span class="market-tag mid">Theme only</span>' : r ? setupBadges(r,true) : '';
+  const color = tone(move == null ? null : basisPoints(move)), score = r ? businessLabel(name,r) : '';
+  if (full){
+    const facts = r ? [`$${f2(r.p)}`, cash(r.cap), score, `${r.ok.length}/6<i> chart signs</i>`] : [`${Math.round(up / rows.length * 100)}%<i> up</i>`, `${rows.length}<i> stocks</i>`, `${setups}<i> setups</i>`];
+    return `<button class="rank-row wide ${r ? 'of-stocks' : 'of-groups'}" data-name="${esc(name)}" data-kind="${kind || 'stock'}" onclick="${action}"><span class="rank-num">${move == null ? '–' : index + 1}</span>
+      <span class="rank-main"><b>${esc(groupWord(name))}${r && starred(name) ? ' ★' : ''}</b>${r ? ` <small>${esc(r.n)}</small>` : ''}</span>
+      ${r ? '' : `<span class="rank-bar" aria-hidden="true">${move == null ? '' : `<i class="${color}" style="${move < 0 ? 'right' : 'left'}:50%;width:${(Math.abs(move) / top * 50).toFixed(1)}%"></i>`}</span>`}
+      <b class="rank-return ${color}">${rankPct(move)}</b><span class="rank-facts">${facts.map(x => `<span>${x}</span>`).join('')}</span>${r ? `<span class="market-tags">${tags}</span>` : ''}</button>`;
+  }
   return `<button class="rank-row" data-name="${esc(name)}" data-kind="${kind || 'stock'}" onclick="${action}">
     <span class="rank-num">${move == null ? '–' : index + 1}</span>
-    <span class="rank-main"><b>${esc(groupWord(name))}${r && starred(name) ? ' ★' : ''}</b> <small>${esc(note)}</small>
-    ${full && r ? `<small class="rank-facts">$${f2(r.p)} · ${cash(r.cap)} · ${businessLabel(name,r)} · ${r.ok.length}/6 chart signs</small>` : ''}</span>
+    <span class="rank-main"><b>${esc(groupWord(name))}${r && starred(name) ? ' ★' : ''}</b> <small>${esc(note)}${r?.business || DATA[name]?.co ? ' · ' + score : ''}</small></span>
     <b class="rank-return ${tone(move == null ? null : basisPoints(move))}" title="${move == null ? 'Unranked' : move.toFixed(4) + '%'}">${rankPct(move)}</b>${tags ? `<span class="market-tags">${tags}</span>` : ''}</button>`;
 }
 function expandRanks(key){
@@ -67,14 +74,14 @@ function expandRanks(key){
 }
 // Focus lists narrow what is displayed without changing the market's ranks or medians.
 const rankVisible = item => !bestPick.star || (item.r ? inStars(item.name,bestPick.star) : item.rows.some(rankVisible));
-function rankPanel(key, title, subtitle, ordered, worst, stocks = false){
+function bestPanel(key, title, subtitle, ordered, worst, stocks = false){
   const split = Math.ceil(ordered.length/2);
   const ranked = worst ? ordered.slice(split).reverse() : ordered.slice(0,split);
   const items = ranked.map((item,i)=>({item,i})).filter(({item})=>rankVisible(item)).slice(0,stocks ? 50 : undefined);
   const n = items.length;
   const open = bestExpanded.has(key);
   return `<section class="rank-panel" id="best-${key}"><div class="rank-head"><h2>${title}</h2><small>${subtitle}</small></div>
-    ${items.slice(0, open ? n : BEST_PAGE).map(({item,i}) => rankRow(item,i)).join('') || '<p class="rank-empty">No qualifying results.</p>'}
+    ${items.slice(0, open ? n : BEST_PAGE).map(({item,i}) => rankRow(item,i,false,worst)).join('') || '<p class="rank-empty">No qualifying results.</p>'}
     ${n > BEST_PAGE ? `<button class="rank-more" aria-expanded="${open}" onclick="expandRanks('${key}')">${open ? 'Show less' : 'Show more (' + n + ')'}</button>` : ''}</section>`;
 }
 function rankingUniverse(all){
@@ -88,9 +95,9 @@ function marketRanks({leaders,scope}, themeStocks){
   const themes = grouped(groupRanks(themeStocks,'theme')), sectors = grouped(groupRanks(leaders,'sector'));
   return `<div class="rank-board">${[false,true].map(worst => {
     const title = worst ? 'Worst' : 'Best', id = worst ? 'worst-' : '';
-    return rankPanel(id+'stocks',title+' stocks',scope+' stocks by price change',leaders,worst,true)
-      + rankPanel(id+'themes',title+' themes','Median change of eligible members',themes,worst)
-      + rankPanel(id+'sectors',title+' sectors','Median change for '+scope+' stocks',sectors,worst);
+    return bestPanel(id+'stocks',title+' stocks',scope+' stocks by price change',leaders,worst,true)
+      + bestPanel(id+'themes',title+' themes','Median change of eligible members',themes,worst)
+      + bestPanel(id+'sectors',title+' sectors','Median change for '+scope+' stocks',sectors,worst);
   }).join('')}</div>
   <button class="link all-groups" onclick="go(bestRoute('groups'))">All industry groups →</button>`;
 }
@@ -107,15 +114,18 @@ function rankDetail(all){
   const active = items.map((item,i) => ({item,i})).filter(({item}) => rankVisible(item) && (!bestPick.setups || (groups ? item.setups : hasSetup(item.r))));
   const key = cur, open = bestExpanded.has(key);
   let unranked = false;
-  return `<section class="rank-panel rank-detail"><div class="rank-head"><button class="link" onclick="go('best')">← Best and worst</button>
+  const top = Math.max(...items.map(x => Math.abs(x.move ?? 0)), .01), home = kind === 'industry' && members[0] ? marketSector(members[0].r) : '';
+  const cols = groups ? ['#', 'Group', 'Median move', 'Median', 'Up', 'Stocks', 'Setups'] : ['#', 'Stock', BEST_TIMES[bestTime], 'Price', 'Size', 'Company', 'Chart signs', 'On the scanners'];
+  return `<section class="rank-panel rank-detail"><div class="rank-head"><button class="link" onclick="go('best')">← Best and worst</button>${home ? ` <span class="mute">›</span> <button class="link" data-sector="${esc(home)}" onclick="go(bestRoute('sector',this.dataset.sector))">${esc(home)}</button>` : ''}
     <h2>${esc(title)}${kind === 'sector' ? ' industries' : ''}</h2>
     <small>${selected ? members.length + ' of ' + selected.size + ' members eligible' : members.length + ' stocks'} · ${members.filter(rankUp).length} up · ${members.filter(s=>hasSetup(s.r)).length} on the scanners${!groups && members.length >= MIN_GROUP ? ' · Median ' + rankPct(middle(members.map(s=>s.move))) : ''}</small>
     ${missing.length ? `<small>Outside this scan or missing a close for this period · ${esc(missing.join(', '))}</small>` : ''}
     <div class="sc-chips">${kind === 'sector' || kind === 'members' ? `<button data-sector="${esc(name)}" onclick="go(bestRoute('${groups ? 'members' : 'sector'}',this.dataset.sector))">${groups ? 'All sector stocks' : 'Sector industries'}</button>` : ''}
     <button aria-pressed="${!!bestPick.setups}" class="${bestPick.setups ? 'on' : ''}" onclick="bestPick.setups=!bestPick.setups;render()">Setups only</button></div></div>
+    ${active.length ? `<div class="rank-cols wide ${groups ? 'of-groups' : 'of-stocks'}" aria-hidden="true">${cols.map(c => `<span>${c}</span>`).join('')}</div>` : ''}
     ${active.slice(0, open ? undefined : 30).map(({item,i}) => {
       const label = !unranked && item.move == null; unranked ||= label;
-      return (label ? '<p class="rank-empty">Fewer than three stocks · unranked</p>' : '') + rankRow(item,i,true);
+      return (label ? '<p class="rank-empty">Fewer than three stocks · unranked</p>' : '') + rankRow(item,i,true,false,top);
     }).join('') || '<p class="rank-empty">No stocks match these filters.</p>'}
     ${active.length > 30 ? `<button class="rank-more" onclick="expandRanks(cur)">${open ? 'Show less' : 'Show all ('+active.length+')'}</button>` : ''}</section>`;
 }

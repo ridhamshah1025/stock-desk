@@ -1,7 +1,7 @@
 // Market scanners for every larger US stock after each close (job/scan.py), and a check of any one of them.
 // The list is loaded only when this page opens. It needs a sign-in, like the rest of the account.
 const isScan = key => key === 'scan' || key === 'falling' || /^scan:[A-Z]{1,5}(\.[A-Z])?$/.test(key);
-let scanList = null, scanState = '', scanTab = 'conf', scanFrame = 'D', scanShow = 20, scanSort = 'recent', scanFind = '', scanOpen = null, scanPanel = false, scanFrom = '';
+let scanList = null, scanState = '', scanTab = 'conf', scanFrame = 'D', scanShow = 20, scanSort = 'recent', scanFind = '', scanOpen = null, scanPanel = false, scanFrom = '', scanQueue = [];
 const scanCharts = {}, SCAN_PAGE = 20, LATE = 2, REPORT_SOON = 7;
 let scanPick = {}, scanLayout = 'cards', scanFailure = 'held', scanScreen = '';
 const MARKET_STAGES = {scan:['near','broke','conf','fail'], falling:['sup','down','broken']};
@@ -11,11 +11,11 @@ const barWord = (n, f = scanFrame) => (f === 'D' ? 'day' : 'week') + (n === 1 ? 
 
 // Name, description, membership, reference level and ordering date.
 const SCAN_TABS = {
-  near:['Watch', () => 'Resistance is within reach. Watch for a close at least 1% above the line.', x => !!x.near && !x.brk, x => x.near.lv],
+  near:['Watch', () => 'Resistance is within reach. Watch for a close at least 1% above the line.', x => !!x.near && !x.brk, x => x.near.lv, x => x.near.in],
   broke:['Broke out', f => `A close cleared resistance by 1%. Confirmation needs a later close 1% above that ${barWord(1,f)}’s high.`, x => x.brk?.s === 'breakout', x => x.brk.lv, x => x.brk.d],
   conf:['Confirmed', f => f === 'W' ? 'The breakout held. It stays here until the next weekly close.' : 'The breakout held. It stays here for seven calendar days including the confirmation day.', x => x.brk?.s === 'confirmed', x => x.brk.lv, x => x.brk.conf],
   fail:['Failed', () => 'A close more than 2% below the line after breaking out. The count covers confirmed failures only.', x => !!x.fail, x => x.fail.lv, x => x.fail.end],
-  sup:['Watch', () => 'The stock is within 7% above support. A close at least 1% below support starts a breakdown.', x => !!x.sup && (x.sup.watch ?? x.sup.atrs <= 1) && !x.down, supportLevel],
+  sup:['Watch', () => 'The stock is within 7% above support. A close at least 1% below support starts a breakdown.', x => !!x.sup && (x.sup.watch ?? x.sup.atrs <= 1) && !x.down, supportLevel, x => x.sup.in],
   down:['Broke down', f => `Price closed at least 1% below support. A later close at least 1% below that ${barWord(1,f)}’s low confirms the drop within 15 calendar days.`, x => x.down?.s === 'warning', x => x.down.lv, x => x.down.d],
   broken:['Broken confirmed', () => 'A later close confirmed the drop. A new confirmation stays for one completed candle.', x => x.down?.s === 'confirmed', x => x.down.lv, x => x.down.conf || x.down.d]};
 // A small picture for each list: the level (dashed) and what the price did.
@@ -61,8 +61,18 @@ const setupVolume = (x,k) => {
 };
 const SCAN_FILTERS = {easy:['Easy to trade', r => r.dv >= 20], vol:['Strong volume', (r, x, t, k) => setupVolume(x,k) >= 1.5], trend:['Big trend up', r => r.ok.includes('trend')], calm:['No report in 7 days', r => reportIn(r) == null || reportIn(r) > REPORT_SOON],
   fresh:['New at this close', (r, x, t, k) => newInScan(r,k)],
-  soon:['Reports in 7 days', r => reportIn(r) != null && reportIn(r) <= REPORT_SOON]};
-const newInScan = (r,k) => r[scanFrame].freshSupport === k || r.new?.[scanFrame] === k;
+  soon:['Reports in 7 days', r => reportIn(r) != null && reportIn(r) <= REPORT_SOON], did:['Reported in the last 5 days', r => !!r.did]};
+// Only for the stocks over their support: signs that buyers came back there.
+const KNIFE_FILTERS = {bt:['Buyers came back', x => !!x.sup?.bounce], btok:['Buyers came back, next candle agreed', x => x.sup?.bounce?.ok === true], btvol:['Buyers came back with volume', x => x.sup?.bounce?.vol >= 1.2],
+  long:['Support is at the 200-day line', x => !!x.sup?.long], flat:['No rising support lines', x => !((x.sup || x.down)?.slope > 0)]};
+// Without an older list to compare with, a stage is new when it began at this close.
+const mondayOf = d => { const x = new Date(d + 'T12:00Z'); x.setUTCDate(x.getUTCDate() - (x.getUTCDay() + 6) % 7); return x.toISOString().slice(0, 10); };
+const changesFrom = () => scanList.since || scanList.periodFrom?.[scanFrame === 'W' ? 'wtd' : 'day'];
+function newInScan(r, k){
+  if (scanList.since) return r[scanFrame].freshSupport === k || r.new?.[scanFrame] === k;
+  const began = SCAN_TABS[k][2](r[scanFrame]) && SCAN_TABS[k][4]?.(r[scanFrame]);
+  return !!began && (scanFrame === 'W' ? mondayOf(began) === mondayOf(scanList.weekClose || scanList.asof) : began === scanList.asof);
+}
 const scanFits = (t, r, tab) => { const x = r[scanFrame];
   const q = scanFind.trim().toUpperCase();
   if (q && !t.includes(q) && !r.n.toUpperCase().includes(q)) return false;
@@ -70,13 +80,14 @@ const scanFits = (t, r, tab) => { const x = r[scanFrame];
   if (scanPick.volume && !(setupVolume(x,tab) >= Number(scanPick.volume))) return false;
   const long = scanFrame === 'D' ? r.big : r.wbig;
   if (scanPick.long && (long == null || (long >= 0) !== (scanPick.long === 'up'))) return false;
+  if (cur === 'falling' && Object.entries(KNIFE_FILTERS).some(([k, [, f]]) => scanPick[k] && !f(x))) return false;
   return Object.entries(SCAN_FILTERS).every(([k, [, f]]) => !scanPick[k] || f(r, x, t, tab)) && (!scanPick.star || inStars(t, scanPick.star)) && sizeFits(r, scanPick.size) && (!scanPick.sec || r.sec === scanPick.sec) && (!scanPick.ind || r.ind === scanPick.ind) && (!scanPick.div || r.div === scanPick.div); };
 function scanRows(k = scanTab, failure = scanFailure){
   const rows = Object.entries(scanList.rows).filter(([t, r]) => !r.themeOnly && SCAN_TABS[k][2](r[scanFrame]) && scanFits(t, r, k)
     && (k !== 'fail' || (r[scanFrame].fail.why === 'Confirmed, did not hold') === (failure === 'held')));
   if (k !== scanTab) return rows;
   const gap = ([, r]) => Math.abs(scanGap(r)), when = ([, r]) => SCAN_TABS[k][4]?.(r[scanFrame]) || '', good = ([, r]) => r.ok.length - scanWarn(r).length, cap = ([, r]) => r.cap ?? 0;
-  const by = {recent:(a,b) => when(b).localeCompare(when(a)) || (k === 'near' || k === 'sup' ? gap(a)-gap(b) : 0) || cap(b)-cap(a),
+  const by = {recent:(a,b) => when(b).localeCompare(when(a)) || cap(b)-cap(a),
     best:['down', 'broken', 'fail'].includes(k) ? (a, b) => when(b).localeCompare(when(a)) || cap(b) - cap(a) : (a, b) => good(b) - good(a) || (k === 'near' || k === 'sup' ? gap(a) - gap(b) : when(b).localeCompare(when(a))) || cap(b) - cap(a),
     close:(a, b) => gap(a) - gap(b), cap:(a, b) => cap(b) - cap(a)}[scanSort] || ((a, b) => (b[1][scanSort] ?? -1e9) - (a[1][scanSort] ?? -1e9));
   return rows.sort((a, b) => by(a, b) || a[0].localeCompare(b[0]));
@@ -95,6 +106,26 @@ function scanRow([t, r]){
     <td class="c-co">${businessLabel(t,r)}<small>${cash(r.cap)}</small></td>
     <td class="c-warn">${warn.map(([w, why]) => `<span class="trend mid" title="${why}">${w}</span>`).join('')}</td></tr>${open ? scanMore(t) : ''}`;
 }
+// The list a stock was opened from, for Next and Previous.
+const queueFor = from => MARKET_STAGES[from] ? scanRows().map(([t]) => t) : from === 'earn' ? earnSorted().map(([t]) => t)
+  : [...(window.event?.target?.closest?.('.rank-panel,table')?.querySelectorAll('[data-t],[data-kind="stock"]') || [])].map(el => el.dataset.t || el.dataset.name);
+function scanStep(n){
+  const t = scanQueue[scanQueue.indexOf(cur.slice(5)) + n], y = scrollY, url = new URL(location.href);
+  if (!t || !scanQueue.includes(cur.slice(5))) return;
+  url.hash = 'scan:' + t;
+  history.replaceState({visit}, '', url);              // Back still goes to the list
+  showPage('scan:' + t);
+  scrollTo(0, y);
+}
+function stepButtons(t){
+  const i = scanQueue.indexOf(t), n = scanQueue.length;
+  return i < 0 || n < 2 ? '' : `<span class="steps"><button aria-label="Previous stock" ${i ? '' : 'disabled'} onclick="scanStep(-1)">‹</button><span>${(i + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')}</span><button aria-label="Next stock" ${i < n - 1 ? '' : 'disabled'} onclick="scanStep(1)">›</button></span>`;
+}
+document.addEventListener('keydown', e => {
+  const n = {ArrowLeft:-1, ArrowRight:1}[e.key];
+  if (!n || !cur.startsWith('scan:') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  scanStep(n);
+});
 const scanMore = t => `<tr class="more-row" data-t="${t}"><td colspan="9"><div class="more-in scan-detail">${scanDetail(t)}</div></td></tr>`;
 function scanTable(){
   if (scanLayout === 'cards') return scanCards();
@@ -121,7 +152,7 @@ function openScan(e, t){
 
 // ---------- one stock, all of it ----------
 // What the days (or the weeks) say, in one or two sentences.
-const supportCandle = b => esc(b.name)+' near support · '+shortDay(b.d)+(b.vol != null ? ' · '+volWord(b.vol) : '');
+const supportCandle = b => 'Buyers came back '+shortDay(b.d)+' · '+esc(b.name)+(b.vol != null ? ' · '+volWord(b.vol) : '')+(b.ok === true ? ' · next candle agreed' : b.ok === null ? ' · wait for the next candle' : '');
 function scanSay(r, f){
   const x = r[f], px = scanPrice(r,f), one = barWord(1, f), many = barWord(2, f), out = [], on = d => (f === 'D' ? 'on ' : 'in the week of ') + shortDay(d);
   if (x.brk) out.push(x.brk.s === 'confirmed' ? `<b class="good">Confirmed.</b> It broke over $${f2(x.brk.at ?? x.brk.lv)} ${on(x.brk.d)} and closed higher again ${on(x.brk.conf)}.` : `<b class="good">Broke out.</b> It closed over $${f2(x.brk.at ?? x.brk.lv)} ${on(x.brk.d)}. It needs a later close${x.brk.target ? ' at or above $' + f2(x.brk.target) : ' above that high'}.`, isLate(r, f) ? 'The price is already far over that level.' : '');
@@ -188,7 +219,7 @@ async function loadScanChart(t){
     if (!scanCharts[t]){
       const raw = await window.__scan(t);
       if (!raw) say = 'No chart saved for this stock.';
-      else scanCharts[t] = {D:await openPack(raw.D), W:await openPack(raw.W), E:raw.E};
+      else scanCharts[t] = {D:await openPack(raw.D), W:await openPack(raw.W), E:raw.E, about:raw.about};
     }
     for (const el of document.querySelectorAll('[data-business]')) if (el.dataset.business === t) el.innerHTML = businessRead(t,scanList.rows[t]);
     for (const el of document.querySelectorAll('[data-earn]')) if (el.dataset.earn === t && scanCharts[t]) el.innerHTML = reportCard(scanCharts[t].E, scanList.rows[t]);
@@ -198,11 +229,37 @@ async function loadScanChart(t){
     if (sym === t) el.innerHTML = say ? `<p class="mute small">${say}</p>` : scanChart(scanCharts[t][f], scanList.rows[t], f, `${t}: ${f === 'D' ? 'the last 6 months in days' : 'the last 2 years in weeks'}`);
   }
 }
+function chartRsi(c){
+  const out = c.map(() => null);
+  if (c.length < 15) return out;
+  let up = 0, down = 0;
+  for (let i = 1; i < c.length; i++){
+    const d = c[i] - c[i - 1], g = Math.max(d, 0), l = Math.max(-d, 0);
+    if (i < 15){ up += g / 14; down += l / 14; } else { up = (up * 13 + g) / 14; down = (down * 13 + l) / 14; }
+    if (i >= 14) out[i] = up + down ? 100 * up / (up + down) : 50;
+  }
+  return out;
+}
+// The last two highs or lows, 5 candles on each side: price and RSI that go different ways. Same rule as job/analyze.py.
+function rsiPairs(all, rsi){
+  const out = [], N = all.length;
+  for (const [k, sign, name] of [[2, 1, 'Bear'], [3, -1, 'Bull']]){
+    const at = [];
+    for (let i = Math.max(5, N - 90); i < N - 5; i++){
+      if (rsi[i] == null) continue;
+      const v = all[i][k] * sign;
+      if (all.slice(i - 5, i + 6).every((b, j) => j === 5 || b[k] * sign <= v)) at.push(i);
+    }
+    const [a, b] = at.slice(-2);
+    if (b - a >= 5 && (all[b][k] - all[a][k]) * sign > 0 && (rsi[a] - rsi[b]) * sign > 2) out.push([a, b, name]);
+  }
+  return out;
+}
 const quickEma = (v, n) => { let e = v[0]; return v.map((x, i) => (e = i ? x * 2 / (n + 1) + e * (1 - 2 / (n + 1)) : x, i >= n - 1 ? e : null)); };
 const barDay = n => `${n}`.replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3');
 function scanChart(all, r, f, label){
   if (all.length < 2) return '<p class="mute small">Too new for this chart.</p>';
-  const n = Math.min(all.length, f === 'D' ? 126 : 104), from = all.length - n, rows = all.slice(from), x = r[f], small = innerWidth < 721, W = small ? 360 : 640, H = small ? 230 : 270, foot = 18, volH = 34, right = 54;
+  const n = Math.min(all.length, f === 'D' ? 126 : 104), from = all.length - n, rows = all.slice(from), x = r[f], small = innerWidth < 721, W = small ? 360 : 640, RSI = small ? 58 : 72, H = (small ? 230 : 270) + RSI, foot = 18 + RSI, volH = 34, right = 54;
   const closes = all.map(b => b[4]), curves = [[quickEma(closes, 8), 'up', 1.7], [quickEma(closes, 21), 'dn', 1.7], [all.map(b => b[6]), 'gold', 2.4]].map(([v, c, w]) => [v.slice(from), c, w]);
   // The levels: what it broke or has to beat, and the support under it.
   const {failure,L,S} = chartLevels(x);
@@ -223,20 +280,25 @@ function scanChart(all, r, f, label){
     volumePath.push(`${volumePath.length ? 'L' : 'M'}${X(i-from).toFixed(1)} ${y.toFixed(1)}`);
   }
   const normal = volumePath.length ? `<path class="volume-average" d="${volumePath.join('')}" fill="none" stroke="var(--mute)" opacity=".85"><title>50-bar average volume</title></path>` : '';
-  let used = null;
+  // The names keep the order of the prices, 27 apart, inside the price part of the chart.
+  const names = [...shown].sort((p, q) => q[0] - p[0]), at = new Map(names.map(l => [l, Y(l[0]) + 4]));
+  if (names.length === 2 && at.get(names[1]) - at.get(names[0]) < 27){
+    const first = Math.min(Math.max(12, (at.get(names[0]) + at.get(names[1])) / 2 - 13.5), base - 35);
+    at.set(names[0], first).set(names[1], first + 27);
+  }
   const flat = shown.map(level => {
-    const [v,w,c] = level, y = Y(v);
-    let ty = y + 4;
-    if (used != null && Math.abs(ty - used) < 27) ty = used + (used < 38 || (ty >= used && used < base - 35) ? 27 : -27);
-    used = ty;
+    const [v,w,c] = level, y = Y(v), ty = at.get(level);
     const edge = level[3];
     let start = n - 1;
     if (edge?.slope) while (start > 0 && n-start <= edge.span && v-edge.slope*(n-start) >= lo && v-edge.slope*(n-start) <= hi) start--;
     const line = start === n - 1 ? '' : `<path d="M${X(start)} ${Y(v-edge.slope*(n-1-start))}L${X(n-1)} ${y}" stroke="var(--${c})" stroke-width="2.3"/>`;
     return `${line}<path d="M0 ${y.toFixed(1)}H${W - right + 4}" stroke="var(--${c})" opacity="${line ? .6 : 1}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="${W - right + 7}" y="${ty.toFixed(1)}" fill="var(--${c})"><tspan font-weight="700">${v >= 1000 ? Math.round(v).toLocaleString('en-US') : f2(v)}</tspan><tspan x="${W - right + 7}" dy="12" font-size="10.5">${w}</tspan></text>`; }).join('');
   const mark = (d, word) => { const i = d ? rows.findIndex(b => barDay(b[0]) === d) : -1; return i < 0 ? '' : `<path d="M${X(i).toFixed(1)} ${(Y(rows[i][3]) + 5).toFixed(1)}l-5 9h10z" fill="var(--blue)"><title>${word} ${shortDay(d)}</title></path>`; };
-  const ticks = [0, 1, 2, 3].map(k => Math.round((n - 1) * (k + .1) / 4)).map(i => `<text x="${X(i).toFixed(1)}" y="${H - 4}" fill="var(--mute)">${new Date(barDay(rows[i][0]) + 'T12:00Z').toLocaleDateString('en-US', f === 'D' ? {month:'short', day:'numeric', timeZone:'UTC'} : {month:'short', year:'numeric', timeZone:'UTC'})}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" font-size="12">${bars}${normal}${lines}${flat}${mark(failure?.end, 'Failed')}${mark(failure?.d || x.brk?.d, 'Broke out')}${mark(x.brk?.conf, 'Confirmed')}${mark(x.down?.d,'Broke down')}${mark(x.down?.conf,'Drop confirmed')}${ticks}</svg>`;
+  const ticks = [0, 1, 2, 3].map(k => Math.round((n - 1) * (k + .1) / 4)).map(i => `<text x="${X(i).toFixed(1)}" y="${H - RSI - 4}" fill="var(--mute)">${new Date(barDay(rows[i][0]) + 'T12:00Z').toLocaleDateString('en-US', f === 'D' ? {month:'short', day:'numeric', timeZone:'UTC'} : {month:'short', year:'numeric', timeZone:'UTC'})}</text>`).join('');
+  const rsi = chartRsi(closes), rTop = H - RSI + 6, rH = RSI - 10, rY = v => rTop + (1 - v / 100) * rH, now = rsi.at(-1);
+  const pairs = rsiPairs(all, rsi).filter(([a]) => a >= from).map(([a, b, name]) => `<path class="rsi-pair" d="M${X(a - from).toFixed(1)} ${rY(rsi[a]).toFixed(1)}L${X(b - from).toFixed(1)} ${rY(rsi[b]).toFixed(1)}" stroke="var(--${name === 'Bull' ? 'up' : 'dn'})" stroke-width="2"><title>${name === 'Bull' ? 'Selling gets weaker' : 'Buying gets weaker'}</title></path><text x="${X(b - from).toFixed(1)}" y="${(rY(rsi[b]) + (name === 'Bull' ? 13 : -5)).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--${name === 'Bull' ? 'up' : 'dn'})">${name}</text>`).join('');
+  const strength = now == null ? '' : `<g class="rsi"><rect x="0" y="${rY(70).toFixed(1)}" width="${W - right + 4}" height="${(rY(30) - rY(70)).toFixed(1)}" fill="var(--grid)" opacity=".6"/><path d="${rsi.slice(from).map((v, i, a) => v == null ? '' : `${i && a[i - 1] != null ? 'L' : 'M'}${X(i).toFixed(1)} ${rY(v).toFixed(1)}`).join('')}" fill="none" stroke="var(--blue)" stroke-width="1.5"/>${pairs}<text x="${W - right + 7}" y="${(rY(50) + 4).toFixed(1)}" fill="var(--mute)">RSI <tspan font-weight="700" fill="${now > 70 ? 'var(--dn)' : now < 30 ? 'var(--up)' : 'var(--ink)'}">${Math.round(now)}</tspan></text></g>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" font-size="12">${bars}${strength}${normal}${lines}${flat}${mark(failure?.end, 'Failed')}${mark(failure?.d || x.brk?.d, 'Broke out')}${mark(x.brk?.conf, 'Confirmed')}${mark(x.down?.d,'Broke down')}${mark(x.down?.conf,'Drop confirmed')}${ticks}</svg>`;
 }
 
 // ---------- find any stock ----------
@@ -270,7 +332,7 @@ function scanFilters(){
   const all = Object.values(scanList.rows).filter(r=>!r.themeOnly), pick = (k, name, options) => `<label class="pick">${name}<select class="field" id="scan-${k}" onchange="pickScan('${k}',this.value)"><option value="">Any</option>${options.map(([v, n]) => `<option value="${esc(v)}" ${scanPick[k] === v ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
   const list = (key, from) => [...new Set(from.map(r => r[key]).filter(Boolean))].sort();
   return `<div class="card stock-filters"><div class="filter-list"><label class="pick">Size or index<select class="field" id="scan-size" onchange="pickScan('size',this.value)">${sizeOptions(scanPick.size)}</select></label>${pick('sec', 'Sector', list('sec', all).map(s => [s, SECTOR_NAME[SECTOR_FUND[s]] || s]))}${pick('ind', 'Group', list('ind', all.filter(r => !scanPick.sec || r.sec === scanPick.sec)).map(s => [s, groupWord(s)]))}${pick('volume','Minimum relative volume', ['1','1.5','2','3','5'].map(n => [n,n+'× average']))}${pick('momentum','8/21 EMA', [['up','Rising'],['down','Falling']])}${pick('long','200 EMA', [['up','Above'],['down','Below']])}${pick('div', 'Daily RSI sign', [['Bull', 'Selling gets weaker'], ['Bear', 'Buying gets weaker']])}
-    ${Object.entries(SCAN_FILTERS).filter(([k]) => k !== 'easy').map(([k, [n]]) => `<label><input id="scan-${k}" type="checkbox" ${scanPick[k] ? 'checked' : ''} onchange="pickScan('${k}',this.checked)">${n}</label>`).join('')}</div></div>`;
+    ${Object.entries({...SCAN_FILTERS, ...(cur === 'falling' ? KNIFE_FILTERS : {})}).filter(([k]) => k !== 'easy').map(([k, [n]]) => `<label><input id="scan-${k}" type="checkbox" ${scanPick[k] ? 'checked' : ''} onchange="pickScan('${k}',this.checked)">${n}</label>`).join('')}</div></div>`;
 }
 // What the page says while there is no list: no sign-in, no connection, or still loading. Empty when the list is there.
 function scanWait(){
@@ -291,7 +353,7 @@ function scanPage(){
   if (one){
     const r = scanList.rows[one];
     if (r) setTimeout(() => loadScanChart(one));          // after this page is on the screen
-    return top(`<div class="st-top">${scanSearch()}${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : ''}</div>${!r ? `<div class="card"><p><b>${esc(one)}</b> is not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p></div>` : `<div class="scan-one"><div><h2>${esc(one)} <span>${esc(r.n)}</span></h2><p class="mute small">${asof}</p></div><p class="big-price"><b>$${f2(r.p)}</b> <span class="${tone(dailyChange(r))}">${arrow(dailyChange(r))}</span></p></div><div class="card scan-detail">${scanDetail(one)}</div>`}
+    return top(`<div class="st-top one-top">${scanSearch()}${stepButtons(one)}${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : ''}</div>${!r ? `<div class="card"><p><b>${esc(one)}</b> is not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p></div>` : `<div class="scan-one"><div><h2>${esc(one)} <span>${esc(r.n)}</span></h2><p class="mute small">${asof}</p></div><p class="big-price"><b>$${f2(r.p)}</b> <span class="${tone(dailyChange(r))}">${arrow(dailyChange(r))}</span></p></div><div class="card scan-detail">${scanDetail(one)}</div>`}
       <p>${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : '<button class="link" onclick="go(\'scan\')">← Back to Breakout</button>'}</p>${scanHelp()}`);
   }
   return top(scannerBody(total, asof));
@@ -308,15 +370,24 @@ const scanHelp = () => `<details class="card fold" id="scan-help"><summary>What 
     <p>Relative volume compares the selected candle with the 50-bar average. Watch uses the latest completed candle. Support tags flag positive candle patterns near support in the past three bars.</p>
     <p>Resistance is red and support is green. Dashed lines show the current levels. Blue arrows mark breaks and confirmations. The thin green, red and gold curves track the 8, 21 and 200 period averages. The grey line across the volume bars shows their 50-bar average.</p></details>`;
 
+// Where the price is between the lowest and the highest price of one year.
+function yearRange(t, r){
+  const bars = scanCharts[t]?.D;
+  if (!bars || bars.length < 200) return '';
+  const low = Math.min(...bars.map(b => b[3])), high = Math.max(...bars.map(b => b[2])), at = Math.min(100, Math.max(0, (r.p - low) / (high - low || 1) * 100));
+  return `<div class="year-range"><span>1-year low <b>$${f2(low)}</b></span><i role="img" aria-label="The price is ${Math.round(at)}% of the way from the low to the high"><u style="left:${at.toFixed(1)}%"></u></i><span>1-year high <b>$${f2(high)}</b></span></div>`;
+}
+
 // Keep the business result separate from the six technical signs.
 const businessTests = ['Sales grew year over year','Positive net income','Positive operating cash flow','Positive levered free cash flow'];
 function businessLabel(t,r){
   if (DATA[t]?.co){
-    const [word,color] = verdicts(t).co;
-    return `<b class="${color}">${word} business</b>`;
+    const {co:[word,color],tests} = verdicts(t), known = tests.filter(x => x[1] != null);
+    return known.length ? `<b class="${color === 'mid' ? 'mid-word' : color}" title="${word} on the full company checks">Company ${known.filter(x => x[1]).length}/${known.length}</b>` : 'Company data limited';
   }
   const checks = r.business?.checks || [], known = checks.filter(x => x != null);
-  return known.length ? `<b>${known.filter(Boolean).length}/${known.length} business checks</b>` : 'Business data limited';
+  const yes = known.filter(Boolean).length;
+  return known.length ? `<b class="${yes === known.length ? 'good' : yes * 2 >= known.length ? 'mid-word' : 'bad'}" title="${yes} of ${known.length} company checks are good">Company ${yes}/${known.length}</b>` : 'Company data limited';
 }
 function businessRead(t,r){
   const personal = DATA[t]?.co ? verdicts(t) : null, reports = scanCharts[t]?.E?.past || [];
@@ -327,10 +398,10 @@ function businessRead(t,r){
     : checks.length ? `${r.themeOnly ? 'Sales growth for the latest quarter, other checks for the last 12 months' : 'Last 12 months'} · screened ${esc(r.business.asof)}` : 'Full financial statements unavailable in this scan.';
   return `<div><h3>How good is the company?</h3>${businessLabel(t,r)}<small>${context}</small>
     ${checks.length ? `<ul class="business-tests">${checks.map(([label,ok,value]) => `<li><b class="${ok == null ? 'mute' : ok ? 'good' : 'bad'}">${ok == null ? '—' : ok ? '✓' : '×'}</b> ${label} ${value || ''}</li>`).join('')}</ul>` : ''}
-    ${earnings ? `<p class="small">${earnings}</p>` : ''}</div>
+    ${earnings ? `<p class="small">${earnings}</p>` : ''}${scanCharts[t]?.about ? `<p class="small about"><b>What it does</b> ${esc(scanCharts[t].about)}</p>` : ''}</div>
     <div><h3>Where is the stock now?</h3>${r.themeOnly ? '<small>Theme only · Outside the regular scanner and alert lists. Chart levels are shown for reference.</small>' : ''}<div class="market-tags">${setupBadges(r,true) || 'No current setup'}</div>
     <p class="small">${r.big == null ? '200-day average unavailable' : `${num(Math.abs(r.big))}% ${r.big >= 0 ? 'above' : 'below'} its 200-day average`}. RSI ${r.rsi} · ${r.ok.length}/6 positive chart signs.</p>
-    <small>Price change since the previous close and calendar boundaries</small>
+    ${yearRange(t,r)}<small>Price change</small>
     <div class="period-read">${Object.entries(BEST_TIMES).map(([k,n]) => { const v = k === 'day' ? dailyChange(r) : r.period?.[k]; return `<span>${n}<b class="${tone(v)}">${rankPct(v)}</b></span>`; }).join('')}</div></div>`;
 }
 
@@ -373,6 +444,7 @@ function scanCard([t,r]){
   const note = event ? `${stage === 'down' || stage === 'broken' ? 'Support' : 'Resistance'} $${f2(event.at ?? basis)} · ${shortDay(event.d)}${event.vol != null ? ' · '+volWord(event.vol) : ''}`
     : stage === 'fail' ? `${when} · ${what}` : `${when} touched · ${levelWord(r)}`;
   const watch = stage === 'sup' ? x.sup : stage === 'near' ? x.near : null;
+  const limit = stage === 'broke' ? [`Fails below`, x.brk.lv * .98] : stage === 'down' ? ['Ends above', x.down.lv * 1.02] : null;
   const next = watch?.trigger ? `Breaks ${stage === 'sup' ? 'below' : 'above'} $${f2(watch.trigger)}` :
     !confirmed && target ? `${num(100*Math.abs(target/scanPrice(r)-1))}% to confirmation` : '';
   return `<article class="setup-tile"><div class="tile-title"><div><button class="link" onclick="openFrom(cur,'${t}')">${esc(t)} ↗</button>
@@ -380,7 +452,7 @@ function scanCard([t,r]){
       <div><b>$${f2(scanPrice(r))}</b><small>${cash(r.cap)}</small></div>${starButton(t)}</div>
     <button class="tile-chart scan-chart" aria-label="Open ${t} charts and company" data-chart="${t}:${f}" onclick="openFrom(cur,'${t}')">Loading chart…</button>
     <div class="tile-data"><div><span>${title}</span><b>$${f2(value)}</b></div>
-      <small>${note}</small>${next ? `<small>${next}</small>` : ''}${confirmed ? `<small>Confirmed ${shortDay(event.conf)}${event.confVol ? ' · '+volWord(event.confVol) : ''}</small>` : ''}
+      <small>${note}</small>${next ? `<small>${next}</small>` : ''}${limit ? `<small>${limit[0]} $${f2(limit[1])}</small>` : ''}${watch?.in ? `<small>On Watch since ${f === 'W' ? 'the week of ' : ''}${shortDay(watch.in)}</small>` : ''}${confirmed ? `<small>Confirmed ${shortDay(event.conf)}${event.confVol ? ' · '+volWord(event.confVol) : ''}</small>` : ''}
       ${stage==='down' && event.expires ? `<small>Confirm by ${shortDay(event.expires)}</small>` : ''}
       ${stage==='sup' && watch.bounce ? `<small>${supportCandle(watch.bounce)}</small>` : ''}
       <small>${businessLabel(t,r)} · ${r.ok.length}/6 chart signs</small>
@@ -433,7 +505,7 @@ function scannerBody(total,asof){
   setTimeout(mountScanner);
   return `<div class="st-top scan-bar"><p class="mute small">${total} US stocks · ${scanFrame === 'W' && scanList.weekClose ? 'Week ending '+niceDay(scanList.weekClose) : asof}</p>
     <div class="market-segment" role="group" aria-label="Chart">${chip(scanFrame==='D',"setScan(scanTab,'D')",'Daily')}${chip(scanFrame==='W',"setScan(scanTab,'W')",'Weekly')}</div></div>
-    ${scanList.since && changes.length ? `<div class="scan-changes">Since ${shortDay(scanList.since)} · all stocks ${changes.map(([k,n,failure])=>`<button class="link" onclick="scanFind='';scanPick={fresh:true};scanFailure='${failure}';setScan('${k}',scanFrame)">+${n} ${failure==='early' ? 'Never confirmed' : SCAN_TABS[k][0]}</button>`).join('')}</div>` : ''}
+    ${changesFrom() && changes.length ? `<div class="scan-changes">Since ${shortDay(changesFrom())} · all stocks ${changes.map(([k,n,failure])=>`<button class="link" onclick="scanFind='';scanPick={fresh:true};scanFailure='${failure}';setScan('${k}',scanFrame)">+${n} ${failure==='early' ? 'Never confirmed' : SCAN_TABS[k][0]}</button>`).join('')}</div>` : ''}
     <div id="scanner-stages">${scannerStages()}</div>
     <div class="st-top scanner-tools">${scanSearch()}<div class="sc-chips market-tools">
       ${chip(scanPick.easy,`pickScan('easy',${!scanPick.easy})`,'Easy to trade')}${starPick(scanPick.star,"pickScan('star',%)")}

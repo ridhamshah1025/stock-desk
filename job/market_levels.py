@@ -51,7 +51,7 @@ def tested_lines(prices, closes, up, weekly=False):
     """Project each tested swing pair, rejecting lines already broken before they were knowable.
 
     A swing needs at least three bars on each side. A line needs at least 20 bars from
-    its first swing and have a second observed touch. Start from a local extreme.
+    its first swing and have a second observed touch.
     Allow small intrabar overshoots but never overlook an earlier 1% closing break.
     """
     last = len(closes) - 1
@@ -68,7 +68,8 @@ def tested_lines(prices, closes, up, weekly=False):
         if last - a < MIN_SPAN:
             break
         origin = prices[a]
-        if any(direction * (p - origin) > 0 for p in prices[max(0, a - (5 if weekly else 10)):a]):
+        # Weeks: no higher high (or lower low) in the five weeks before it.
+        if weekly and any(direction * (p - origin) > 0 for p in prices[max(0, a - 5):a]):
             continue
         for j in range(pos + 1, len(swings)):
             b = swings[j]
@@ -90,7 +91,7 @@ def tested_lines(prices, closes, up, weekly=False):
                 if direction * (closes[i] - y * factor) >= 0:
                     cross = i
                     break
-                if direction * (prices[i] - y) > (2 if up else 4) * tolerance * y:
+                if direction * (prices[i] - y) > 4 * tolerance * y:
                     cross = -1
                     break
             if cross is not None and (cross < known or last - cross > CONFIRM_DAYS + HOLD_DAYS + FAIL_DAYS):
@@ -102,6 +103,15 @@ def tested_lines(prices, closes, up, weekly=False):
                            for i in swings[j+1:]):
                     continue
             yield a, b, slope, current, cross, swings
+
+
+def watch_start(closes, level, known, up):
+    """The first close of this visit to the line: near it on every close since then."""
+    i = len(closes) - 1
+    while i > known and (level(i - 1) <= closes[i - 1] * (1 + RESISTANCE_WATCH) if up
+                         else closes[i - 1] <= level(i - 1) * (1 + SUPPORT_WATCH)):
+        i -= 1
+    return i
 
 
 def market_read(d, h, l, c, v, live, weekly=False, opens=None, daily_dates=None):
@@ -169,6 +179,8 @@ def market_read(d, h, l, c, v, live, weekly=False, opens=None, daily_dates=None)
                     record['gap'] = round(gap / price * 100, 2)
                 else:
                     record.update(lo=record['lv'], hi=record['lv'], watch=price <= current * (1 + SUPPORT_WATCH))
+                if up or record['watch']:
+                    record['in'] = d[watch_start(c, level, max(a + MIN_SPAN, b + PIVOT), up)]
                 if up and current > price * (1 + RESISTANCE_WATCH):
                     distant.append(record)
                     continue
@@ -206,7 +218,9 @@ def market_read(d, h, l, c, v, live, weekly=False, opens=None, daily_dates=None)
         for candle in reversed(candles(opens[:live], h, l, c, atr, look=3)):
             i = candle['i']
             y = support['lv'] + support['slope'] * (i - last)
-            if candle['d'] > 0 and abs(l[i] - y) <= atr[i] / 2:
-                support['bounce'] = {'name': candle['k'], 'd': d[i], 'vol': volume(i)}
+            # A later close under its low means the buyers left again.
+            if candle['d'] > 0 and abs(l[i] - y) <= atr[i] / 2 and min(c[i:]) >= l[i]:
+                support['bounce'] = {'name': candle['k'], 'd': d[i], 'vol': volume(i),
+                                     'ok': None if i == last else c[i + 1] > h[i]}
                 break
     return out

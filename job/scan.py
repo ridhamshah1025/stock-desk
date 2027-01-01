@@ -391,6 +391,12 @@ def pack(rows):
     return base64.b64encode(gzip.compress(text.encode(), 9, mtime=0)).decode()
 
 
+def mark_long(x, line):
+    """The support is at the 200-period average too, so two things hold the price there."""
+    if x.get('sup') and line and line[-1] and abs(x['sup']['lv'] / line[-1] - 1) <= .02:
+        x['sup']['long'] = True
+
+
 def one(job):
     """(ticker, short line for the list, chart). `day` and `week` are rows of [date, o, h, l, c, v]."""
     t, info, day, week, spy3, *calendar_dates = job
@@ -406,6 +412,7 @@ def one(job):
     row['period'] = period_moves(d, c, calendar_dates[0] if calendar_dates else period_bases(d))
     if len(day) >= MIN_BARS:
         row['D'] = read(d, h, l, c, v, len(c), opens=o)
+        mark_long(row['D'], e200)
         div = divergence(h, l, c, rsi14(c))
         row['div'] = div[-1]['kind'] if div and div[-1]['b'] >= len(c) - 20 else None
     # A missing current-week candle should not make us discard the previous completed week.
@@ -416,6 +423,7 @@ def one(job):
     wd, wh, wl, wc, wv = ([r[k] for r in W] for k in (0, 2, 3, 4, 5)) if W else ([],) * 5
     if len(W) >= MIN_WEEKS:
         row['W'] = read(wd, wh, wl, wc, wv, len(W), weekly=True, opens=[b[1] for b in W], daily_dates=d)
+        mark_long(row['W'], slow_ema(wc, 200))
         row['wp'] = round(wc[-1], 2)
         w8, w21 = ema(wc, 8), ema(wc, 21)
         row['wup'] = bool(w8[-1] and w21[-1] and w8[-1] > w21[-1])
@@ -535,6 +543,39 @@ def save_batch(db, batch):
             time.sleep(delay)
 
 
+ABOUT, ABOUT_A_DAY = 330, 400            # letters of one text, and new texts asked in one evening
+
+
+def short_text(text):
+    """The first sentences that fit. A dot after Inc or Co ends no sentence."""
+    out = ''
+    for part in re.split(r'(?<=[a-z0-9)]\.)(?<!Inc\.)(?<!Co\.)(?<!Corp\.)(?<!Ltd\.)(?<!No\.)\s+(?=[A-Z])', ' '.join((text or '').split())):
+        if out and len(out) + len(part) >= ABOUT:
+            break
+        out = f'{out} {part}'.strip()
+    return out if len(out) <= 1.5 * ABOUT else out[:ABOUT].rsplit(' ', 1)[0] + '…'
+
+
+def learn_about(rows, known, ask=None):
+    """What each company does, in its own words on Yahoo. Some new texts every evening, the biggest companies first.
+    Ten misses in a row: Yahoo has had enough, so the rest waits for the next evening."""
+    import yfinance as yf
+    ask = ask or (lambda t: yf.Ticker(t.replace('.', '-')).info.get('longBusinessSummary'))
+    out, misses = {t: x for t, x in known.items() if t in rows}, 0
+    for t in sorted((t for t in rows if t not in out), key=lambda t: -(rows[t].get('cap') or 0))[:ABOUT_A_DAY]:
+        try:
+            text = short_text(ask(t))
+        except Exception:
+            text = ''
+        if text:
+            out[t], misses = text, 0
+        else:
+            misses += 1
+            if misses == 10:
+                break
+    return out
+
+
 def save(rows, charts, head, earn=None):
     from daily import db
     now = dt.datetime.now(dt.timezone.utc).isoformat()
@@ -544,7 +585,7 @@ def save(rows, charts, head, earn=None):
     if earn:
         save_batch(db, [{'ticker': '_earn', 'data': earn, 'updated_at': now}])
     save_batch(db, [{'ticker': '_list', 'data': {**head, 'rows': rows}, 'updated_at': now}])
-    db(f"scan?ticker=not.in.(_list,_earn)&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
+    db(f"scan?ticker=not.in.(_list,_earn,_about)&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
 
 
 def main():
@@ -553,7 +594,7 @@ def main():
     t0 = time.time()
     say = lambda *a: print(f'{time.time() - t0:5.0f} s ', *a, flush=True)
     folder = sys.argv[sys.argv.index('--to') + 1] if '--to' in sys.argv else None
-    want, old, old_earn = str(completed_session(dt.datetime.now(events.ET))), {}, {}
+    want, old, old_earn, about = str(completed_session(dt.datetime.now(events.ET))), {}, {}, {}
     if not folder:
         from daily import db
         got = db('scan?select=data&ticker=eq._list') or []
@@ -562,6 +603,8 @@ def main():
             return say(f'The close of {want} is already saved.')
         got = db('scan?select=data&ticker=eq._earn') or []
         old_earn = got[0]['data'] if got else {}
+        got = db('scan?select=data&ticker=eq._about') or []
+        about = got[0]['data'] if got else {}
     last = {t: r for t, r in (old.get('rows') or {}).items() if not r.get('themeOnly')}
     today = dt.date.fromisoformat(want)
     marks = index_marks(last, today, refresh=not old.get('periodFrom'))
@@ -601,6 +644,9 @@ def main():
         earn, each = reports.build(rows, day, [r[0] for r in spy], want, ahead, pace, old_earn)
         for t, e in each.items():
             charts[t]['E'] = e
+        for t, e in earn['done'].items():
+            if t in rows:
+                rows[t]['did'] = e['d']
         say(len(earn['next']), 'reports in the next 10 days,', len(earn['done']), 'in the last 5. Option prices for', sum(e.get('xd') == want for e in earn['next'].values()), 'of', earn['asked'])
     except Exception as e:                              # the list is worth more than the reports: it is saved anyway
         say('Reports unavailable', type(e).__name__, e)
@@ -611,6 +657,9 @@ def main():
         rows.update(more)
         charts.update(plots)
         say(len(more), 'additional stocks in themes')
+    for t, text in about.items():
+        if t in charts:
+            charts[t]['about'] = text
     sessions = [r[0] for r in spy]
     bases = period_bases(sessions)
     head = {'asof': want, 'periodFrom': bases, 'weekClose': want if week_done(want) else bases['wtd'], 'since': before, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
@@ -623,6 +672,13 @@ def main():
     else:
         save(rows, charts, head, earn)
     say('saved')
+    if not folder:                                      # after the save, so a slow answer never holds the list back
+        try:
+            more = learn_about(rows, about)
+            save_batch(db, [{'ticker': '_about', 'data': more, 'updated_at': dt.datetime.now(dt.timezone.utc).isoformat()}])
+            say(len(more) - len(about.keys() & more.keys()), 'new company texts,', len(more), 'in all')
+        except Exception as e:
+            say('Company texts unavailable', type(e).__name__)
 
 
 if __name__ == '__main__':

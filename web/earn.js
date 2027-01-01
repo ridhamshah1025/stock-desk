@@ -53,7 +53,7 @@ function earnWait(){
 }
 function setEarn(change){ change(); earnShow = EARN_PAGE; render(); }
 function pickEarn(k, v){ if (v) earnPick[k] = v; else delete earnPick[k]; earnShow = EARN_PAGE; render(); }
-function openFrom(from, t){ scanFrom = from; go('scan:' + t); scrollTo(0, 0); }
+function openFrom(from, t){ scanQueue = queueFor(from); scanFrom = from; go('scan:' + t); scrollTo(0, 0); }
 function earnRow([t, e, r], i){
   const done = earnPart === 'done', [word, color] = done ? beatWord(e) : [];
   const moves = done ? [] : e.last || [];
