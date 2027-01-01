@@ -7,6 +7,7 @@ import put_finder
 import rules
 import selection
 import watch
+import tell
 from daily import digest
 
 TODAY = dt.date(2026, 12, 21)
@@ -126,7 +127,7 @@ class Words(unittest.TestCase):
 
     def test_evening_summary_names_it_on_the_day(self):
         snap = lambda b: {'status': 'below', 'group': 'none', 'co': None, 'clues': [], 'patterns': [], 'd': ['2026-12-21'], 'optSetup': {}, 'supBreak': b}
-        self.assertIn('Closed under support today (no sold puts): AAA $95.00', digest({'AAA': snap(dict(BREAK, date='2026-12-21'))}, {}))
+        self.assertIn('Closed under support today\n• AAA closed under $95.00\nNo sold puts', tell.plain(digest({'AAA': snap(dict(BREAK, date='2026-12-21'))}, {})))
         self.assertNotIn('Closed under support', digest({'AAA': snap(BREAK), 'BBB': snap(None)}, {}))
 
 

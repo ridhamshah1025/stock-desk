@@ -14,6 +14,7 @@ import os
 import sys
 import selection
 from earn_trade import report_line
+from tell import b, dots, esc, join, link, part, title
 from collections import Counter
 
 MISTAKES = ['No written plan', 'Too big for my risk', 'Chased a move', 'Moved or ignored my stop',
@@ -509,10 +510,6 @@ def early_list(snaps, asof, most=5):
     return [{k: r[k] for k in ('t', 'kind', 'level', 'gap', 'asof')} for r in rows[:most]]
 
 
-def early_lines(rows):
-    return [f"{r['t']} close above ${r['level']:,.2f} ({r['gap']:.1f}% away, {WALL[r['kind']]})" for r in rows]
-
-
 def early_over(st, prices, today):
     """[(item, price)] for saved early levels the price is over now."""
     out = []
@@ -580,14 +577,19 @@ def evening(db, snaps, boards, today):
     save(db, uid, 'watchNow', now_alerts(journal, snaps, today, quotes))
     new = fresh(open_alerts(journal, snaps, today, quotes), sent, today)
     if new:
-        lines.append('Open trades (course exits; check live prices):\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in new))
+        lines.append(part('🔔', 'Your open trades', trade_lines(new), 'Exits from the course. Check live prices first.'))
         sent.update({k: str(today) for k, _, _ in new})
         save(db, uid, 'watchSent', {k: v for k, v in sent.items() if (today - day(v)).days < (90 if ':support-' in k else 30)})
-    lines += plines
+    lines.append(part('🧪', 'Practice trades', dots(map(esc, plines))))
     p = process(journal, today, st.get('optSettings'))
     if p['pause']:
-        lines.append(f"PAUSE: {p['pause']}. No new setups until you review your last trades.")
-    return lines, p['pause']
+        lines.insert(0, part('⏸', 'Take a break', [esc(p['pause']) + '. No new trades until you look at your last ones.']))
+    return [x for x in lines if x], p['pause']
+
+
+def trade_lines(found):
+    """One line per alert. Red needs you today, the others are only to know."""
+    return [f"{'🔴' if urgent else '⚪'} {esc(text)}" for _, urgent, text in found]
 
 
 def morning(db, snaps, today, prices=None):
@@ -601,11 +603,11 @@ def morning(db, snaps, today, prices=None):
         return None
     sent['_morning'] = str(today)
     save(db, uid, 'watchSent', sent)
-    lines = [f'Before the open {today}: {len(found)} thing(s) to act on'] + ['⚠ ' + t for _, _, t in found] if found else []
-    if over:
-        lines += ['Already above the line before the open (practice only, not tested):'] + [
-            f"· {r['t']} ${px:,.2f}, over its {WALL[r['kind']]} ${r['level']:,.2f}. {EARLY_NOTE}" for r, px in over]
-    return '\n'.join(lines)
+    return join(title('⏰', 'Before the open', f'{today:%a, %b} {today.day}'),
+                part('🔔', f"{len(found)} thing{'' if len(found) == 1 else 's'} to act on today", trade_lines(found)),
+                part('👀', 'Already above the line before the open', dots(
+                    f"{b(r['t'])} ${px:,.2f}, over its {WALL[r['kind']]} ${r['level']:,.2f}. {esc(EARLY_NOTE)}" for r, px in over), 'Practice only, not tested.'),
+                link('My trades', 'journal'))
 
 
 def ready_now(snaps,st,close,today):
@@ -697,12 +699,11 @@ def live_levels(db, quotes, now):
     sent.update({k: str(today) for k, _ in new})
     save(db, uid, 'levelSent', {k: v for k, v in sent.items() if (today - day(v)).days < 60 or k.startswith('price|')})
     from daily import telegram
-    telegram('Price levels (quotes can be 15 minutes late)\n' + '\n'.join('⚠ ' + text for _, text in new))
+    telegram(join(part('🔔', 'Price alert', dots(esc(text) for _, text in new), 'Prices can be 15 minutes late.'), link('Open Stock Desk', 'home')))
     return len(new)
 
 
 def sunday(snaps, st, today):
-    lines = [f'Stock Desk · trade this week ({today}) · the course routine, not a tested edge']
     import planning
     from sessions import completed_session
     from events import ET
@@ -711,36 +712,31 @@ def sunday(snaps, st, today):
     setups = {t: d.get('optSetup') or {} for t, d in snaps.items()}
     ready = list(ready_now(snaps,st,close,today))
     p = process(st.get('journal') or [], today, st.get('optSettings'))
-    if p['pause']:
-        lines.append(f"PAUSE: {p['pause']}. Skip new trades this week until you review.")
-    elif ready:
-        lines.append('Setup ready: ' + '; '.join(f"{t} {setups[t]['main']['name']}" for t in ready))
-    else:
-        lines.append('Setup ready: none.')
     near = sorted([(sum(not c['ok'] for c in s.get('checks') or []), t) for t, s in setups.items()
                    if s.get('verdict') == 'Wait' and s.get('checks')])[:3]
-    if near:
-        lines.append('Closest (what is missing): ' + '; '.join(
-            f"{t} {next(c['k'] for c in setups[t]['checks'] if not c['ok']).lower()}" for _, t in near))
     end = today + dt.timedelta(days=7)
     earn = []
     for t, d in snaps.items():
         nxt = ((d.get('earn') or {}).get('next') or {}).get('d') or (d.get('co') or {}).get('next')
         if day(nxt) and today <= day(nxt) <= end:
             earn.append((nxt, t))
-    lines.append('Earnings this week: ' + ('\n' + '\n'.join('· ' + report_line(t, snaps[t], nxt) for nxt, t in sorted(earn)) if earn else 'none on your list'))
     econ = [e for e in (snaps.get('SPY') or {}).get('econ') or [] if e.get('impact') == 'High' and day(e.get('d'))
             and today <= day(e['d']) <= end]
-    if econ:
-        lines.append('Big economy days: ' + ', '.join(f"{day(e['d']):%a} {e['t']}" for e in econ[:6]))
     journal = st.get('journal') or []
     opened = [x for x in journal if is_open(x)]
     found = open_alerts(journal, snaps, today, Quotes())
-    lines.append(f'Open trades: {len(opened)}' + (' · to act on:\n' + '\n'.join(('⚠ ' if u else '· ') + t for _, u, t in found) if found else ''))
-    lines += process_lines(p)
-    lines.append(stats_line((st.get('paper') or {}).get('stats')))
-    lines += filter(None, [early_stats_line((st.get('paper') or {}).get('early'))])
-    return '\n'.join(lines)
+    paper = st.get('paper') or {}
+    return join(
+        title('🗓', 'The week ahead', f'{today:%a, %b} {today.day}'),
+        part('🎯', 'Option setups', [f"⏸ {esc(p['pause'])}. Skip new trades this week until you look at your last ones."] if p['pause'] else
+             dots(f"{b(t)} {esc(setups[t]['main']['name'])}" for t in ready) or ['None is ready.'], 'The course routine, not tested.'),
+        part('👀', 'Closest to ready', dots(f"{b(t)} still needs {esc(next(c['k'] for c in setups[t]['checks'] if not c['ok']).lower())}" for _, t in near)),
+        part('📅', 'Earnings this week', dots(esc(report_line(t, snaps[t], nxt)) for nxt, t in sorted(earn)) or ['None on your list.']),
+        part('🏛', 'Big economy days', dots(f"{b(format(day(e['d']), '%a'))} {esc(e['t'])}" for e in econ[:6])),
+        part('🔔', f'Your open trades, {len(opened)}', trade_lines(found) or ['✅ Nothing to do.']),
+        part('📝', 'Your own rules', dots(map(esc, process_lines(p)))),
+        part('🧪', 'Practice trades', dots(map(esc, filter(None, [stats_line(paper.get('stats')), early_stats_line(paper.get('early'))])))),
+        link('Open Stock Desk', 'home'))
 
 
 def main():
@@ -750,7 +746,8 @@ def main():
         today = dt.date.today()
         demo = [{'t': 'NVDA', 'kind': 'put', 'd': str(today - dt.timedelta(days=20)), 'qty': 1, 'entry': 2.1,
                  'strike': 170, 'expiry': str(today + dt.timedelta(days=5)), 'exit': ''}]
-        print(sunday(snaps, {'journal': demo}, today))
+        import tell
+        print(tell.plain(sunday(snaps, {'journal': demo}, today)))
         return
     from daily import db, telegram
     import events

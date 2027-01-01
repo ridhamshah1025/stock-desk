@@ -281,37 +281,6 @@ function eventPanel(){
   </section>`;
 }
 
-function setupPanel(D, shortlist, aligned, old){
-  // One list, one line per stock. Details live on the stock page and in the Stocks list.
-  const SHOW = 5, when = d => d === TODAY ? 'today' : dayName(d);
-  const line = t => {
-    const S = DATA[t], b = liveBreak(S), bo = b && S.d[b.i], high = b && S.h[b.i];
-    const level = S.fall && !S.fall.stale ? lineAt(S.fall, lastIdx(S)) : null;
-    const since = bo && bo !== S.d.at(-1) ? ' · ' + pct((S.c.at(-1) / S.c[b.i] - 1) * 100) + ' since' : '';
-    return b?.stage === 'confirmed' ? `Confirmed. Broke over ${overWhat(b)} ${when(bo)}${since}`
-      : b ? `Broke over ${overWhat(b)} ${when(bo)}. Confirmed if a day closes above $${f2(high)}`
-      : S.status === 'setting_up' ? `${num(Math.abs(S.dist))}% under the line. Breaks out on a close above $${f2(level)}`
-      : sentence(t);
-  };
-  const row = t => `<button class="q" onclick="go('${t}')"><span><b>${t}</b> <span class="pill ${stageOf(DATA[t])}">${STATUS[stageOf(DATA[t])]}</span> ${newBadge(t)}${liveBreak(DATA[t])?.volOk ? ' <span class="pill volume">Strong volume</span>' : ''}
-      <small>${esc(line(t))}</small></span><span class="v">$${f2(DATA[t].c.at(-1))}</span></button>`;
-  const near = aligned.filter(t => DATA[t].dist != null && stageOf(DATA[t]) === 'below')
-    .sort((a, b) => Math.abs(DATA[a].dist) - Math.abs(DATA[b].dist)).slice(0, 3);
-  const n = st => shortlist.filter(t => stageOf(DATA[t]) === st).length;
-  const counts = [['confirmed','Confirmed'], ['breakout','Breakout'], ['setting_up','Setting up']].filter(([k]) => n(k)).map(([k, w]) => `${n(k)} ${w}`).join(' · ');
-  return `<section class="card focus">
-    <div class="section-head"><h2>Breakouts</h2><button class="link" onclick="go('stocks')">All stocks →</button></div>
-    <p class="rule">Stocks that closed over a falling line or over a flat resistance (a price that stopped them 2 times or more). Daily closes only.</p>
-    ${old ? '<p class="mute">Waiting for updated prices.</p>' : shortlist.length ? `<p><b>${counts}</b></p>${shortlist.slice(0, SHOW).map(row).join('')}
-      ${shortlist.length > SHOW ? `<button class="link" onclick="go('stocks')">+${shortlist.length - SHOW} more in Stocks →</button>` : ''}` :
-      `<p class="mute">None today.</p>${near.length ? '<h3 class="sub">Closest</h3>' + near.map(row).join('') : ''}`}
-    <button class="link" onclick="go('stocks');document.getElementById('signals').open=true;document.getElementById('failed-list').scrollIntoView()">Breakouts that failed →</button>
-    <details id="breakout-help" class="fold-note"><summary>What the words mean</summary>
-      <p><b>Setting up</b>: closed within 3% under the line. <b>Breakout</b>: closed above the line or the resistance. <b>Confirmed</b>: a day in the next 15 trading days closed above the breakout day's high. <b>Failed</b>: closed back under it. <b>Strong volume</b>: 1.5 times normal or more on the breakout day.
-      A map, not a buy signal: our test found no edge in the trendline breakout alone. The flat resistance breakout is not tested.</p></details>
-  </section>`;
-}
-
 function analystPanel(){
   const changes = TICK.flatMap(t => (DATA[t].co?.updown || []).filter(u => days(u.date,TODAY) >= 0 &&
     days(u.date,TODAY) <= 45 && (u.Action !== 'main' || u.priceTargetAction)).map(u => ({...u,t})));

@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import stars
+import tell
 from sessions import ET
 
 ASOF = '2026-12-29'                                          # a Tuesday
@@ -76,23 +77,53 @@ class Run(unittest.TestCase):
 
     def test_one_message_with_all_parts(self):
         said, sent, wrote = self.go({'stars': ['AAA', 'SPY']}, {'AAA': row({'D': 'broke'}), 'BBB': row({'D': 'broke'}, ok=6)}, earn={'asof': ASOF, 'ahead': AHEAD, 'next': {'AAA': {'d': '2026-12-30', 's': 'b', 'x': 5.25}}})
-        self.assertEqual(sent, ["""★ Stock Desk, close of Tue, Dec 29
+        self.assertEqual(tell.plain(sent[0]), """📊 The market today
+Close of Tue, Dec 29
 
-Your stars
-AAA broke out over $100.00. Now $101.00.
+⭐ Your stars
+🚀 AAA broke out over $100.00. Now $101.00.
 
-Your stars that report soon
-AAA Wed, Dec 30, before the open. Options expect ±5.2%.
+📅 Your stars that report soon
+• AAA Wed, Dec 30, before the open. Options expect ±5.2%.
 
-New breakouts today
+🏆 New breakouts
 1. BBB $101.00, over $100.00, 6 of 6 good signs
 2. AAA $101.00, over $100.00, 3 of 6 good signs
 Not tested. Many breakouts fail. This is not a list to buy.
 
-https://stock-desk-smoky.vercel.app/#stars"""])
+Today · Breakouts · Falling knives · My stars""")
+        self.assertIn('#scan:AAA">AAA</a>', sent[0])                                               # a tap opens the stock
         saved = wrote[0][0]
         self.assertEqual((saved['key'], saved['value']['asof'], saved['value']['items'][0]['t'], saved['value']['next'][0]['t']), ('starNow', ASOF, 'AAA', 'AAA'))
         self.assertNotIn('AAA', said)                                                              # the log is public
+
+    def test_the_market_and_your_own_list(self):
+        scan = {'bias': {'word': 'down', 'up': 1, 'down': 4, 'checks': [0] * 5, 'rose': 1200, 'fell': 2100}, 'since': '2026-12-28', 'spy': {'period': {'day': -.85, 'wtd': 1.2}},
+                'rows': {'A': row({'D': 'broke'}), 'B': row({'D': 'conf'}), 'C': row(d={'freshSupport': 'down'})}}
+        self.assertEqual(tell.plain(stars.market_part(scan)), """🧭 The market
+🔴 Leans down, 1 of 5 checks point up and 4 down
+S&P 500 🔴 −0.8% today, 🟢 +1.2% this week
+1,200 stocks rose, 2,100 fell
+🚀 1 broke out, 1 confirmed
+🔪 1 broke down, 0 confirmed""")
+        self.assertEqual(stars.market_part({'rows': {}}), '')
+        text = stars.message(ASOF, [], [], [], 0, stars.changes(['A'], scan['rows']))
+        self.assertIn('📋 Your stock list\n🚀 A broke out over $100.00', tell.plain(text))
+
+    def test_check_only_stocks_are_not_your_list(self):
+        rows = {'A': row({'D': 'broke'}), 'B': row({'D': 'broke'})}
+
+        def db(path, body=None, prefer=None, method=None):
+            if body is not None:
+                return None
+            if path.startswith('user_state'):
+                self.assertIn('checkOnly', path)
+                return [{'user_id': 1, 'key': 'starSets', 'value': {'best': False}}, {'user_id': 1, 'key': 'checkOnly', 'value': {'B': '2026-12-29'}}]
+            return [{'ticker': 'A'}, {'ticker': 'B'}] if path.startswith('tickers') else [{'ticker': '_list', 'data': {'asof': ASOF, 'rows': rows}}]
+        sent = []
+        stars.run(db, sent.append, NOW, CLOSE)
+        self.assertIn('A broke out', tell.plain(sent[0]))
+        self.assertNotIn('B broke out', tell.plain(sent[0]))
 
     def test_one_message_per_close(self):
         self.assertEqual(self.go({'stars': ['AAA'], 'starNow': {'asof': ASOF}}, {'AAA': row({'D': 'broke'})})[1:], ([], []))

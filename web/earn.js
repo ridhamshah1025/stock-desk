@@ -42,7 +42,7 @@ function reportCard(E, r){
 async function loadEarn(){
   earnLoad = 'load';
   try { const got = await window.__scan('_earn'); earnAll = got; earnLoad = got ? '' : 'none'; } catch { earnLoad = 'error'; }
-  if (cur === 'earnings') render();
+  if (['earnings', 'home'].includes(cur)) render();
 }
 function earnWait(){
   if (earnLoad === 'none') return '<div class="card"><h2>No reports yet</h2><p>They come with the next evening update, after 4:35 PM ET.</p></div>';

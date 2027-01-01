@@ -57,23 +57,10 @@ class MorningTest(unittest.TestCase):
         self.assertNotIn("TEST closed", s)
 
     def test_freshness(self):
-        self.assertIn("TEST closed above $100.00", report())
+        self.assertNotIn("TEST closed", report())        # one breakout rule, the one of the market scan
         self.assertIn("paused", report(SPY={}))
-        self.assertNotIn("TEST closed", report(TEST=stock(d=["2026-12-15"])))
+        self.assertIn("Old or missing prices</b>\nTEST", report(TEST=stock(d=["2026-12-15"])))
         self.assertIn("unknown", report(TEST=stock(co=None)))
-
-    def test_blocked_and_old_signals(self):
-        for ticker in [
-            stock(knife=True),
-            stock(bo=None),
-            stock(clues=[]),
-            stock(stretch={"pctile": 98, "now": 3}),
-            stock(co={"next": "2026-12-31"}),
-            stock(bo={"i": 197, "volOk": True}),
-        ]:
-            self.assertNotIn("TEST closed", report(TEST=ticker))
-        down = stock(c=[150] * 198 + [98, 102], etf=True)
-        self.assertNotIn("TEST closed", report(SPY=down, QQQ=down))
 
     def test_premarket(self):
         def price(minutes):

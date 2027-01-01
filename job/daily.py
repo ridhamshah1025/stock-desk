@@ -213,61 +213,49 @@ def near_setting(state):
     return state.get('nearLine') if state.get('nearLine') in (3, 5, 10) else 5
 
 
-def digest(new, old, extra=(), pause=None, near=5):
-    """Plain-text list of what changed. Map, not a signal."""
-    lines, today = [], dt.date.today()
-    for status_key, label in (('confirmed', 'Confirmed'), ('breakout', 'Breakout'), ('setting_up', 'Setting up')):
-        names = [t + ('' if stage(old.get(t, {})) == status_key else ' (new)') for t, d in new.items() if stage(d) == status_key]
-        if names:
-            lines.append(f'{label}: {", ".join(names)}')
+def digest(new, old, extra=(), pause=None, near=5, missing=()):
+    """The evening message about your own list: first what needs you, then what to know. Map, not a signal.
+    Breakouts are not in it. They come with the market message (stars.py), which uses the same rules as the site."""
+    from tell import b, dots, esc, join, link, part, stock, title
+    today = dt.date.today()
+    close = dt.date.fromisoformat(max((d['d'][-1] for d in new.values()), default=str(today)))
     knife = [t for t, d in new.items() if d['group'] == 'knife']
-    if knife:
-        lines.append('Falling knife (wait): ' + ', '.join(knife))
-    lost = [f"{t} ${d['supBreak']['level']:,.2f}" for t, d in new.items()
+    lost = [f"{stock(t, t)} closed under ${d['supBreak']['level']:,.2f}" for t, d in new.items()
             if d.get('supBreak') and d['d'][-1] in (d['supBreak']['date'], d['supBreak'].get('conf'))]
-    if lost:
-        lines.append('Closed under support today (no sold puts): ' + ', '.join(lost))
     soon = []
     for t, d in new.items():
         nxt = (d['co'] or {}).get('next')
         if nxt and 0 <= (dt.date.fromisoformat(nxt) - today).days <= 7:
             soon.append((nxt, t))
-    if soon:
-        lines.append('Earnings in 7 days (information, not a trade idea):\n' + '\n'.join(
-            '· ' + earn_trade.report_line(t, new[t], nxt) for nxt, t in sorted(soon)))
-    lines += line_news(new, old, near)
-    clue = [f"{t} {sum(c['ok'] for c in d['clues'])}/5" for t, d in new.items() if sum(c['ok'] for c in d['clues']) >= 3]
-    if clue:
-        lines.append('3 or more clues: ' + ', '.join(clue))
-    pats = [f"{t} {p['name']}" for t, d in new.items() for p in d['patterns'] if p['status'] == 'broke out']
-    if pats:
-        lines.append('Patterns that broke out: ' + ', '.join(pats))
+    iv = []
     for t, d in new.items():
         prior = old.get(t, {})
         a = prior.get('iv90History', {}).get(prior.get('d', [''])[-1])
-        b = d.get('iv90History', {}).get(d['d'][-1])
-        if a and b and (a < 50) != (b < 50):
-            lines.append(f'{t} 90-day IV crossed 50: {a} -> {b}')
-    early = watch.early_lines(watch.early_list(new, today))
-    if early:
-        lines.append('Close to breaking out (early, practice only, not tested):\n' + '\n'.join('· ' + x for x in early))
+        now = d.get('iv90History', {}).get(d['d'][-1])
+        if a and now and (a < 50) != (now < 50):
+            iv.append(f'{stock(t, t)} 90-day IV went {"over" if now > a else "under"} 50, from {a} to {now}')
     ready = options_desk.digest_lines(new)
-    if ready and pause:
-        lines.append(f'Options setups ready: {len(ready)}, hidden while paused ({pause}).')
-    elif ready:
-        lines.append('Options setups ready (the course routine, not a tested edge; check live quotes):\n' + '\n'.join(ready))
-    event = [] if pause else options_desk.earnings_lines(new, old, max((d['d'][-1] for d in new.values()), default=str(today)))
-    if event:
-        lines.append('Earnings trades (half size, limited loss, not a tested edge):\n' + '\n'.join(event))
-    lines += list(extra)
-    return '\n'.join([f'Stock Desk {today} (map, not a signal)'] + (lines or ['Nothing to report.']))
+    event = [] if pause else options_desk.earnings_lines(new, old, str(close))
+    parts = [
+        *extra,
+        part('🎯', 'Option setups ready', [f'{len(ready)} hidden while you take a break ({esc(pause)}).'] if ready and pause else dots(map(esc, ready)),
+             '' if pause else 'The course routine, not tested. Check live prices first.'),
+        part('⚡', 'Earnings trades', dots(map(esc, event)), 'Half size, limited loss, not tested.'),
+        part('🔻', 'Closed under support today', dots(lost), 'No sold puts on these.'),
+        part('🔪', 'Falling fast, wait', [', '.join(stock(t, t) for t in knife)] if knife else []),
+        part('📅', 'Earnings in 7 days', dots(esc(earn_trade.report_line(t, new[t], nxt)) for nxt, t in sorted(soon))),
+        part('📈', 'Average lines', dots(map(esc, line_news(new, old, near)))),
+        part('🌡', 'Option prices', dots(iv)),
+        part('⚠️', 'No data today', [b(', '.join(missing))] if missing else [])]
+    return join(title('🌙', 'Your stock list', f'Close of {close:%a, %b} {close.day}'), *(parts if any(parts) else ['✅ Nothing to do tonight.']), link('Open Stock Desk', 'home'))
 
 
 def telegram(text):
+    import tell
     token, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('TELEGRAM_CHAT_ID')
     if token and chat:
-        for start in range(0, len(text), 3500):
-            http(f'https://api.telegram.org/bot{token}/sendMessage', {'chat_id': chat, 'text': text[start:start+3500]})
+        for piece in tell.pieces(text):
+            tell.post(http, f'https://api.telegram.org/bot{token}/sendMessage', chat, piece)
 
 
 def main():
@@ -422,7 +410,8 @@ def main():
 
     if local:
         json.dump(out, open(os.path.join(HERE, '..', 'web', 'data.json'), 'w'), separators=(',', ':'))
-        print(digest(out, {}))
+        import tell
+        print(tell.plain(digest(out, {})))
         return
     for t in todo:
         if t in out:
@@ -459,7 +448,7 @@ def main():
             extra, pause = watch.evening(db, {**{t:dict(d,optSetup={}) for t,d in old.items()}, **personal}, boards, expected)
         except Exception as exc:
             print('Trade watcher failed', type(exc).__name__, exc, file=sys.stderr)
-        telegram(digest(personal, old, extra, pause, near_setting(state)) + (f'\nNo data today: {", ".join(broken)}' if broken else ''))
+        telegram(digest(personal, old, extra, pause, near_setting(state), broken))
     if broken:
         sys.exit(1)          # GitHub emails you when the job fails
 

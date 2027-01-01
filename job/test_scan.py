@@ -420,9 +420,10 @@ class Loading(unittest.TestCase):
         calls = []
         with mock.patch('daily.db', side_effect=lambda path, body=None, prefer=None, method=None: calls.append((path, body, method))):
             scan.save({'A': {}}, {f'T{i}': {'D': '', 'W': ''} for i in range(201)}, {'asof': '2026-12-29'})
-        self.assertEqual([len(b) if b else None for _, b, _ in calls], [200, 1, 1, None])
-        self.assertEqual((calls[2][1][0]['ticker'], calls[2][1][0]['data']['asof'], calls[3][2]), ('_list', '2026-12-29', 'DELETE'))
-        self.assertIn('not.in.(_list,_earn,_about)', calls[3][0])                  # the two lists never get old
+        self.assertEqual([len(b) if b else None for _, b, _ in calls], [200, 1, 1, 1, None])
+        self.assertEqual((calls[2][1][0]['ticker'], calls[2][1][0]['data']['asof'], calls[4][2]), ('_list', '2026-12-29', 'DELETE'))
+        self.assertEqual(calls[3][1][0]['ticker'], '_live')
+        self.assertIn('not.in.(_list,_earn,_about,_live)', calls[4][0])                  # the two lists never get old
 
 
 class About(unittest.TestCase):

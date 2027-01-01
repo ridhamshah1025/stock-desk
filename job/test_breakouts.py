@@ -104,20 +104,12 @@ class Words(unittest.TestCase):
         self.assertFalse(extra.volume(0, [140], [100])['volOk'])
         self.assertEqual(extra.volume(0, [140], [None]), {'vol': None, 'volOk': False})
 
-    def test_late_confirmation_is_still_news(self):
-        def saved(days):
-            c = [80.0] * 100 + [98.0] + [99.0] * (days - 1) + [102.0]
-            return {'status': 'confirmed', 'c': c, 'h': [x + 2 for x in c], 'brk': {'stage': 'confirmed', 'i': 100, 'volOk': True}}
-        self.assertTrue(morning.new_confirmation(saved(3)))
-        self.assertTrue(morning.new_confirmation(saved(15)))
-        self.assertFalse(morning.new_confirmation(saved(16)))
-
-    def test_summary_names_flat_breakouts_and_marks_new_ones(self):
+    def test_summary_leaves_breakouts_to_the_market_message(self):
         snap = lambda st, brk=None: {'status': st, 'brk': brk, 'group': 'none', 'co': None, 'clues': [], 'patterns': [], 'd': ['2026-12-21'], 'optSetup': {}}
         live = {'stage': 'breakout', 'kind': 'flat'}
         text = digest({'AAA': snap('below', live), 'BBB': snap('confirmed')}, {'AAA': snap('below', live), 'BBB': snap('below')})
-        self.assertIn('Breakout: AAA\n', text + '\n')
-        self.assertIn('Confirmed: BBB (new)', text)
+        self.assertNotIn('AAA', text)                        # one set of rules for breakouts, the one of the site
+        self.assertIn('Nothing to do tonight', text)
 
 
 if __name__ == '__main__':

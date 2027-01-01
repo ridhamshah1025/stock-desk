@@ -145,14 +145,12 @@ function changedCard(){
   if (priceDateWarning('SPY')) return '';
   const rows = [];
   for (const t of TICK.filter(t => barDate(t) === barDate('SPY'))){ const S = DATA[t], x = shortLine(S), say = [];
-    if (isNewStage(S)) say.push(`${STATUS[stageOf(S)]}, was ${STATUS[S.wasStage].toLowerCase()}`);
     if (x.last?.i === lastIdx(S)) say.push(`8-day line went ${x.last.up ? 'above' : 'below'} the 21-day line`);
     const w = longLine(S), W = w?.R;
     if (w?.last && w.last.i === W.length - 1) say.push(`Went ${w.last.up ? 'above' : 'below'} its 200-week line this week`);
-    if (say.length) rows.push([t, say, isNewStage(S) ? 0 : 1]);
+    if (say.length) rows.push([t, say]);
   }
-  rows.sort((a, b) => a[2] - b[2]);
-  return rows.length ? `<h2>What changed at the last close</h2><div class="list">${rows.slice(0, 5).map(([t, say]) => `<button class="row-link" onclick="go('${t}')"><span><b>${esc(t)}</b><small>${say.join(' · ')}</small></span><span class="when">→</span></button>`).join('')}
+  return rows.length ? `<h2>Average lines that changed at the last close</h2><div class="list">${rows.slice(0, 5).map(([t, say]) => `<button class="row-link" onclick="go('${t}')"><span><b>${esc(t)}</b><small>${say.join(' · ')}</small></span><span class="when">→</span></button>`).join('')}
     ${rows.length > 5 ? `<p class="mute small">Also: ${rows.slice(5).map(([t]) => `<button class="link" onclick="go('${t}')">${esc(t)}</button>`).join(' ')}</p>` : ''}</div>` : '';
 }
 // The next report: what a call plus a put costs, saved each evening in the last 10 days, and the last real moves.

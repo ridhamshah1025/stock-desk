@@ -9,11 +9,11 @@ from http.client import HTTPException
 from pathlib import Path
 
 import awareness
+import tell
 from daily import db, http, trend
 from earnings import message_time
 from events import ET, FEED, selected
 from outcome import record, stop
-from rules import CONFIRM_DAYS
 from sessions import fresh, premarket, previous_close
 
 BENCH = ("SPY", "QQQ")
@@ -113,7 +113,7 @@ def calendar(events, now, cached=(), pulse=None, live=False):
             entries = [line(r, status == "reported") for r in group[:5]]
             if len(group) > 5:
                 entries.append(f"+{len(group) - 5} more")
-            lines.append(title + " • " + ", ".join(entries))
+            lines.append("\n".join([title, *("• " + e for e in entries)]))
     if not todays:
         lines.append("No selected US events today. Coverage is partial.")
     next_events = [
@@ -131,7 +131,8 @@ def calendar(events, now, cached=(), pulse=None, live=False):
             if item not in names:
                 names.append(item)
         lines.append(
-            "Next 7 days • " + ", ".join(names[:4]) + (" …" if len(names) > 4 else "")
+            "\n".join(["Next 7 days", *("• " + n for n in names[:4])])
+            + (" …" if len(names) > 4 else "")
         )
     return lines
 
@@ -161,108 +162,43 @@ def report_day(s):
         return None
 
 
-def live_break(s):
-    """The newest breakout, falling line or flat resistance. Older saves only have the line's own checks."""
-    return s.get("brk") or s.get("bo") or {}
-
-
-def new_confirmation(s):
-    # The first close above the breakout candle's high must be the last completed bar.
-    bo = live_break(s)
-    i = bo.get("i")
-    c = s["c"]
-    if not (
-        bo.get("stage", s.get("status")) == "confirmed"
-        and isinstance(i, int)
-        and 0 <= i < len(c) - 1
-        and len(c) - 1 - i <= CONFIRM_DAYS
-        and len(s.get("h", [])) == len(c)
-    ):
-        return False
-    level = s["h"][i]
-    return c[-1] > level and max(c[i:-1]) <= level
-
-
 def review_lines(valid, day):
-    """Public chart and earnings checks shared with the dashboard. No account data."""
-    lines = []
-    ready = all(t in valid for t in BENCH)
-    soon, unknown, review, near = [], [], [], []
+    """Earnings checks shared with the dashboard. No account data.
+    Breakouts are not here. They come from the market scan only, so a stock never has two different stages."""
+    soon, unknown, lines = [], [], []
     for t, s in sorted(valid.items()):
+        if s.get("etf"):
+            continue
         earnings = report_day(s)
-        if not s.get("etf"):
-            alternate = ((s.get("earn") or {}).get("next") or {}).get("d")
-            if (
-                not earnings
-                or earnings < day
-                or (alternate and alternate != str(earnings))
-            ):
-                unknown.append(t)
-                continue
-            if (earnings - day).days <= 14:
-                soon.append((earnings, t))
-                continue
-        if not ready or s.get("knife"):
-            continue
+        alternate = ((s.get("earn") or {}).get("next") or {}).get("d")
         if (
-            s.get("status") == "setting_up"
-            and s.get("dist") is not None
-            and 0 <= s["dist"] <= 3
+            not earnings
+            or earnings < day
+            or (alternate and alternate != str(earnings))
         ):
-            near.append((s["dist"], t))
-        if not new_confirmation(s):
-            continue
-        clues = sum(1 for clue in (s.get("clues") or []) if clue.get("ok"))
-        stretch = s.get("stretch") or {}
-        if not (
-            live_break(s).get("volOk") and clues >= 3 and stretch.get("pctile") is not None
-        ):
-            continue
-        if stretch["pctile"] >= 97 and stretch.get("now", 1) > 0:
-            continue
-        if all(trend(valid[b]["c"]) == "Down" for b in BENCH):
-            continue
-        i = live_break(s)["i"]
-        review.append(
-            (
-                -clues,
-                t,
-                f"{t} closed above ${s['h'][i]:.2f} • {clues}/5 checks, volume passed",
-            )
-        )
+            unknown.append(t)
+        elif (earnings - day).days <= 14:
+            soon.append((earnings, t))
     if soon:
-        lines.append(
-            "Earnings • "
-            + ", ".join(
-                t
-                + (" today" if d == day else f" {d:%b %d}")
-                + " · "
-                + message_time(valid[t])
-                for d, t in sorted(soon)[:7]
-            )
-            + (" …" if len(soon) > 7 else "")
+        lines.append("Earnings in the next 14 days")
+        lines.extend(
+            f"• {t} "
+            + ("today" if d == day else f"{d:%b} {d.day}")
+            + f" · {message_time(valid[t])}"
+            for d, t in sorted(soon)[:7]
         )
+        if len(soon) > 7:
+            lines.append(f"And {len(soon) - 7} more.")
+    else:
+        lines.append("No earnings in the next 14 days.")
     if unknown:
         lines.append(
-            "Earnings date unknown or conflicting • "
+            "Earnings date unknown or conflicting. "
             + ", ".join(unknown[:7])
             + (" …" if len(unknown) > 7 else "")
         )
-    if not ready:
-        lines.append("Chart review paused. Benchmark data incomplete.")
-    elif review:
-        lines.append("New chart confirmations to review")
-        lines.extend(r[-1] for r in sorted(review)[:3])
-        lines.append(
-            "Check valuation, current price, invalidation and personal risk in Stock Desk."
-        )
-    else:
-        lines.append("No new setups passed the chart and risk filters.")
-    if near:
-        distance, t = min(near)
-        lines.append(
-            f"Watch only • {t} was {distance:.1f}% from the trendline at the close. Unconfirmed."
-        )
+    if not all(t in valid for t in BENCH):
+        lines.append("Chart review paused. Prices of SPY or QQQ are missing.")
     return lines
 
 
@@ -322,46 +258,43 @@ def headlines(brief, previous, now):
     return lines
 
 
-def render(data, now, previous, events=None, quotes=None, pulse=None, live=False):
+def render(data, now, previous, events=None, quotes=None, pulse=None, live=False, extra=""):
+    """The whole brief in short blocks. The lines of the helpers are plain text, so they are escaped here."""
     pulse = pulse or {}
-    day = now.date()
-    lines = [f"Stock Desk • {now:%a %b %d, %H:%M} ET"]
     valid = {t: s for t, s in data.items() if fresh(s, previous)}
     missing = sorted(set(data).difference(valid) | (set(BENCH) - set(valid)))
-    if missing:
-        lines.append(
-            "Stale or missing • "
-            + ", ".join(missing[:12])
-            + (" …" if len(missing) > 12 else "")
-        )
-    ready = all(t in valid for t in BENCH)
-    if ready:
-
-        def move(t):
+    market = []
+    if all(t in valid for t in BENCH):
+        for t, name in zip(BENCH, ("S&P 500", "Nasdaq 100")):
             c = valid[t]["c"]
-            return f"{t} {(c[-1] / c[-2] - 1) * 100:+.1f}% (trend {trend(c).lower()})"
-
-        lines.append(f"{previous:%b %d} close • " + " · ".join(map(move, BENCH)))
-        lines.append(
-            "Premarket vs close • "
-            + " · ".join(
-                t + " " + ((quotes or {}).get(t) or "unavailable") for t in BENCH
+            before = (quotes or {}).get(t)
+            market.append(
+                f"{tell.b(name)} {tell.move((c[-1] / c[-2] - 1) * 100)} at the last close, trend {trend(c).lower()}"
+                + (f". Now {tell.esc(before)}" if before else "")
             )
-        )
+        if not any((quotes or {}).get(t) for t in BENCH):
+            market.append("Prices before the open are not available.")
     spy = data.get("SPY", {})
-    lines.append("")
     saved = (
         pulse.get("econ", [])
         if (pulse.get("econAt") or "") >= (spy.get("econAt") or "")
         else spy.get("econ", [])
     )
-    lines.extend(calendar(events, now, saved, pulse, live))
-    lines.extend(market_context(pulse, previous))
-    lines.append("")
-    lines.extend(headlines(spy.get("brief"), previous, now))
-    lines.append("")
-    lines.extend(review_lines(valid, day))
-    return "\n".join(lines)[:3650] + "\nhttps://stock-desk-smoky.vercel.app/#calendar"
+    clean = lambda lines: [tell.esc(x) for x in lines]
+    return tell.join(
+        tell.title("☀️", "Morning brief", f"{now:%a, %b} {now.day}, {now:%H:%M} ET"),
+        tell.part("🧭", "The market", market + clean(market_context(pulse, previous))),
+        tell.part("📅", "Economy news", clean(calendar(events, now, saved, pulse, live))),
+        tell.part("📰", "Headlines", clean(headlines(spy.get("brief"), previous, now))),
+        tell.part("🔎", "Your stock list", clean(review_lines(valid, now.date()))),
+        extra,
+        tell.part(
+            "⚠️",
+            "Old or missing prices",
+            [", ".join(missing[:12]) + (" …" if len(missing) > 12 else "")] if missing else [],
+        ),
+        tell.link("Open Stock Desk", "home"),
+    )
 
 
 def check_destination():
@@ -415,14 +348,9 @@ def deliver(text, now):
             9, 30
         ):
             stop("Outside the pre-open delivery window")
-        result = http(
-            base + "sendMessage",
-            {
-                "chat_id": chat,
-                "text": text,
-                "link_preview_options": {"is_disabled": True},
-            },
-        )
+        # The first piece proves the delivery. A brief this short has only one.
+        first, *rest = tell.pieces(text)
+        result = tell.post(http, base + "sendMessage", chat, first)
         receipt = result.get("result") or {}
         recipient = receipt.get("chat") or {}
         if (
@@ -432,6 +360,8 @@ def deliver(text, now):
             or not receipt.get("message_id")
         ):
             raise ValueError
+        for piece in rest:
+            tell.post(http, base + "sendMessage", chat, piece)
     except (OSError, ValueError, AttributeError, HTTPException):
         # Avoid logging HTTP exceptions, which may contain the bot token.
         failure = (
@@ -460,9 +390,9 @@ def options_line(data,previous,today):
     snaps = planning.personal_rows(data,st.get('optPlans') or {})
     ready = watch.ready_now(snaps,st,previous,today)
     if not ready:
-        return 'Options • No confirmed setups at the last close.'
-    picks = [f"{t} {m['name']} · first expiry {m['exp']}" for t,m in sorted(ready.items())[:3]]
-    return f"Options • {len(ready)} to review at the last close. Verify live quotes.\n"+'\n'.join(picks)+'\nhttps://stock-desk-smoky.vercel.app/#setups'
+        return tell.part('🎯','Option setups',['None at the last close.'])
+    picks = [f"{tell.stock(t,t)} {tell.esc(m['name'])}, first expiry {m['exp']}" for t,m in sorted(ready.items())[:3]]
+    return tell.part('🎯',f'Option setups, {len(ready)} to look at',tell.dots(picks)+[tell.link('See them all','setups')],'From the last close. Check live prices first.')
 
 
 def main():
@@ -531,6 +461,16 @@ def main():
                 print("Calendar file unavailable")
     else:
         events, quotes = live_inputs(data, now)
+    count = sum(fresh(s, previous) for s in data.values())
+    record(f"Verified {count}/{len(data)} charts for the {previous} close.")
+    if not all(fresh(data.get(t), previous) for t in BENCH):
+        record("Chart review paused. Check benchmark prices.")
+    extra = ""
+    if args.send and all(fresh(data.get(t),previous) for t in BENCH):
+        try:
+            extra = options_line(data,previous,now.date())
+        except Exception as exc:
+            record("Options review unavailable · "+type(exc).__name__)
     text = render(
         data,
         now,
@@ -539,22 +479,12 @@ def main():
         quotes,
         pulse,
         live=not (args.snapshot or args.date or args.calendar),
+        extra=extra,
     )
-    count = sum(fresh(s, previous) for s in data.values())
-    record(f"Verified {count}/{len(data)} charts for the {previous} close.")
-    if not all(fresh(data.get(t), previous) for t in BENCH):
-        record("Chart review paused. Check benchmark prices.")
     if not args.send:
         record("Preview only. No Telegram message sent.")
-        print(text)
+        print(tell.plain(text))
         return
-    if all(fresh(data.get(t),previous) for t in BENCH):
-        try:
-            extra = options_line(data,previous,now.date())
-            if extra:
-                text += "\n"+extra
-        except Exception as exc:
-            record("Options review unavailable · "+type(exc).__name__)
     deliver(text, now)
 
 

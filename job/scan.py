@@ -27,6 +27,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+import live
 import reports
 from analyze import divergence, rsi14
 from earnings import release_window
@@ -447,6 +448,34 @@ def signs(r, spy3):
         ('touch', n and n['n'] >= 3)) if ok]
 
 
+# ---------- the whole market ----------
+BIAS = [('SPY', 'The S&P 500'), ('QQQ', 'The Nasdaq 100'), ('IWM', 'Small companies')]
+MANY, FEW = 55, 45                      # % of all stocks: more than this points up, less than this points down
+
+
+def market_bias(day, rows):
+    """Which way the market leans: five simple checks, each points up, down or to neither side. Two more on one side decide.
+    It says where the market is now. We have not tested it as a forecast."""
+    checks = []
+    for t, name in BIAS:
+        c = [r[4] for r in day.get(t) or []]
+        if len(c) >= 200:
+            over = [c[-1] > sum(c[-n:]) / n for n in (50, 200)]
+            checks.append([1 if all(over) else 0 if any(over) else -1,
+                           f"{name} {'are' if t == 'IWM' else 'is'} {'over' if all(over) else 'between' if any(over) else 'under'} the 50-day and 200-day lines"])
+    own = [r for r in rows.values() if not r.get('themeOnly')]
+    for has, good, say in ((lambda r: r.get('big') is not None, lambda r: r['big'] > 0, 'of all stocks are over their 200-day line'),
+                           (lambda r: True, lambda r: r['up'], 'of all stocks are rising in the short term')):
+        some = [r for r in own if has(r)]
+        if some:
+            share = round(100 * sum(good(r) for r in some) / len(some))
+            checks.append([1 if share >= MANY else -1 if share <= FEW else 0, f'{share}% {say}'])
+    up, down = (sum(v == k for v, _ in checks) for k in (1, -1))
+    moves = [(r.get('period') or {}).get('day') for r in own]
+    return {'word': 'up' if up - down >= 2 else 'down' if down - up >= 2 else 'mixed', 'up': up, 'down': down, 'checks': checks,
+            'rose': sum(x is not None and x > 0 for x in moves), 'fell': sum(x is not None and x < 0 for x in moves)}
+
+
 # ---------- what is new ----------
 def stage(x):
     """Where a stock stands, on days or on weeks. Same order as bestNow() in web/best.js."""
@@ -585,7 +614,8 @@ def save(rows, charts, head, earn=None):
     if earn:
         save_batch(db, [{'ticker': '_earn', 'data': earn, 'updated_at': now}])
     save_batch(db, [{'ticker': '_list', 'data': {**head, 'rows': rows}, 'updated_at': now}])
-    db(f"scan?ticker=not.in.(_list,_earn,_about)&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
+    save_batch(db, [{'ticker': live.ROW, 'data': live.closes(rows, head['asof']), 'updated_at': now}])
+    db(f"scan?ticker=not.in.(_list,_earn,_about,{live.ROW})&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
 
 
 def main():
@@ -619,7 +649,7 @@ def main():
     end = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=16)).strftime('%Y-%m-%dT%H:%M:%SZ')
     ago = lambda years: str(dt.date.today() - dt.timedelta(days=round(365.25 * years)))
     extra = theme_names() - stocks.keys()
-    pace, names = Pace(), sorted({*stocks, *extra, 'SPY'})
+    pace, names = Pace(), sorted({*stocks, *extra, *(t for t, _ in BIAS)})
     with ThreadPoolExecutor(2) as ex:
         day, week = ex.map(lambda x: prices(names, *x, end, pace), [('1Day', ago(2.1)), ('1Week', ago(5))])
     day = {t: [r for r in rows if r[0] <= want] for t, rows in day.items()}
@@ -663,7 +693,8 @@ def main():
     sessions = [r[0] for r in spy]
     bases = period_bases(sessions)
     head = {'asof': want, 'periodFrom': bases, 'weekClose': want if week_done(want) else bases['wtd'], 'since': before, 'at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'), 'from': {k: str(x) for k, x in starts(dt.date.fromisoformat(want)).items()},
-            'spy': {**moved(sessions, [r[4] for r in spy]), 'period': period_moves(sessions, [r[4] for r in spy], bases)}}
+            'spy': {**moved(sessions, [r[4] for r in spy]), 'period': period_moves(sessions, [r[4] for r in spy], bases)},
+            'bias': market_bias(day, rows)}
     if folder:
         os.makedirs(folder, exist_ok=True)
         json.dump({**head, 'rows': rows}, open(os.path.join(folder, 'list.json'), 'w'), separators=(',', ':'))

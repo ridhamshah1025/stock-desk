@@ -1,4 +1,4 @@
-"""Every 15 minutes: market news, analyst calls, SPY / QQQ hourly prices and economy results.
+"""Every 15 minutes: market news, analyst calls, SPY / QQQ hourly prices, economy results and live prices (live.py).
 
 Saved as one extra row ('_pulse') in the snapshot table, so the nightly job and its
 stock rows are never touched. Every source is free: CNBC and MarketWatch RSS, Yahoo
@@ -133,8 +133,8 @@ def symbols(title, watch):
     return found
 
 
-def parse_rss(xml, src, watch, hint=()):
-    """RSS 2.0 items -> our story dicts. Bad items are skipped, not fatal."""
+def parse_rss(xml, src, watch, hint=(), every=False):
+    """RSS 2.0 items -> our story dicts. Bad items are skipped, not fatal. `every` keeps stories without a market word."""
     out = []
     root = ET_XML.fromstring(xml)
     for it in root.iter('item'):
@@ -149,7 +149,7 @@ def parse_rss(xml, src, watch, hint=()):
                 title = title[: -len(' - ' + publisher)]
             syms = list(dict.fromkeys(list(hint) + symbols(title, watch)))
             kind = topic(title, syms)
-            if not kind and not syms:
+            if not kind and not syms and not every:
                 continue
             out.append({'t': title[:240], 'url': url, 'at': when.astimezone(ET).isoformat(timespec='seconds'),
                         'src': publisher.strip()[:60], 'topic': kind or 'Markets', 'symbols': syms})
@@ -211,6 +211,65 @@ def news(watch, issues):
             print('google', type(e).__name__, e, file=sys.stderr)
         time.sleep(0.5)
     return items
+
+
+# The three news boxes of the Today page. Real news only, so no "3 stocks to buy now" stories.
+GOOGLE = 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en&q='
+DESKS = {
+    'ai': [('TechCrunch', 'https://techcrunch.com/category/artificial-intelligence/feed/'),
+           ('Google News', GOOGLE + urllib.parse.quote('("artificial intelligence" OR OpenAI OR Anthropic OR Nvidia) when:1d'))],
+    'tech': [('CNBC', CNBC + '19854910'), ('BBC', 'https://feeds.bbci.co.uk/news/technology/rss.xml'),
+             ('TechCrunch', 'https://techcrunch.com/feed/'), ('The Guardian', 'https://www.theguardian.com/technology/rss')],
+    'world': [('CNBC', CNBC + '100727362'), ('BBC', 'https://feeds.bbci.co.uk/news/world/rss.xml'),
+              ('New York Times', 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml')],
+}
+AI_WORDS = re.compile(r"\bai\b|\ba\.i\.|artificial intelligence|openai|chatgpt|anthropic|\bclaude\b|gemini|copilot|nvidia|chatbot|\bllms?\b|deepseek|machine learning", re.I)
+FLUFF = re.compile(r"stocks? to (buy|own|sell)|\ba buy\b|buy (now|before)|better buy|here'?s how much|millionaire|hand over fist|prediction:|share your|"
+                   r"horoscope|_[A-Z]+_|best deals?|\bdeals? of\b|how to (watch|turn|get)|price prediction", re.I)
+DESK_MOST, DESK_SOURCE, DESK_HOURS = 8, 3, 48
+
+
+def desk_news(now, prev, issues, load=get):
+    """{'ai': [...], 'tech': [...], 'world': [...]}: the newest stories, at most three from one publisher. A story about AI goes
+    to the AI box. When nothing comes in, a box keeps its last stories."""
+    found = {k: [] for k in DESKS}
+    for box, feeds in DESKS.items():
+        for src, url in feeds:
+            try:
+                got = parse_rss(load(url), src, [], every=True)
+            except Exception as e:
+                issues.append(f'{src} {box} news unavailable')
+                print(src, box, type(e).__name__, file=sys.stderr)
+                continue
+            for x in got:
+                if FLUFF.search(x['t']) or src == 'Google News' and (not TRUSTED.search(x['src']) or 'motley' in x['src'].lower()):
+                    continue
+                about_ai = bool(AI_WORDS.search(x['t']))
+                if box == 'ai' and not about_ai:
+                    continue
+                found['ai' if about_ai and box == 'tech' else box].append({k: x[k] for k in ('t', 'url', 'at', 'src')})
+    out, seen = {}, set()
+    for box in DESKS:
+        many, out[box] = {}, []
+        for x in merge([], found[box], now, DESK_HOURS, 99):
+            key = re.sub(r'\W', '', x['t'].casefold())[:60]
+            if key in seen or many.get(x['src'], 0) >= DESK_SOURCE or len(out[box]) == DESK_MOST:
+                continue
+            seen.add(key)
+            many[x['src']] = many.get(x['src'], 0) + 1
+            out[box].append(x)
+        out[box] = out[box] or (prev or {}).get(box, [])
+    return out
+
+
+def desk_safe(now, prev, issues):
+    """News is never a reason to lose the prices and the economy results of this run."""
+    try:
+        return desk_news(now, prev, issues)
+    except Exception as e:
+        issues.append('News boxes unavailable')
+        print('News boxes', type(e).__name__, file=sys.stderr)
+        return prev or {}
 
 
 def hourly(issues):
@@ -567,6 +626,7 @@ def main():
         'at': now.isoformat(timespec='minutes'),
         'items': merge(prev.get('items', []), [x for x in fresh if x['topic'] != 'Analyst'], now),
         'calls': merge(prev.get('calls', []), [x for x in fresh if x['topic'] == 'Analyst'], now, 24 * 7, MAX_CALLS),
+        'desk': desk_safe(now, prev.get('desk'), issues),
         'hourly': hourly(issues) or prev.get('hourly', {}),
         **schedule,
         'context': awareness.context(now, prev.get('context', {}), issues),
@@ -582,6 +642,11 @@ def main():
         trade_watch.live_levels(db, pulse['quotes'], now)
     except Exception as e:                       # the news job must never fail because of an alert
         print('Level alerts unavailable', type(e).__name__, file=sys.stderr)
+    try:                                         # the whole market, for the Today, Breakout and Falling Knife pages
+        import live
+        print(live.refresh(db, now))
+    except Exception as e:
+        print('Live prices unavailable', type(e).__name__, file=sys.stderr)
     acts = sum(1 for e in pulse['econ'] if e.get('act'))
     print(f"Saved {now:%Y-%m-%d %H:%M} ET: {len(pulse['items'])} stories, "
           f"{len(pulse['calls'])} analyst calls, {acts} economy results, "

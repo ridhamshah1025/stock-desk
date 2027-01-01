@@ -16,6 +16,9 @@ summary = json.loads((fixture / "list.json").read_text())
 reports = json.loads((fixture / "earn.json").read_text())
 rows = summary["rows"]
 errors = []
+# The next morning, with every stock 1% higher than at the close.
+live = {"asof": summary["asof"], "day": "", "at": "2099-01-02T11:30-05:00", "p": {t: [round(r["p"] * 1.01, 2), 1.0] for t, r in rows.items()}}  # its day is set in the test
+summary.setdefault("bias", {"word": "mixed", "up": 1, "down": 1, "checks": [[1, "One"], [0, "Two"], [-1, "Three"]], "rose": 1, "fell": 2})
 
 
 def serve(route):
@@ -24,7 +27,7 @@ def serve(route):
     name = url.path.lstrip("/") or "index.html"
     if name.startswith("fixture/"):
         ticker = name.split("/")[1]
-        data = {"_list": summary, "_earn": reports}.get(ticker, charts.get(ticker))
+        data = {"_list": summary, "_earn": reports, "_live": live}.get(ticker, charts.get(ticker))
         route.fulfill(json=data)
     elif name == "config.js":
         route.fulfill(body="window.CFG = {url:''}", content_type="text/javascript")
@@ -278,6 +281,50 @@ with sync_playwright() as pw:
     page.wait_for_selector(".stars-page")
     click("My stocks",".switch")
     check_layout("stocks")
+    page.evaluate("go('home')")
+    page.wait_for_selector("#home-news")
+    page.wait_for_selector("#home-earnings .earn-day, #home-earnings .home-none")
+    assert page.locator(".home-stage").count() == 6
+    # The numbers and the stocks of the Today page are the ones of the scanner pages.
+    for k, tab, name in [("near", "near", "scan"), ("conf", "conf", "scan"), ("broken", "broken", "falling")]:
+        page.evaluate("go('home')")
+        shown = page.evaluate("k=>homeList(k).map(x=>x.t).sort()", k)
+        assert page.locator(f'[data-stage="{k}"] .stage-top > b').inner_text() == f"{len(shown):,}"
+        if len(shown) > 5:
+            page.locator(f'[data-stage="{k}"] .home-all').click()
+            assert page.evaluate("[cur,scanTab]") == [name, tab]
+            assert page.evaluate("k=>scanRows(k).map(([t])=>t).sort()", k) == shown
+    page.evaluate("go('home')")
+    # Live prices count only on their own day.
+    assert not page.evaluate("liveOn()")
+    page.evaluate("scanLive.day=TODAY;render()")
+    assert page.evaluate("liveOn()")
+    lonely = page.evaluate("homeList('broke')[0].t")
+    page.evaluate("t=>{scanLive.p[t]=null;render()}", lonely)
+    if page.evaluate("t=>homeList('broke').slice(0,5).some(x=>x.t===t)", lonely):
+        assert "No trade yet" in page.locator("#home-scan").inner_text()
+    page.evaluate("t=>{scanLive.p[t]=[1,0];homeFrame='W';render()}", lonely)
+    assert "Can confirm today" not in page.locator(".home").inner_text()
+    page.evaluate("homeFrame='D';scanLive.closed=true;render()")
+    assert "new lists come this evening" in page.locator(".home-bar").inner_text()
+    page.evaluate("scanLive.closed=false;render()")
+    # An open fold and the place on the page stay when new prices come in.
+    page.evaluate("document.querySelector('#more-today').open=true;scrollTo(0,700);render()")
+    assert page.evaluate("document.querySelector('#more-today').open && Math.abs(scrollY-700)<3")
+    page.evaluate("document.querySelector('#more-today').open=false")
+    over = page.evaluate("homeList('near').filter(x=>x.hint).map(x=>x.t).sort()")
+    want = [t for t in page.evaluate("homeList('near').map(x=>x.t)") if live["p"][t][0] >= rows[t]["D"]["near"].get("trigger", rows[t]["D"]["near"]["lv"])]
+    assert over == sorted(want), (len(over), len(want))
+    for size in [(1440, 900), (820, 1100), (390, 844)]:
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        assert page.evaluate("document.documentElement.scrollWidth") <= size[0], size
+    # A page left open over the evening takes the new lists by itself.
+    summary["asof"], live["asof"] = "2099-01-03", "2099-01-03"
+    page.evaluate("loadLive()")
+    page.wait_for_function("scanList.asof==='2099-01-03'")
+    assert not errors, errors
+    page.locator("#home-scan .home-row").first.click()
+    assert "Back to Today" in page.locator("body").inner_text()
     assert not errors, errors
     assert not issues, issues[:3]
     print("Passed market UI tests on",len(rows),"stocks")

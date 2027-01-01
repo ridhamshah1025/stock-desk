@@ -1,5 +1,5 @@
-"""One private Telegram message after the evening scan: what changed for the starred stocks, which of them report soon,
-and the best 5 new breakouts of the whole market.
+"""One private Telegram message after the evening scan: which way the market leans, what changed for the starred stocks and
+the stocks of your own list, which stars report soon, and the best 5 new breakouts of the whole market.
 
 Reads the scan (scan.py) and the owner's private rows "stars" and "starSets" (web/stars.js), and writes "starNow", which the
 Today page shows. One message per close, and none when there is nothing to say. The log of this job is public: it prints
@@ -9,12 +9,15 @@ counts, never a starred ticker.
 import datetime as dt
 import sys
 
-SITE = 'https://stock-desk-smoky.vercel.app/#stars'
+from tell import b, dots, esc, join, link, move, part, stock, title
+
 OLD = 12                     # hours after a close: later than this the news is old
 EASY, SOON, LATE = 20, 7, 2  # the same as in web/scan.js: millions traded a day, days before a report, how far over its level
 BEST, MOST = 5, 25           # lines of the best new breakouts, and of the stars
 WHEN = {'b': 'before the open', 'd': 'in the trading day', 'a': 'after the close'}
 ORDER = ['conf', 'broke', 'near', 'down', 'fail']
+ICON = {'conf': '✅', 'broke': '🚀', 'near': '👀', 'down': '🔻', 'fail': '❌'}
+LEAN = {'up': '🟢 Leans up', 'down': '🔴 Leans down', 'mixed': '🟡 Mixed'}
 
 
 def watched(sets, stars):
@@ -76,18 +79,33 @@ def day_word(d):
     return f'{x:%a, %b} {x.day}'
 
 
-def message(asof, items, soon, best, count):
-    parts = []
-    if items:
-        parts.append(['Your stars'] + [f"{x['t']} {x['say']}. Now {money(x['p'])}." for x in items[:MOST]]
-                     + ([f'And {len(items) - MOST} more on the page.'] if len(items) > MOST else []))
-    if soon:
-        parts.append(['Your stars that report soon'] + [f"{x['t']} {day_word(x['d'])}, {WHEN.get(x['s'], 'time unknown')}." + (f" Options expect ±{x['x']:.1f}%." if 'x' in x else '') for x in soon[:MOST]])
-    if best:
-        parts.append([f'Best {len(best)} of {count} new breakouts today' if count > len(best) else 'New breakouts today']
-                     + [f"{i}. {x['t']} {money(x['p'])}, over {money(x['lv'])}, {x['ok']} of 6 good signs" + (', reports in 7 days' if x['rep'] else '') for i, x in enumerate(best, 1)]
-                     + ['Not tested. Many breakouts fail. This is not a list to buy.'])
-    return '\n\n'.join('\n'.join(p) for p in [[f'★ Stock Desk, close of {day_word(asof)}'], *parts, [SITE]]) if parts else ''
+def market_part(scan):
+    """Which way the market leans, and how many stocks broke out or down at this close."""
+    x = scan.get('bias')
+    if not x:
+        return ''
+    spy, rows = scan['spy']['period'], [r for r in scan['rows'].values() if not r.get('themeOnly')]
+    new = lambda k: sum((r.get('new') or {}).get('D') == k for r in rows)
+    fell = lambda k: sum((r.get('D') or {}).get('freshSupport') == k for r in rows)
+    return part('🧭', 'The market', [
+        f"{b(LEAN[x['word']])}, {x['up']} of {len(x['checks'])} checks point up and {x['down']} down",
+        'S&amp;P 500 ' + ', '.join(f'{move(spy[k])} {name}' for k, name in (('day', 'today'), ('wtd', 'this week')) if spy.get(k) is not None),
+        f"{x['rose']:,} stocks rose, {x['fell']:,} fell",
+        *([f"🚀 {new('broke')} broke out, {new('conf')} confirmed", f"🔪 {fell('down')} broke down, {fell('broken')} confirmed"] if scan.get('since') else [])])
+
+
+def message(asof, items, soon, best, count, own=(), market=''):
+    def told_lines(rows):
+        return [f"{ICON[x['k']]} {stock(x['t'])} {esc(x['say'])}. Now {money(x['p'])}." for x in rows[:MOST]] + (
+            [f'And {len(rows) - MOST} more on the page.'] if len(rows) > MOST else [])
+    parts = [
+        part('⭐', 'Your stars', told_lines(items)),
+        part('📋', 'Your stock list', told_lines(own)),
+        part('📅', 'Your stars that report soon', dots(f"{stock(x['t'])} {day_word(x['d'])}, {WHEN.get(x['s'], 'time unknown')}." + (f" Options expect ±{x['x']:.1f}%." if 'x' in x else '') for x in soon[:MOST])),
+        part('🏆', f'Best {len(best)} of {count} new breakouts' if count > len(best) else 'New breakouts',
+             [f"{i}. {stock(x['t'])} {money(x['p'])}, over {money(x['lv'])}, {x['ok']} of 6 good signs" + (', ⚠️ reports in 7 days' if x['rep'] else '') for i, x in enumerate(best, 1)],
+             'Not tested. Many breakouts fail. This is not a list to buy.')]
+    return join(title('📊', 'The market today', f'Close of {day_word(asof)}'), market, *parts, f"{link('Today', 'home')} · {link('Breakouts', 'scan')} · {link('Falling knives', 'falling')} · {link('My stars', 'stars')}") if any(parts) else ''
 
 
 def owner(rows):
@@ -101,7 +119,7 @@ def owner(rows):
 def run(db, send, now, close):
     """Reads, sends, then saves. If a message could not go out, nothing is saved, and the next start tries again."""
     # journal and optSettings are only here to see every account.
-    uid, mine = owner(db('user_state?select=user_id,key,value&key=in.(stars,starSets,starNow,journal,optSettings)') or [])
+    uid, mine = owner(db('user_state?select=user_id,key,value&key=in.(stars,starSets,starNow,journal,optSettings,checkOnly)') or [])
     if not uid:
         return 'No single account. No message.'
     got = {r['ticker']: r['data'] for r in db('scan?select=ticker,data&ticker=in.(_list,_earn)') or []}
@@ -116,7 +134,11 @@ def run(db, send, now, close):
     names = watched(sets, mine.get('stars'))
     items, soon = changes(names, scan['rows']), reports_soon(names, got.get('_earn'), asof)
     best, count = best_new(scan['rows'], now.date()) if sets.get('best') is not False else ([], 0)
-    text = message(asof, items, soon, best, count)
+    # Your own list, without the stars, which have their own part, and without the stocks you only wanted to check once.
+    guests = mine.get('checkOnly') if isinstance(mine.get('checkOnly'), dict) else {}
+    listed = [r['ticker'] for r in db('tickers?select=ticker') or []]
+    own = changes([t for t in listed if t not in names and t not in guests], scan['rows']) if sets.get('tell') is not False else []
+    text = message(asof, items, soon, best, count, own, market_part(scan))
     if text:
         send(text)
     db('user_state?on_conflict=user_id,key', [{'user_id': uid, 'key': 'starNow', 'updated_at': now.astimezone(dt.timezone.utc).isoformat(),

@@ -112,7 +112,7 @@ class EarlyAlerts(unittest.TestCase):
         self.assertIsNone(watch.morning(db, {}, TODAY, {'XYZ': 349.0}))
         text = watch.morning(db, {}, TODAY, {'XYZ': 353.0})
         self.assertIn('Already above the line before the open', text)
-        self.assertIn('XYZ $353.00, over its line $350.00', text)
+        self.assertIn('<b>XYZ</b> $353.00, over its line $350.00', text)
         self.assertNotIn('act on', text)
         self.assertEqual(saved, ['watchSent'])
 

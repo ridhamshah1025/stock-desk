@@ -36,8 +36,7 @@ class Automation(unittest.TestCase):
             stock(c=[100] * 199 + [float("nan")]),
             stock(d=stock()["d"][:-2] + ["2026-12-14", str(PREV)]),
         ]:
-            self.assertIn("Stale or missing • TEST", report(TEST=item))
-            self.assertNotIn("TEST closed", report(TEST=item))
+            self.assertIn("Old or missing prices</b>\nTEST", report(TEST=item))
             self.assertIn("paused", report(QQQ=item))
 
     @patch("daily.db")

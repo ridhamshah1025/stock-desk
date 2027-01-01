@@ -108,7 +108,7 @@ function scanRow([t, r]){
 }
 // The list a stock was opened from, for Next and Previous.
 const queueFor = from => MARKET_STAGES[from] ? scanRows().map(([t]) => t) : from === 'earn' ? earnSorted().map(([t]) => t)
-  : [...(window.event?.target?.closest?.('.rank-panel,table')?.querySelectorAll('[data-t],[data-kind="stock"]') || [])].map(el => el.dataset.t || el.dataset.name);
+  : [...(window.event?.target?.closest?.('.rank-panel,.home-stage,.home-card,table')?.querySelectorAll('[data-t],[data-kind="stock"]') || [])].map(el => el.dataset.t || el.dataset.name);
 function scanStep(n){
   const t = scanQueue[scanQueue.indexOf(cur.slice(5)) + n], y = scrollY, url = new URL(location.href);
   if (!t || !scanQueue.includes(cur.slice(5))) return;
@@ -344,7 +344,7 @@ function scanWait(){
   return '<div class="card"><p>Loading more than 3,000 stocks…</p></div>';
 }
 // Where the page of one stock goes back to.
-const BACK_TO = {scan:['scan','Breakout'], falling:['falling','Falling Knife'], best:['best', 'the rankings'], earn:['earnings', 'the earnings'], stars:['stars', 'my stars']};
+const BACK_TO = {home:['', 'Today'], scan:['scan','Breakout'], falling:['falling','Falling Knife'], best:['best', 'the rankings'], earn:['earnings', 'the earnings'], stars:['stars', 'my stars']};
 function scanPage(){
   const one = cur.startsWith('scan:') ? cur.slice(5) : '', top = body => `<div class="col full stocks-page scan-page"><div class="st-top"><h1>${one ? 'Check a stock' : pages[cur]}</h1>${stockSwitch(one && BACK_TO[scanFrom]?.[0] || (one ? 'scan' : cur))}</div>${body}</div>`;
   const wait = scanWait();
@@ -352,8 +352,9 @@ function scanPage(){
   const total = Object.values(scanList.rows).filter(r=>!r.themeOnly).length.toLocaleString('en-US'), asof = `Close of ${niceDay(scanList.asof)}`;
   if (one){
     const r = scanList.rows[one];
+    if (!liveLoad) loadLive();
     if (r) setTimeout(() => loadScanChart(one));          // after this page is on the screen
-    return top(`<div class="st-top one-top">${scanSearch()}${stepButtons(one)}${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : ''}</div>${!r ? `<div class="card"><p><b>${esc(one)}</b> is not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p></div>` : `<div class="scan-one"><div><h2>${esc(one)} <span>${esc(r.n)}</span></h2><p class="mute small">${asof}</p></div><p class="big-price"><b>$${f2(r.p)}</b> <span class="${tone(dailyChange(r))}">${arrow(dailyChange(r))}</span></p></div><div class="card scan-detail">${scanDetail(one)}</div>`}
+    return top(`<div class="st-top one-top">${scanSearch()}${stepButtons(one)}${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : ''}</div>${!r ? `<div class="card"><p><b>${esc(one)}</b> is not in the scan. We check US stocks worth $300 million or more, at $3 or higher.</p></div>` : `<div class="scan-one"><div><h2>${esc(one)} <span>${esc(r.n)}</span></h2><p class="mute small">${asof}</p></div><p class="big-price"><b>$${f2(r.p)}</b> <span class="${tone(dailyChange(r))}">${arrow(dailyChange(r))}</span></p>${liveLine(one, r, '', 'D')}</div><div class="card scan-detail">${scanDetail(one)}</div>`}
       <p>${BACK_TO[scanFrom] ? `<button class="link" onclick="history.back()">← Back to ${BACK_TO[scanFrom][1]}</button>` : '<button class="link" onclick="go(\'scan\')">← Back to Breakout</button>'}</p>${scanHelp()}`);
   }
   return top(scannerBody(total, asof));
@@ -435,6 +436,11 @@ function scannerCsv(){
   link.href = url; link.download = `${cur}-${scanTab}-${scanFrame}-${scanList.asof}.csv`; link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// The price of this moment under the price of the close, while the market is open (today.js).
+function liveLine(t, r, k, f){
+  const now = livePrice(t), hint = liveHint(t, r, k, f);
+  return now ? `<p class="live-line">Now <b>$${f2(now[0])}</b> <span class="${tone(now[1])}">${arrow(now[1])}</span>${hint ? ` <em class="${hint[1]}">${hint[0]}</em>` : ''}</p>` : '';
+}
 function scanCard([t,r]){
   const f = scanFrame, x = r[f], stage = scanTab, basis = scanLine(r);
   const event = ['broke','conf'].includes(stage) ? x.brk : ['down','broken'].includes(stage) ? x.down : null;
@@ -450,6 +456,7 @@ function scanCard([t,r]){
   return `<article class="setup-tile"><div class="tile-title"><div><button class="link" onclick="openFrom(cur,'${t}')">${esc(t)} ↗</button>
       ${newInScan(r,stage) ? '<i class="is-new">New</i>' : ''}<small>${esc(r.n)}</small></div>
       <div><b>$${f2(scanPrice(r))}</b><small>${cash(r.cap)}</small></div>${starButton(t)}</div>
+    ${liveLine(t,r,stage,f)}
     <button class="tile-chart scan-chart" aria-label="Open ${t} charts and company" data-chart="${t}:${f}" onclick="openFrom(cur,'${t}')">Loading chart…</button>
     <div class="tile-data"><div><span>${title}</span><b>$${f2(value)}</b></div>
       <small>${note}</small>${next ? `<small>${next}</small>` : ''}${limit ? `<small>${limit[0]} $${f2(limit[1])}</small>` : ''}${watch?.in ? `<small>On Watch since ${f === 'W' ? 'the week of ' : ''}${shortDay(watch.in)}</small>` : ''}${confirmed ? `<small>Confirmed ${shortDay(event.conf)}${event.confVol ? ' · '+volWord(event.confVol) : ''}</small>` : ''}
@@ -503,6 +510,7 @@ function scannerBody(total,asof){
     [k,Object.values(scanList.rows).filter(r=>newInScan(r,k) && SCAN_TABS[k][2](r[scanFrame])
       && (k !== 'fail' || !!r[scanFrame].fail.conf === (failure === 'held'))).length,failure])).filter(([,n])=>n);
   setTimeout(mountScanner);
+  if (!liveLoad) loadLive();
   return `<div class="st-top scan-bar"><p class="mute small">${total} US stocks · ${scanFrame === 'W' && scanList.weekClose ? 'Week ending '+niceDay(scanList.weekClose) : asof}</p>
     <div class="market-segment" role="group" aria-label="Chart">${chip(scanFrame==='D',"setScan(scanTab,'D')",'Daily')}${chip(scanFrame==='W',"setScan(scanTab,'W')",'Weekly')}</div></div>
     ${changesFrom() && changes.length ? `<div class="scan-changes">Since ${shortDay(changesFrom())} · all stocks ${changes.map(([k,n,failure])=>`<button class="link" onclick="scanFind='';scanPick={fresh:true};scanFailure='${failure}';setScan('${k}',scanFrame)">+${n} ${failure==='early' ? 'Never confirmed' : SCAN_TABS[k][0]}</button>`).join('')}</div>` : ''}
