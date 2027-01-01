@@ -512,15 +512,38 @@ def scan(stocks, day, week, spy):
 
 
 # ---------- run ----------
+def save_batch(db, batch):
+    """Retry only idempotent ticker writes. All attempts use the same scan timestamp."""
+    for attempt in range(4):
+        try:
+            # Updating an existing large list avoids the insert and conflict check
+            # on a retry. Ask for the key only, so a missing row is detectable.
+            if attempt and len(batch) == 1 and batch[0]['ticker'] == '_list':
+                row = batch[0]
+                saved = db('scan?ticker=eq._list&select=ticker',
+                           {'data': row['data'], 'updated_at': row['updated_at']},
+                           'return=representation', method='PATCH')
+                if saved:
+                    return
+            db('scan?on_conflict=ticker', batch, 'resolution=merge-duplicates,return=minimal')
+            return
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 3 or (isinstance(exc, HTTPError) and exc.code < 500 and exc.code not in (408, 429)):
+                raise
+            delay = 5 * 2 ** attempt
+            print('Scan save interrupted.', type(exc).__name__, 'Retry in', delay, 'seconds.', flush=True)
+            time.sleep(delay)
+
+
 def save(rows, charts, head, earn=None):
     from daily import db
     now = dt.datetime.now(dt.timezone.utc).isoformat()
     names = list(charts)
     for i in range(0, len(names), 200):
-        db('scan?on_conflict=ticker', [{'ticker': t, 'data': charts[t], 'updated_at': now} for t in names[i:i + 200]], 'resolution=merge-duplicates,return=minimal')
+        save_batch(db, [{'ticker': t, 'data': charts[t], 'updated_at': now} for t in names[i:i + 200]])
     if earn:
-        db('scan?on_conflict=ticker', [{'ticker': '_earn', 'data': earn, 'updated_at': now}], 'resolution=merge-duplicates,return=minimal')
-    db('scan?on_conflict=ticker', [{'ticker': '_list', 'data': {**head, 'rows': rows}, 'updated_at': now}], 'resolution=merge-duplicates,return=minimal')
+        save_batch(db, [{'ticker': '_earn', 'data': earn, 'updated_at': now}])
+    save_batch(db, [{'ticker': '_list', 'data': {**head, 'rows': rows}, 'updated_at': now}])
     db(f"scan?ticker=not.in.(_list,_earn)&updated_at=lt.{(dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=10)).strftime('%Y-%m-%dT%H:%M:%SZ')}", method='DELETE')
 
 

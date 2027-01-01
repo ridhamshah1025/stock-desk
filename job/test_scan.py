@@ -371,6 +371,34 @@ class Loading(unittest.TestCase):
         ask.assert_not_called()
         self.assertEqual(db.call_count, 1)
 
+    def test_list_timeout_retries_the_same_snapshot(self):
+        batch = [{'ticker': '_list', 'data': {'rows': {'T': {}}}, 'updated_at': 'stamp'}]
+        error = scan.HTTPError('test', 500, 'timeout', {}, None)
+        db = mock.Mock(side_effect=[error, [{'ticker': '_list'}]])
+        with mock.patch.object(scan.time, 'sleep') as sleep:
+            scan.save_batch(db, batch)
+        sleep.assert_called_once_with(5)
+        self.assertEqual(db.call_count, 2)
+        db.assert_called_with('scan?ticker=eq._list&select=ticker',
+                              {'data': batch[0]['data'], 'updated_at': 'stamp'},
+                              'return=representation', method='PATCH')
+
+    def test_missing_list_after_timeout_is_inserted(self):
+        batch = [{'ticker': '_list', 'data': {}, 'updated_at': 'stamp'}]
+        db = mock.Mock(side_effect=[TimeoutError(), [], None])
+        with mock.patch.object(scan.time, 'sleep'):
+            scan.save_batch(db, batch)
+        self.assertEqual(db.call_count, 3)
+        self.assertEqual(db.call_args_list[0], db.call_args_list[-1])
+
+    def test_failed_chart_stops_before_publishing_or_cleanup(self):
+        for error, attempts in [(scan.HTTPError('test', 403, 'denied', {}, None), 1), (TimeoutError(), 4)]:
+            with mock.patch('daily.db', side_effect=error) as db, mock.patch.object(scan.time, 'sleep'):
+                with self.assertRaises(type(error)):
+                    scan.save({}, {'T': {}}, {})
+            self.assertEqual(db.call_count, attempts)
+            self.assertTrue(all(call.args[1][0]['ticker'] == 'T' for call in db.call_args_list))
+
     def test_charts_are_saved_before_the_list(self):
         calls = []
         with mock.patch('daily.db', side_effect=lambda path, body=None, prefer=None, method=None: calls.append((path, body, method))):
