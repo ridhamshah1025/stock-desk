@@ -91,7 +91,7 @@ details{margin-top:10px}summary{cursor:pointer;color:var(--mute);font-size:13px}
   </svg>Stock Desk
 </button>
 <div class="primary-nav" role="navigation" aria-label="Main"><button class="main" data-t="home" onclick="go('home')">Today</button><button class="main" data-t="stocks" onclick="go('stocks')">Stocks</button><button class="main" data-t="journal" onclick="go('journal')">My trades</button><button class="main" data-t="guide" onclick="go('guide')">Learn</button></div><span class="sp"></span>
-<span class="mute" id="asof"></span><button id="setup-btn" onclick="go('setup')">Set up</button><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark" aria-label="Light theme" aria-pressed="false">◐</button></header>
+<span class="mute" id="asof"></span><button id="mean-btn" onclick="meanOpen()" title="What does this mean?" aria-label="What does this mean?"><b>?</b><span> What does this mean?</span></button><button id="setup-btn" onclick="go('setup')">Set up</button><button id="in" hidden>Sign in</button><button id="out" hidden>Sign out</button><button id="theme" title="Light / dark" aria-label="Light theme" aria-pressed="false">◐</button></header>
 <div class="wrap"><main id="main" tabindex="-1"></main></div>
 <div class="tip" id="tip"></div>
 <script type="text/stock" id="app">
@@ -911,6 +911,7 @@ try {
 <script src="stars.js"></script>
 <script src="today.js"></script>
 <script src="checks.js"></script>
+<script src="mean.js"></script>
 <script src="loader.js"></script>
 </body>
 </html>

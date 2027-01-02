@@ -28,5 +28,32 @@ class Names(unittest.TestCase):
         self.assertEqual(len(keys[0]), 1)
 
 
+class Lessons(unittest.TestCase):
+    """The "What it means" pages: every page of the site has one, and every meaning is complete."""
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_every_page_has_a_lesson(self):
+        run = """const exGauge = () => '', fs = require('fs'), [notes, page] = JSON.parse(fs.readFileSync(0, 'utf8'));
+          const all = new Function(notes + ';return MEAN_NOTES')(), [list, pics] = new Function('innerWidth', 'exGauge', page + ';return [meanKeys, Object.keys(MEAN_PICS)]')(1440, exGauge), bad = [];
+          for (const [name, rows] of Object.entries(all)) for (const [at, title, say, more = {}] of rows){
+            if (!at || !title || !say || say.length < 12) bad.push(name + ': ' + at);
+            if (more.pic && !pics.includes(more.pic)) bad.push(name + ': no picture ' + more.pic);
+            if (/\u2014/.test(title + say + Object.values(more).join(' '))) bad.push(name + ': long dash in ' + title);
+          }
+          console.log(JSON.stringify({bad, list, notes:Object.keys(all)}));"""
+        got = json.loads(subprocess.run(['node', '-e', run], input=json.dumps([read('mean-notes.js'), read('mean-page.js')]), capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(got['bad'], [])
+        names = re.findall(r'(\w+):\'', re.search(r'const pages = \{(.*?)\};', read('index.html'))[1])
+        self.assertGreater(len(names), 15)
+        for name in names:
+            self.assertIn(name, got['list'])
+            self.assertIn(name, got['notes'])
+
+    def test_the_example_is_made_up(self):
+        data = json.loads(read('example.json'))
+        self.assertTrue(data['scan']['_list'])
+        for ticker, d in data['data'].items():
+            self.assertTrue(d.get('etf') or ticker in ('LEMO', 'ROBB', 'SUNL', 'CLDY', 'OCRD', 'PLRH', 'BRDG', 'GMTN'), ticker)
+
+
 if __name__ == '__main__':
     unittest.main()

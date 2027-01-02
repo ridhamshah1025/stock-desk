@@ -26,6 +26,12 @@
     document.body.appendChild(s);
   };
 
+  // "What it means" (mean.js): made-up stocks, no account.
+  if (MEAN_ON) {
+    try { await meanStart(start); } catch { retry('Could not load this page. Check your connection and try again.'); }
+    return;
+  }
+
   // No Supabase yet: preview with the local data.json (made by job/daily.py --from).
   if (!window.CFG.url) {
     try { start(await (await fetch('data.json')).json()); }

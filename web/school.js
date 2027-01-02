@@ -185,6 +185,7 @@ const School = (() => {
       <input class="field sc-find" type="search" placeholder="Find any word, shape or strategy" aria-label="Find a lesson or word" oninput="School.find(this.value)"><div id="sc-found" hidden></div>
       <div id="sc-home">
       ${next ? `<div class="card answer blue"><small>${done ? `${done} of ${ALL.length} learned` : 'Start here'}</small><h2>${safe(next.name)}</h2><p>${safe(next.w || next.sub || '')}</p><button class="primary" ${open(next.id)}>${done ? 'Next lesson' : 'Start'} · 1 minute</button></div>` : '<div class="card answer good-edge"><h2>You finished every lesson</h2><p>Play the chart game to stay sharp.</p></div>'}
+      <button class="row-link" onclick="meanOpen('home')"><span><b>What does this mean?</b><small>Every page of the site with arrows and examples</small></span><span>→</span></button>
       <button class="row-link" onclick="go('explain')"><span><b>What it all means</b><small>Every number the app shows for a stock, with pictures</small></span><span>→</span></button>
       ${plan ? `<button class="row-link" ${open(plan.id)}><span><b>For your open ${safe(mine.t)} trade</b><small>${safe(plan.name)}: see how it makes and loses money</small></span><span>→</span></button>` : ''}
       ${SCHOOL_SHELVES.map(([name, ids]) => `<h2>${name}</h2><div class="sc-shelf">${ids.map(id => { const g = group(id), list = inGroup(id), n = list.filter(L => s.done[L.id]).length;
